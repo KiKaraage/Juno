@@ -1,0 +1,193 @@
+"""Collector merge, incremental reads and honest source modes."""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from juno.collector import Collector, FixtureSnapshot, load_fixture  # noqa: E402
+from juno.derive import build_patterns, template_of  # noqa: E402
+from juno.model import LogEntry, Snapshot  # noqa: E402
+from juno.sources import Sources  # noqa: E402
+
+DIRS: list[str] = []
+
+
+def metric(name, value, obj="", fields=None):
+    item = {"name": name, "value": value}
+    if obj:
+        item["object"] = obj
+    if fields:
+        item["fields"] = fields
+    return item
+
+
+METRICS = [
+    metric("io.systemd.Basic.Hostname", "fake-host"),
+    metric("io.systemd.Basic.BootID", "boot-a"),
+    metric("io.systemd.Basic.KernelVersion", "6.9.0-test"),
+    metric("io.systemd.Basic.Architecture", "x86-64"),
+    metric("io.systemd.Basic.CPUsOnline", 8),
+    metric("io.systemd.Basic.PhysicalMemoryBytes", 16_000_000_000),
+    metric("io.systemd.Basic.OSRelease.NAME", "Test Linux"),
+    metric("io.systemd.Basic.OSRelease.IMAGE_VERSION", "1.0"),
+    metric("io.systemd.Manager.SystemState", "running"),
+    metric("io.systemd.Manager.UnitsTotal", 2),
+    metric("io.systemd.Manager.UnitsByStateTotal", 1, fields={"state": "active"}),
+    metric("io.systemd.Manager.JobsQueued", 0),
+    metric("io.systemd.Manager.ReloadCount", 1),
+    metric("io.systemd.Manager.UnitActiveState", "active", obj="sshd.service"),
+    metric("io.systemd.Manager.UnitActiveState", "active", obj="app-flatpak-org.test.App-1.scope"),
+    metric("io.systemd.Manager.NRestarts", 4, obj="sshd.service"),
+    metric("io.systemd.Manager.StatusErrno", 0, obj="sshd.service"),
+    metric("io.systemd.Manager.StateChangeTimestamp", 1_795_149_000_000_000,
+           obj="sshd.service"),
+    metric("io.systemd.Manager.ActiveTimestamp", 1_795_140_000_000_000,
+           obj="sshd.service", fields={"event": "enter"}),
+    metric("io.systemd.Manager.ActiveTimestamp", 1_795_142_000_000_000,
+           obj="graphical.target", fields={"event": "enter"}),
+    metric("io.systemd.CGroup.CpuUsage", 5_000_000_000, obj="sshd.service",
+           fields={"type": "total"}),
+    metric("io.systemd.CGroup.CpuUsage", 3_000_000_000, obj="sshd.service",
+           fields={"type": "user"}),
+    metric("io.systemd.CGroup.MemoryUsage", 20_000_000, obj="sshd.service",
+           fields={"type": "current"}),
+    metric("io.systemd.CGroup.MemoryUsage", 40_000_000, obj="sshd.service",
+           fields={"type": "peak"}),
+    metric("io.systemd.CGroup.IOReadBytes", 1_000_000, obj="sshd.service"),
+    metric("io.systemd.CGroup.TasksCurrent", 3, obj="sshd.service"),
+]
+
+
+class CollectFake:
+    """Canned command output; counts journal calls and records cursors."""
+
+    def __init__(self, *, fail: str | None = None,
+                 metrics: list[dict] | None = None) -> None:
+        self.fail = fail
+        self.metrics = METRICS if metrics is None else metrics
+        self.journal_ids = 0
+        self.cursor_used: str | None = None
+
+    def __call__(self, argv, timeout):
+        cmd = argv[0].rsplit("/", 1)[-1]
+        if cmd == self.fail:
+            return 1, "", "permission denied"
+        if cmd == "systemd-report":
+            # The user manager reports its own units, not a copy of the system's.
+            metrics = (self.metrics if "--user" not in argv else
+                       [m for m in self.metrics if (m.get("object") or "").startswith("app-")])
+            return 0, json.dumps({"metrics": metrics}), ""
+        if cmd == "systemctl":
+            if "list-unit-files" in argv:
+                return 0, json.dumps([{"unit_file": "sshd.service", "state": "enabled"}]), ""
+            return 0, json.dumps([{"unit": "sshd.service", "active": "active",
+                                    "load": "loaded", "description": "SSH daemon"}]), ""
+        if cmd == "journalctl":
+            self.cursor_used = next(
+                (a.split("=", 1)[1] for a in argv if a.startswith("--after-cursor=")), None)
+            self.journal_ids += 1
+            row = {"MESSAGE": "Started SSH daemon.", "PRIORITY": "6",
+                   "_SYSTEMD_UNIT": "sshd.service", "SYSLOG_IDENTIFIER": "sshd",
+                   "_BOOT_ID": "boot-a", "__CURSOR": "cursor-%d" % self.journal_ids,
+                   "__REALTIME_TIMESTAMP": "1795149000000000", "JOB_TYPE": "start"}
+            return 0, json.dumps(row) + "\n", ""
+        if cmd == "flatpak":
+            return 0, "org.test.App\tTest App\t1.0\tstable\truntime\n", ""
+        raise AssertionError("unexpected command %r" % argv)
+
+
+def make_sources(fake: CollectFake) -> Sources:
+    tmp = tempfile.mkdtemp(prefix="juno-test-")
+    DIRS.append(tmp)
+    root = Path(tmp)
+    Path(root, "uptime").write_text("900.0 1000.0\n")
+    scope = root / "app.slice" / "app-flatpak-org.test.App-1.scope"
+    scope.mkdir(parents=True)
+    (scope / "cpu.stat").write_text(
+        "usage_usec 1000000\nuser_usec 700000\nsystem_usec 300000\n")
+    (scope / "memory.current").write_text("10000000\n")
+    (scope / "memory.peak").write_text("20000000\n")
+    (scope / "io.stat").write_text("8:0 rbytes=5000000 wbytes=0 rios=100 wios=0\n")
+    (scope / "cgroup.procs").write_text("1\n2\n")
+    return Sources(fake, proc_root=tmp, cgroup_root=tmp)
+
+
+class CollectorTests(unittest.TestCase):
+    def tearDown(self):
+        import shutil
+        while DIRS:
+            shutil.rmtree(DIRS.pop(), ignore_errors=True)
+
+    def test_merge_into_snapshot(self):
+        fake = CollectFake()
+        snap = Collector(make_sources(fake)).collect()
+        self.assertIsInstance(snap, Snapshot)
+        self.assertEqual(snap.mode, "live")
+        self.assertEqual(snap.identity.hostname, "fake-host")
+        self.assertEqual(snap.identity.cpus, 8)
+        self.assertEqual(snap.identity.uptime_seconds, 900)
+        self.assertEqual(snap.health.system_state, "running")
+        self.assertEqual(snap.health.restarts, 4)
+        self.assertEqual(snap.health.level, "warn")
+        sshd = next(u for u in snap.units if u.name == "sshd.service")
+        self.assertEqual(sshd.enabled, "enabled")
+        self.assertEqual(sshd.n_restarts, 4)
+        self.assertTrue(sshd.flapping)
+        app = next(a for a in snap.apps if a.app_id == "org.test.App")
+        self.assertTrue(app.running)
+        self.assertEqual(app.memory_peak, 20_000_000)
+        self.assertTrue(any(s.name == "journalctl" and s.ok for s in snap.sources))
+
+    def test_health_without_restarts_is_good(self):
+        metrics = [m for m in METRICS if m["name"] != "io.systemd.Manager.NRestarts"]
+        snap = Collector(make_sources(CollectFake(metrics=metrics))).collect()
+        self.assertEqual(snap.health.level, "good")
+
+    def test_incremental_read_and_cpu_delta(self):
+        fake = CollectFake()
+        collector = Collector(make_sources(fake))
+        first = collector.collect()
+        second = collector.collect(previous=first)
+        self.assertEqual(fake.cursor_used, first.cursor)
+        self.assertEqual(len(second.logs), 2)
+        row = next(r for r in second.resources if r.unit == "sshd.service")
+        self.assertIsNotNone(row.cpu_samples[-1].delta_since(row.cpu_samples[-2]))
+
+    def test_partial_mode_when_one_source_denied(self):
+        fake = CollectFake(fail="flatpak")
+        snap = Collector(make_sources(fake)).collect()
+        self.assertEqual(snap.mode, "partial")
+        status = snap.status_for("flatpak list")
+        self.assertFalse(status.ok)
+        self.assertEqual(status.detail, "permission denied")
+        self.assertEqual(snap.units[0].name, "app-flatpak-org.test.App-1.scope")
+
+    def test_template_and_patterns(self):
+        self.assertEqual(template_of("Failed at 12:34 with id 42 on /tmp/x"),
+                         "Failed at <n> with id <n> on <path>")
+        entries = [LogEntry(t=1, unit="u", priority=3, message="Error 1"),
+                   LogEntry(t=2, unit="u", priority=3, message="Error 2")]
+        patterns = build_patterns(entries)
+        self.assertEqual(len(patterns), 1)
+        self.assertEqual(patterns[0].count, 2)
+        self.assertEqual(patterns[0].errors, 2)
+
+    def test_fixture_offline(self):
+        snap = load_fixture(str(ROOT / "data/fixtures/snapshot.json"))
+        self.assertEqual(snap.mode, "demo")
+        self.assertTrue(snap.units and snap.resources and snap.patterns and snap.apps)
+        self.assertGreater(max(p.count for p in snap.patterns), 500)
+        exported = snap.to_dict()
+        self.assertEqual(exported["boot_id"], "<redacted>")
+        self.assertEqual(
+            FixtureSnapshot(str(ROOT / "data/fixtures/snapshot.json")).load().mode, "demo")
+
+
+if __name__ == "__main__":
+    unittest.main()

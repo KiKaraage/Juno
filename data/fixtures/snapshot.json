@@ -1,5 +1,1100 @@
 {
   "schema": "juno-snapshot-1",
   "mode": "demo",
-  "note": "Placeholder; the full offline snapshot is written in milestone 2."
+  "taken": 1795149300.0,
+  "boot_id": "demo-boot-redacted",
+  "cursor": "demo-cursor",
+  "identity": {
+    "hostname": "X230",
+    "os_name": "Bluefin",
+    "os_version": "testing-20261120-19da2d3",
+    "os_variant": "utah",
+    "kernel": "7.3.3-200.1.utah1.fc44.x86_64",
+    "architecture": "x86-64",
+    "cpus": 4,
+    "memory_bytes": 3763015680,
+    "hardware": "LENOVO ThinkPad X230",
+    "firmware_date": "11/14/2018",
+    "virtualization": "none",
+    "boot_id": "demo-boot-redacted",
+    "uptime_seconds": 14520
+  },
+  "health": {
+    "system_state": "running",
+    "units_total": 486,
+    "units_active": 307,
+    "units_inactive": 179,
+    "units_failed": 0,
+    "jobs_queued": 0,
+    "reloads": 2,
+    "restarts": 1,
+    "status_errno_units": 0,
+    "error_log_rate": 0.6,
+    "level": "warn",
+    "label": "Needs a look"
+  },
+  "resources": [
+    {
+      "unit": "user@1000.service",
+      "slice": "user.slice",
+      "cpu_total_ns": 783000000000,
+      "cpu_user_ns": 612000000000,
+      "cpu_system_ns": 171000000000,
+      "memory_current": 1717986918,
+      "memory_peak": 2577980416,
+      "io_read_bytes": 19395000000,
+      "io_read_ops": 194000,
+      "tasks": 164,
+      "cpu_samples": []
+    },
+    {
+      "unit": "systemd-udevd.service",
+      "slice": "system.slice",
+      "cpu_total_ns": 58000000000,
+      "cpu_user_ns": 41000000000,
+      "cpu_system_ns": 17000000000,
+      "memory_current": 524288000,
+      "memory_peak": 524288000,
+      "io_read_bytes": 2100000000,
+      "io_read_ops": 21000,
+      "tasks": 8,
+      "cpu_samples": []
+    },
+    {
+      "unit": "app-flatpak-rocks.shy.VacuumTube-1443975479.scope",
+      "slice": "app.slice",
+      "cpu_total_ns": 2188643602,
+      "cpu_user_ns": 1775895322,
+      "cpu_system_ns": 412748280,
+      "memory_current": 219922432,
+      "memory_peak": 777220096,
+      "io_read_bytes": 19526617408,
+      "io_read_ops": 291363,
+      "tasks": 12,
+      "cpu_samples": []
+    },
+    {
+      "unit": "tailscaled.service",
+      "slice": "system.slice",
+      "cpu_total_ns": 5100000000,
+      "cpu_user_ns": 3200000000,
+      "cpu_system_ns": 1900000000,
+      "memory_current": 96468992,
+      "memory_peak": 134217728,
+      "io_read_bytes": 110000000,
+      "io_read_ops": 1100,
+      "tasks": 5,
+      "cpu_samples": []
+    },
+    {
+      "unit": "app-flatpak-cz.viceverse.serein-3723427785.scope",
+      "slice": "app.slice",
+      "cpu_total_ns": 896405000000,
+      "cpu_user_ns": 704000000000,
+      "cpu_system_ns": 192405000000,
+      "memory_current": 650000000,
+      "memory_peak": 813000000,
+      "io_read_bytes": 4200000000,
+      "io_read_ops": 41000,
+      "tasks": 9,
+      "cpu_samples": []
+    },
+    {
+      "unit": "systemd-journald.service",
+      "slice": "system.slice",
+      "cpu_total_ns": 12400000000,
+      "cpu_user_ns": 7100000000,
+      "cpu_system_ns": 5300000000,
+      "memory_current": 41943040,
+      "memory_peak": 83886080,
+      "io_read_bytes": 890000000,
+      "io_read_ops": 8900,
+      "tasks": 4,
+      "cpu_samples": []
+    },
+    {
+      "unit": "dbus-daemon.service",
+      "slice": "system.slice",
+      "cpu_total_ns": 3200000000,
+      "cpu_user_ns": 2100000000,
+      "cpu_system_ns": 1100000000,
+      "memory_current": 18874368,
+      "memory_peak": 25165824,
+      "io_read_bytes": 42000000,
+      "io_read_ops": 420,
+      "tasks": 3,
+      "cpu_samples": []
+    },
+    {
+      "unit": "NetworkManager.service",
+      "slice": "system.slice",
+      "cpu_total_ns": 4800000000,
+      "cpu_user_ns": 3100000000,
+      "cpu_system_ns": 1700000000,
+      "memory_current": 62914560,
+      "memory_peak": 78643200,
+      "io_read_bytes": 120000000,
+      "io_read_ops": 1200,
+      "tasks": 4,
+      "cpu_samples": []
+    },
+    {
+      "unit": "chronyd.service",
+      "slice": "system.slice",
+      "cpu_total_ns": 900000000,
+      "cpu_user_ns": 600000000,
+      "cpu_system_ns": 300000000,
+      "memory_current": 9437184,
+      "memory_peak": 12582912,
+      "io_read_bytes": 18000000,
+      "io_read_ops": 180,
+      "tasks": 2,
+      "cpu_samples": []
+    },
+    {
+      "unit": "docker.service",
+      "slice": "system.slice",
+      "cpu_total_ns": 21000000000,
+      "cpu_user_ns": 14000000000,
+      "cpu_system_ns": 7000000000,
+      "memory_current": 320000000,
+      "memory_peak": 410000000,
+      "io_read_bytes": 2400000000,
+      "io_read_ops": 24000,
+      "tasks": 11,
+      "cpu_samples": []
+    },
+    {
+      "unit": "session-3.scope",
+      "slice": "user.slice",
+      "cpu_total_ns": 18000000000,
+      "cpu_user_ns": 12000000000,
+      "cpu_system_ns": 6000000000,
+      "memory_current": 498000000,
+      "memory_peak": 498000000,
+      "io_read_bytes": 1100000000,
+      "io_read_ops": 11000,
+      "tasks": 22,
+      "cpu_samples": []
+    },
+    {
+      "unit": "systemd-resolved.service",
+      "slice": "system.slice",
+      "cpu_total_ns": 1400000000,
+      "cpu_user_ns": 900000000,
+      "cpu_system_ns": 500000000,
+      "memory_current": 22020096,
+      "memory_peak": 28311552,
+      "io_read_bytes": 8000000,
+      "io_read_ops": 80,
+      "tasks": 2,
+      "cpu_samples": []
+    }
+  ],
+  "units": [
+    {
+      "name": "systemd-journald.service",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "System Logging Service",
+      "n_restarts": 1,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 2,
+      "flapping": false
+    },
+    {
+      "name": "systemd-udevd.service",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "Rule-based Manager for Device Events",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "user@1000.service",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "User Manager for UID 1000",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 4,
+      "flapping": true
+    },
+    {
+      "name": "tailscaled.service",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "Tailscale daemon",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 3,
+      "flapping": true
+    },
+    {
+      "name": "graphical.target",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "Graphical Interface",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "multi-user.target",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "Multi-User System",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "dbus-org.freedesktop.systemd1.service",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "static",
+      "description": "dbus-org.freedesktop.systemd1.service",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "NetworkManager.service",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "Network Manager",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 2,
+      "flapping": false
+    },
+    {
+      "name": "systemd-resolved.service",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "Network Name Resolution",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "chronyd.service",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "NTP Client/Server",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "sshd.service",
+      "scope": "system",
+      "active_state": "inactive",
+      "load_state": "loaded",
+      "enabled": "disabled",
+      "description": "OpenSSH server daemon",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "firewalld.service",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "firewalld - dynamic firewall daemon",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "auditd.service",
+      "scope": "system",
+      "active_state": "inactive",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "Security Auditing Service",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "auto-cpufreq.service",
+      "scope": "system",
+      "active_state": "inactive",
+      "load_state": "not-found",
+      "enabled": "not-found",
+      "description": "CPU frequency optimization (missing)",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "systemd-backlight@leds:kbd_backlight.service",
+      "scope": "system",
+      "active_state": "inactive",
+      "load_state": "loaded",
+      "enabled": "masked",
+      "description": "systemd-backlight@leds:kbd_backlight.service",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "debug-shell.service",
+      "scope": "system",
+      "active_state": "inactive",
+      "load_state": "loaded",
+      "enabled": "masked",
+      "description": "debug-shell.service",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "app-flatpak-app.drey.Damask-799490385.scope",
+      "scope": "user",
+      "active_state": "inactive",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "Flatpak: Damask",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 3,
+      "flapping": false
+    },
+    {
+      "name": "app-flatpak-rocks.shy.VacuumTube-1680728480.scope",
+      "scope": "user",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "Flatpak: VacuumTube",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 1,
+      "flapping": false
+    },
+    {
+      "name": "session-3.scope",
+      "scope": "system",
+      "active_state": "active",
+      "load_state": "loaded",
+      "enabled": "enabled",
+      "description": "Session 3 of user ki",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    },
+    {
+      "name": "systemd-report-basic.service",
+      "scope": "system",
+      "active_state": "inactive",
+      "load_state": "loaded",
+      "enabled": "static",
+      "description": "systemd-report-basic.service",
+      "n_restarts": 0,
+      "status_errno": 0,
+      "state_change_ts": 1795149200.0,
+      "active_ts": 1795142100.0,
+      "changes_last_hour": 0,
+      "flapping": false
+    }
+  ],
+  "logs": [
+    {
+      "t": 1795149280.0,
+      "unit": "user@1000.service",
+      "priority": 6,
+      "message": "Started app-flatpak-app.drey.Damask-799490385.scope.",
+      "identifier": "systemd",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-20",
+      "user_unit": "",
+      "fields": {
+        "JOB_TYPE": "start"
+      }
+    },
+    {
+      "t": 1795149282.0,
+      "unit": "systemd-journald.service",
+      "priority": 4,
+      "message": "System journal rotated.",
+      "identifier": "systemd-journald",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-18",
+      "user_unit": "",
+      "fields": {}
+    },
+    {
+      "t": 1795149283.0,
+      "unit": "systemd-udevd.service",
+      "priority": 6,
+      "message": "Consumed 2.641s CPU time over 3.141s wall clock time, 20.9M memory peak.",
+      "identifier": "systemd",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-17",
+      "user_unit": "",
+      "fields": {
+        "CPU_USAGE_NSEC": "2641000000",
+        "MEMORY_PEAK": "20900000"
+      }
+    },
+    {
+      "t": 1795149284.0,
+      "unit": "tailscaled.service",
+      "priority": 4,
+      "message": "health(warnable=no-derp-connection): error: Tailscale could not connect to the 'Singapore' relay server. Your Internet connection might be down, or the server might be temporarily unavailable.",
+      "identifier": "tailscaled",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-16",
+      "user_unit": "",
+      "fields": {}
+    },
+    {
+      "t": 1795149285.0,
+      "unit": "NetworkManager.service",
+      "priority": 6,
+      "message": "WiFi connected to AP Home-5G (SSID: Home-5G)",
+      "identifier": "NetworkManager",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-15",
+      "user_unit": "",
+      "fields": {}
+    },
+    {
+      "t": 1795149286.0,
+      "unit": "systemd-resolved.service",
+      "priority": 5,
+      "message": "Using fallback DNS server 9.9.9.9",
+      "identifier": "systemd-resolved",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-14",
+      "user_unit": "",
+      "fields": {}
+    },
+    {
+      "t": 1795149287.0,
+      "unit": "chronyd.service",
+      "priority": 6,
+      "message": "System clock correctly synchronized.",
+      "identifier": "chronyd",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-13",
+      "user_unit": "",
+      "fields": {}
+    },
+    {
+      "t": 1795149288.0,
+      "unit": "app-flatpak-app.drey.Damask-799490385.scope",
+      "priority": 4,
+      "message": "Theme parser error: gtk.css:4:1-34: Failed to import: Error opening file /var/home/ki/.var/app/app.drey.Damask/config/gtk-4.0/custom-accent.css: No such file or directory",
+      "identifier": "damask",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-12",
+      "user_unit": "app-flatpak-app.drey.Damask-799490385.scope",
+      "fields": {}
+    },
+    {
+      "t": 1795149289.0,
+      "unit": "app-flatpak-app.drey.Damask-799490385.scope",
+      "priority": 4,
+      "message": "Theme parser error: gtk.css:4:1-34: Failed to import: Error opening file /var/home/ki/.var/app/app.drey.Damask/config/gtk-4.0/custom-accent.css: No such file or directory",
+      "identifier": "damask",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-11",
+      "user_unit": "app-flatpak-app.drey.Damask-799490385.scope",
+      "fields": {}
+    },
+    {
+      "t": 1795149290.0,
+      "unit": "app-flatpak-app.drey.Damask-799490385.scope",
+      "priority": 4,
+      "message": "Theme parser error: gtk.css:5:1-34: Failed to import: Error opening file /var/home/ki/.var/app/app.drey.Damask/config/gtk-4.0/custom-accent.css: No such file or directory",
+      "identifier": "damask",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-10",
+      "user_unit": "app-flatpak-app.drey.Damask-799490385.scope",
+      "fields": {}
+    },
+    {
+      "t": 1795149291.0,
+      "unit": "user@1000.service",
+      "priority": 6,
+      "message": "app-flatpak-app.drey.Damask-799490385.scope: Consumed 469ms CPU time over 19.459s wall clock time, 95.2M memory peak.",
+      "identifier": "systemd",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-9",
+      "user_unit": "",
+      "fields": {
+        "CPU_USAGE_NSEC": "469549000",
+        "MEMORY_PEAK": "99880960"
+      }
+    },
+    {
+      "t": 1795149292.0,
+      "unit": "user@1000.service",
+      "priority": 6,
+      "message": "app-flatpak-it.mijorus.gearlever-3148128057.scope: Consumed 1.546s CPU time over 19.930s wall clock time, 134.2M memory peak.",
+      "identifier": "systemd",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-8",
+      "user_unit": "",
+      "fields": {
+        "CPU_USAGE_NSEC": "1546000000",
+        "MEMORY_PEAK": "134200000"
+      }
+    },
+    {
+      "t": 1795149293.0,
+      "unit": "sshd.service",
+      "priority": 4,
+      "message": "Failed password for invalid user admin from <ip> port 22",
+      "identifier": "sshd",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-7",
+      "user_unit": "",
+      "fields": {}
+    },
+    {
+      "t": 1795149294.0,
+      "unit": "systemd-logind.service",
+      "priority": 6,
+      "message": "New session 5 of user ki.",
+      "identifier": "systemd-logind",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-6",
+      "user_unit": "",
+      "fields": {}
+    },
+    {
+      "t": 1795149295.0,
+      "unit": "kernel",
+      "priority": 3,
+      "message": "out of memory: Killed process 8812 (chromium) total-vm: 4123456kB",
+      "identifier": "kernel",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-5",
+      "user_unit": "",
+      "fields": {}
+    },
+    {
+      "t": 1795149296.0,
+      "unit": "auditd.service",
+      "priority": 3,
+      "message": "avc: denied { read } for pid=1234 comm=\"kitty\" name=\"config\" scontext=unconfined_u:unconfined_r:unconfined_t:s0",
+      "identifier": "audit",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-4",
+      "user_unit": "",
+      "fields": {
+        "SELINUX_CONTEXT": "unconfined_u:unconfined_r:unconfined_t:s0"
+      }
+    },
+    {
+      "t": 1795149297.0,
+      "unit": "systemd-journald.service",
+      "priority": 6,
+      "message": "Started System Logging Service.",
+      "identifier": "systemd",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-3",
+      "user_unit": "",
+      "fields": {
+        "JOB_TYPE": "start"
+      }
+    },
+    {
+      "t": 1795149298.0,
+      "unit": "firewalld.service",
+      "priority": 6,
+      "message": "Firewall is up, zones: public",
+      "identifier": "firewalld",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-2",
+      "user_unit": "",
+      "fields": {}
+    },
+    {
+      "t": 1795149299.0,
+      "unit": "cron.service",
+      "priority": 6,
+      "message": "Session 5 closed.",
+      "identifier": "systemd-logind",
+      "boot_id": "demo-boot-redacted",
+      "cursor": "demo-1",
+      "user_unit": "",
+      "fields": {}
+    }
+  ],
+  "patterns": [
+    {
+      "template": "Theme parser error: gtk.css:<n>: Failed to import: Error opening file <url>",
+      "unit": "app-flatpak-app.drey.Damask-799490385.scope",
+      "count": 961,
+      "errors": 961,
+      "first_seen": 1795143900.0,
+      "last_seen": 1795149289.0,
+      "sample": "Theme parser error: gtk.css:4:1-34: Failed to import: Error opening file custom-accent.css: No such file or directory"
+    },
+    {
+      "template": "health(warnable=no-derp-connection): error: Tailscale could not connect to the '<text>' relay server. <text>",
+      "unit": "tailscaled.service",
+      "count": 214,
+      "errors": 214,
+      "first_seen": 1795140700.0,
+      "last_seen": 1795149284.0,
+      "sample": "health(warnable=no-derp-connection): error: Tailscale could not connect to the 'Singapore' relay server."
+    },
+    {
+      "template": "Failed password for invalid user <text> from <ip> port <n>",
+      "unit": "sshd.service",
+      "count": 87,
+      "errors": 87,
+      "first_seen": 1795137300.0,
+      "last_seen": 1795149293.0,
+      "sample": "Failed password for invalid user admin from 10.0.0.4 port 22"
+    },
+    {
+      "template": "Consumed <n>s CPU time over <n>s wall clock time, <n>M memory peak.",
+      "unit": "user@1000.service",
+      "count": 13,
+      "errors": 0,
+      "first_seen": 1795140300.0,
+      "last_seen": 1795149291.0,
+      "sample": "app-flatpak-app.drey.Damask-799490385.scope: Consumed 469ms CPU time over 19.459s wall clock time, 95.2M memory peak."
+    },
+    {
+      "template": "Started <text>.",
+      "unit": "systemd",
+      "count": 48,
+      "errors": 0,
+      "first_seen": 1795134900.0,
+      "last_seen": 1795149297.0,
+      "sample": "Started System Logging Service."
+    },
+    {
+      "template": "avc: denied { read } for pid=<n> comm=<text> name=<text> scontext=<text>",
+      "unit": "auditd.service",
+      "count": 22,
+      "errors": 22,
+      "first_seen": 1795142300.0,
+      "last_seen": 1795149296.0,
+      "sample": "avc: denied { read } for pid=1234 comm=kitty name=config"
+    },
+    {
+      "template": "Using fallback DNS server <ip>",
+      "unit": "systemd-resolved.service",
+      "count": 6,
+      "errors": 0,
+      "first_seen": 1795143300.0,
+      "last_seen": 1795149286.0,
+      "sample": "Using fallback DNS server 9.9.9.9"
+    },
+    {
+      "template": "System clock correctly synchronized.",
+      "unit": "chronyd.service",
+      "count": 3,
+      "errors": 0,
+      "first_seen": 1795136300.0,
+      "last_seen": 1795149287.0,
+      "sample": "System clock correctly synchronized."
+    }
+  ],
+  "timeline": [
+    {
+      "t": 1795149280.0,
+      "kind": "unit",
+      "label": "Started",
+      "unit": "app-flatpak-app.drey.Damask-799490385.scope",
+      "detail": "Damask launched"
+    },
+    {
+      "t": 1795149284.0,
+      "kind": "wifi",
+      "label": "Network change",
+      "unit": "",
+      "detail": "WiFi connected to Home-5G"
+    },
+    {
+      "t": 1795149286.0,
+      "kind": "dns",
+      "label": "DNS change",
+      "unit": "",
+      "detail": "Fallback resolver 9.9.9.9 in use"
+    },
+    {
+      "t": 1795149287.0,
+      "kind": "ntp",
+      "label": "Clock sync",
+      "unit": "",
+      "detail": "System clock synchronized"
+    },
+    {
+      "t": 1795149288.0,
+      "kind": "app",
+      "label": "Session ended",
+      "unit": "app-flatpak-app.drey.Damask-799490385.scope",
+      "detail": "469ms CPU, 95.2M peak"
+    },
+    {
+      "t": 1795149289.0,
+      "kind": "unit",
+      "label": "Log burst",
+      "unit": "app-flatpak-app.drey.Damask-799490385.scope",
+      "detail": "961 theme-parser errors"
+    },
+    {
+      "t": 1795149291.0,
+      "kind": "app",
+      "label": "Session ended",
+      "unit": "app-flatpak-it.mijorus.gearlever-3148128057.scope",
+      "detail": "1.546s CPU, 134.2M peak"
+    },
+    {
+      "t": 1795149293.0,
+      "kind": "auth",
+      "label": "Failed authentication",
+      "unit": "sshd.service",
+      "detail": "87 attempts from remote"
+    },
+    {
+      "t": 1795149295.0,
+      "kind": "oom",
+      "label": "Out of memory",
+      "unit": "kernel",
+      "detail": "chromium killed"
+    },
+    {
+      "t": 1795149296.0,
+      "kind": "avc",
+      "label": "AVC denial",
+      "unit": "auditd.service",
+      "detail": "22 denials, unconfined_t"
+    },
+    {
+      "t": 1795149297.0,
+      "kind": "session",
+      "label": "Session opened",
+      "unit": "systemd-logind.service",
+      "detail": "Session 5 of user ki"
+    },
+    {
+      "t": 1795149298.0,
+      "kind": "firewall",
+      "label": "Firewall",
+      "unit": "firewalld.service",
+      "detail": "Zone public active"
+    }
+  ],
+  "apps": [
+    {
+      "app_id": "app.drey.Damask",
+      "name": "Damask",
+      "scope": "app-flatpak-app.drey.Damask-799490385.scope",
+      "running": false,
+      "cpu_ns": 469549000,
+      "cpu_peak_ns": 469549000,
+      "memory_current": 0,
+      "memory_peak": 99880960,
+      "io_read_bytes": 0,
+      "tasks": 0,
+      "started": 1795149260.0,
+      "wall_seconds": 19.459,
+      "errors": 961
+    },
+    {
+      "app_id": "rocks.shy.VacuumTube",
+      "name": "VacuumTube",
+      "scope": "app-flatpak-rocks.shy.VacuumTube-1443975479.scope",
+      "running": true,
+      "cpu_ns": 2188643602,
+      "cpu_peak_ns": 0,
+      "memory_current": 219922432,
+      "memory_peak": 777220096,
+      "io_read_bytes": 19526617408,
+      "tasks": 12,
+      "started": 1795145700.0,
+      "wall_seconds": 0,
+      "errors": 0
+    },
+    {
+      "app_id": "cz.viceverse.serein",
+      "name": "Serein",
+      "scope": "app-flatpak-cz.viceverse.serein-3723427785.scope",
+      "running": true,
+      "cpu_ns": 896405000000,
+      "cpu_peak_ns": 896405000000,
+      "memory_current": 650000000,
+      "memory_peak": 813000000,
+      "io_read_bytes": 4200000000,
+      "tasks": 9,
+      "started": 1795143000.0,
+      "wall_seconds": 6289,
+      "errors": 0
+    },
+    {
+      "app_id": "it.mijorus.gearlever",
+      "name": "Gear Lever",
+      "scope": "app-flatpak-it.mijorus.gearlever-3148128057.scope",
+      "running": false,
+      "cpu_ns": 1546000000,
+      "cpu_peak_ns": 1546000000,
+      "memory_current": 0,
+      "memory_peak": 134217728,
+      "io_read_bytes": 0,
+      "tasks": 0,
+      "started": 1795149270.0,
+      "wall_seconds": 19.93,
+      "errors": 0
+    },
+    {
+      "app_id": "com.github.flatseal.Flatseal",
+      "name": "Flatseal",
+      "scope": "",
+      "running": false,
+      "cpu_ns": 0,
+      "cpu_peak_ns": 0,
+      "memory_current": 0,
+      "memory_peak": 0,
+      "io_read_bytes": 0,
+      "tasks": 0,
+      "started": 0,
+      "wall_seconds": 0,
+      "errors": 0
+    },
+    {
+      "app_id": "org.gnome.Calendar",
+      "name": "Calendar",
+      "scope": "",
+      "running": false,
+      "cpu_ns": 0,
+      "cpu_peak_ns": 0,
+      "memory_current": 0,
+      "memory_peak": 0,
+      "io_read_bytes": 0,
+      "tasks": 0,
+      "started": 0,
+      "wall_seconds": 0,
+      "errors": 0
+    },
+    {
+      "app_id": "io.github.rnote.Rnote",
+      "name": "Rnote",
+      "scope": "",
+      "running": false,
+      "cpu_ns": 0,
+      "cpu_peak_ns": 0,
+      "memory_current": 0,
+      "memory_peak": 0,
+      "io_read_bytes": 0,
+      "tasks": 0,
+      "started": 0,
+      "wall_seconds": 0,
+      "errors": 0
+    },
+    {
+      "app_id": "com.visualstudio.code",
+      "name": "Code",
+      "scope": "",
+      "running": false,
+      "cpu_ns": 0,
+      "cpu_peak_ns": 0,
+      "memory_current": 0,
+      "memory_peak": 0,
+      "io_read_bytes": 0,
+      "tasks": 0,
+      "started": 0,
+      "wall_seconds": 0,
+      "errors": 0
+    }
+  ],
+  "connectivity": {
+    "ssid": "Home-5G",
+    "access_point": "AP-1",
+    "dns": [
+      "1.1.1.1",
+      "9.9.9.9"
+    ],
+    "dns_fallback": "standby",
+    "tailscale": "connected",
+    "derp": "degraded",
+    "ntp": "synchronized",
+    "rate_limited": false,
+    "available": true
+  },
+  "security": [
+    {
+      "t": 1795149296.0,
+      "kind": "avc",
+      "label": "AVC denial",
+      "detail": "read config denied for kitty",
+      "context": "unconfined_u:unconfined_r:unconfined_t:s0"
+    },
+    {
+      "t": 1795149293.0,
+      "kind": "auth",
+      "label": "Failed authentication",
+      "detail": "87 failed passwords for invalid user admin",
+      "context": ""
+    },
+    {
+      "t": 1795149288.0,
+      "kind": "privilege",
+      "label": "Privilege use",
+      "detail": "pkexec opened policy editor",
+      "context": ""
+    },
+    {
+      "t": 1795149298.0,
+      "kind": "firewall",
+      "label": "Firewall",
+      "detail": "Zone public active",
+      "context": ""
+    }
+  ],
+  "boots": [
+    {
+      "boot_id": "demo-boot-redacted",
+      "kernel_start": 1795127300.0,
+      "graphical": 1795128050.0,
+      "slowest": [
+        [
+          "systemd-udevd.service",
+          1795127400.0
+        ],
+        [
+          "network-online.target",
+          1795127800.0
+        ],
+        [
+          "graphical.target",
+          1795128050.0
+        ]
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "name": "journalctl",
+      "ok": false,
+      "mode": "demo",
+      "detail": "bundled offline fixture",
+      "count": 19
+    },
+    {
+      "name": "systemd-report",
+      "ok": false,
+      "mode": "demo",
+      "detail": "bundled offline fixture",
+      "count": 3814
+    },
+    {
+      "name": "systemd-report --user",
+      "ok": false,
+      "mode": "demo",
+      "detail": "bundled offline fixture",
+      "count": 2020
+    },
+    {
+      "name": "systemctl",
+      "ok": false,
+      "mode": "demo",
+      "detail": "bundled offline fixture",
+      "count": 486
+    },
+    {
+      "name": "systemctl --user",
+      "ok": false,
+      "mode": "demo",
+      "detail": "bundled offline fixture",
+      "count": 303
+    },
+    {
+      "name": "cgroupfs",
+      "ok": false,
+      "mode": "demo",
+      "detail": "bundled offline fixture",
+      "count": 12
+    },
+    {
+      "name": "flatpak list",
+      "ok": false,
+      "mode": "demo",
+      "detail": "bundled offline fixture",
+      "count": 8
+    }
+  ]
 }

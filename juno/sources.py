@@ -1,0 +1,311 @@
+"""Real data providers.
+
+Every provider takes an injected command runner and filesystem roots so the
+tests can drive it with fake commands and fake /proc and /sys trees.  A missing
+or denied source returns an honest, failed SourceStatus — never fabricated
+zeros.  Heavy I/O stays out of the GTK thread; the collector calls these.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any, Callable
+
+from .model import LogEntry, Resource, SourceResult, SourceStatus
+
+Runner = Callable[[list[str], int], tuple[int, str, str]]
+
+JOURNAL_FIELDS = (
+    "MESSAGE", "PRIORITY", "_PID", "_COMM", "_SYSTEMD_UNIT",
+    "_SYSTEMD_USER_UNIT", "SYSLOG_IDENTIFIER", "MESSAGE_ID", "_BOOT_ID",
+    "__CURSOR", "__REALTIME_TIMESTAMP", "_SOURCE_REALTIME_TIMESTAMP",
+    "USER_UNIT", "CODE_FUNC", "SELINUX_CONTEXT",
+)
+
+# A bounded journal read keeps a refresh cheap; the noise leaderboard needs a
+# sample, not the whole boot. Callers can raise it for a deep investigation.
+JOURNAL_LIMIT = 1500
+
+
+def default_report_binary() -> str:
+    """systemd-report is often installed outside PATH on Fedora derivatives."""
+    found = shutil.which("systemd-report")
+    if found:
+        return found
+    for candidate in ("/usr/lib/systemd/systemd-report",
+                      "/usr/libexec/systemd/systemd-report"):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return "systemd-report"  # reported honestly as unavailable if absent
+
+
+def system_runner(argv: list[str], timeout: int) -> tuple[int, str, str]:
+    """The production runner: one bounded subprocess per call."""
+    completed = subprocess.run(
+        argv, capture_output=True, text=True, errors="replace", timeout=timeout,
+        check=False,
+    )
+    return completed.returncode, completed.stdout, completed.stderr
+
+
+def decode_unit(name: str) -> str:
+    """systemd escapes dashes as \\x2d and spaces as \\x20 in object names."""
+    def replace(match: re.Match[str]) -> str:
+        return bytes([int(match.group(1), 16)]).decode("utf-8", "replace")
+    return re.sub(r"\\x([0-9a-fA-F]{2})", replace, name)
+
+
+class Sources:
+    """All host providers, with injectable commands and filesystem roots."""
+
+    def __init__(self, runner: Runner | None = None, *, proc_root: str = "/proc",
+                 cgroup_root: str = "/sys/fs/cgroup", journal: str = "journalctl",
+                 report: str | None = None, systemctl: str = "systemctl",
+                 flatpak: str = "flatpak", timeout: int = 8) -> None:
+        self.runner = runner or system_runner
+        self.proc_root = Path(proc_root)
+        self.cgroup_root = Path(cgroup_root)
+        self.journal_bin = journal
+        self.report_bin = report or default_report_binary()
+        self.systemctl_bin = systemctl
+        self.flatpak_bin = flatpak
+        self.timeout = timeout
+        self.cursor: str = ""
+
+    # -- helpers -----------------------------------------------------------
+
+    def _run(self, argv: list[str]) -> tuple[int, str, str]:
+        return self.runner(argv, self.timeout)
+
+    @staticmethod
+    def _status(name: str, code: int, stderr: str, count: int = 0,
+                *, detail: str = "") -> SourceStatus:
+        ok = code == 0
+        words = (stderr or "").strip().splitlines()
+        reason = detail or (words[-1] if words else ("ok" if ok else "no output"))
+        return SourceStatus(name=name, ok=ok, mode="live" if ok else "unavailable",
+                            detail=reason[:240], count=count)
+
+    # -- providers ---------------------------------------------------------
+
+    def systemd_report(self, *, user: bool = False) -> SourceResult:
+        argv = [self.report_bin, "generate", "--json=short"]
+        if user:
+            argv.append("--user")
+        name = "systemd-report --user" if user else "systemd-report"
+        try:
+            code, out, err = self._run(argv)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return SourceResult([], SourceStatus(name, False, "unavailable", str(exc)))
+        try:
+            payload = json.loads(out)
+            metrics = list(payload.get("metrics") or [])
+        except (ValueError, TypeError) as exc:
+            return SourceResult([], self._status(name, code or 1,
+                                                 err or "invalid JSON: %s" % exc))
+        return SourceResult(metrics, self._status(name, code, err, len(metrics)))
+
+    def journal(self, *, after_cursor: str | None = None, unit: str | None = None,
+                user_unit: str | None = None,
+                limit: int = JOURNAL_LIMIT) -> SourceResult:
+        name = "journalctl"
+        argv = [self.journal_bin, "-b", "0", "-o", "json", "--no-pager",
+                "--output-fields=" + ",".join(JOURNAL_FIELDS)]
+        if after_cursor:
+            argv.append("--after-cursor=" + after_cursor)
+        if unit:
+            argv.append("-u" + unit)
+        if user_unit:
+            # Plain -u misses user units; match the field instead.
+            argv.append("_SYSTEMD_USER_UNIT=" + user_unit)
+        argv += ["-n", str(limit)]
+        try:
+            code, out, err = self._run(argv)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return SourceResult([], SourceStatus(name, False, "unavailable", str(exc)))
+        entries: list[LogEntry] = []
+        cursor = after_cursor or ""
+        for line in (out or "").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            try:
+                t = int(item.get("__REALTIME_TIMESTAMP") or
+                        item.get("_SOURCE_REALTIME_TIMESTAMP") or 0) / 1_000_000.0
+            except (TypeError, ValueError):
+                t = 0.0
+            try:
+                priority = int(item.get("PRIORITY", 7))
+            except (TypeError, ValueError):
+                priority = 7
+            fields = {k: str(v) for k, v in item.items() if k.isupper()}
+            entry = LogEntry(
+                t=t,
+                unit=item.get("_SYSTEMD_UNIT") or item.get("SYSLOG_IDENTIFIER") or "",
+                user_unit=item.get("_SYSTEMD_USER_UNIT") or item.get("USER_UNIT") or "",
+                priority=priority,
+                message=str(item.get("MESSAGE", "")),
+                identifier=item.get("SYSLOG_IDENTIFIER", ""),
+                boot_id=item.get("_BOOT_ID", ""),
+                cursor=item.get("__CURSOR", ""),
+                fields=fields,
+            )
+            entries.append(entry)
+            if entry.cursor:
+                cursor = entry.cursor
+        if cursor:
+            self.cursor = cursor
+        status = self._status(name, code, err, len(entries))
+        return SourceResult(entries, status)
+
+    def systemctl(self, *, user: bool = False) -> SourceResult:
+        """Live state plus enablement, returned as {name: {...}}."""
+        suffix = " --user" if user else ""
+        name = "systemctl" + suffix
+        result: dict[str, dict[str, Any]] = {}
+        last_status: SourceStatus | None = None
+        for kind, argv_extra in (
+            ("units", ["list-units", "--all", "--no-pager", "--plain", "--output=json"]),
+            ("files", ["list-unit-files", "--all", "--no-pager", "--plain", "--output=json"]),
+        ):
+            argv = [self.systemctl_bin] + argv_extra + (["--user"] if user else [])
+            try:
+                code, out, err = self._run(argv)
+            except (OSError, subprocess.SubprocessError) as exc:
+                return SourceResult(result, SourceStatus(name, False, "unavailable", str(exc)))
+            try:
+                rows = json.loads(out)
+            except (ValueError, TypeError):
+                rows = []
+            status = self._status(name + " " + kind, code, err, len(rows))
+            if last_status is None or not status.ok:
+                last_status = status
+            for row in rows:
+                key = row.get("unit") or row.get("unit_file")
+                if not key:
+                    continue
+                item = result.setdefault(key, {})
+                if kind == "units":
+                    item.update(active=row.get("active", ""), sub=row.get("sub", ""),
+                                load=row.get("load", ""),
+                                description=row.get("description", ""))
+                else:
+                    item.update(enabled=row.get("state", ""))
+        if last_status is None:
+            last_status = SourceStatus(name, False, "unavailable", "no commands run")
+        return SourceResult(result, last_status)
+
+    def cgroup_resources(self) -> SourceResult:
+        """Read unified-cgroup counters under the configured root."""
+        name = "cgroupfs"
+        root = self.cgroup_root
+        if not root.is_dir():
+            return SourceResult([], SourceStatus(name, False, "unavailable",
+                                                 "%s is not a directory" % root))
+        rows: list[Resource] = []
+        try:
+            paths = sorted(p for p in root.rglob("*") if p.is_dir())
+        except OSError as exc:
+            return SourceResult([], SourceStatus(name, False, "unavailable", str(exc)))
+        for path in paths:
+            if not (path / "cpu.stat").is_file() and not (path / "memory.current").is_file():
+                continue
+            try:
+                rel = path.relative_to(root)
+                unit = decode_unit(rel.name)
+                slice_name = rel.parts[0] if len(rel.parts) > 1 else ""
+                cpu = self._read_keys(path / "cpu.stat")
+                memory_current = self._read_int(path / "memory.current")
+                memory_peak = self._read_int(path / "memory.peak")
+                io_read_bytes = 0
+                io_read_ops = 0
+                io = self._read_text(path / "io.stat")
+                for line in io.splitlines():
+                    for token in line.split()[1:]:
+                        key, _, value = token.partition("=")
+                        try:
+                            number = int(value)
+                        except ValueError:
+                            continue
+                        if key == "rbytes":
+                            io_read_bytes += number
+                        elif key == "rios":
+                            io_read_ops += number
+                procs = self._read_text(path / "cgroup.procs").split()
+                rows.append(Resource(
+                    unit=unit, slice=slice_name,
+                    cpu_total_ns=cpu.get("usage_usec", 0) * 1000,
+                    cpu_user_ns=cpu.get("user_usec", 0) * 1000,
+                    cpu_system_ns=cpu.get("system_usec", 0) * 1000,
+                    memory_current=memory_current, memory_peak=memory_peak,
+                    io_read_bytes=io_read_bytes, io_read_ops=io_read_ops,
+                    tasks=len(procs),
+                ))
+            except OSError:
+                # Scopes can disappear mid-read; skip them rather than fail all.
+                continue
+        status = SourceStatus(name, bool(rows), "live" if rows else "unavailable",
+                              "%d cgroup objects" % len(rows), len(rows))
+        return SourceResult(rows, status)
+
+    def flatpak_apps(self) -> SourceResult:
+        name = "flatpak list"
+        argv = [self.flatpak_bin, "list", "--app",
+                "--columns=application,name,version,branch,runtime"]
+        try:
+            code, out, err = self._run(argv)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return SourceResult([], SourceStatus(name, False, "unavailable", str(exc)))
+        apps = []
+        for line in (out or "").splitlines():
+            parts = line.split("\t")
+            if not parts or not parts[0]:
+                continue
+            apps.append({
+                "app_id": parts[0],
+                "name": parts[1] if len(parts) > 1 else parts[0],
+                "version": parts[2] if len(parts) > 2 else "",
+                "branch": parts[3] if len(parts) > 3 else "",
+                "runtime": parts[4] if len(parts) > 4 else "",
+            })
+        return SourceResult(apps, self._status(name, code, err, len(apps)))
+
+    def uptime(self) -> float:
+        try:
+            return float(self._read_text(self.proc_root / "uptime").split()[0])
+        except (OSError, ValueError, IndexError):
+            return 0.0
+
+    # -- small file helpers ------------------------------------------------
+
+    @staticmethod
+    def _read_text(path: Path) -> str:
+        try:
+            return path.read_text(errors="replace")
+        except OSError:
+            return ""
+
+    def _read_int(self, path: Path) -> int:
+        try:
+            return int(self._read_text(path).strip())
+        except ValueError:
+            return 0
+
+    def _read_keys(self, path: Path) -> dict[str, int]:
+        values: dict[str, int] = {}
+        for line in self._read_text(path).splitlines():
+            parts = line.split()
+            if len(parts) >= 2:
+                try:
+                    values[parts[0]] = int(parts[1])
+                except ValueError:
+                    pass
+        return values

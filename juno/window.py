@@ -55,7 +55,7 @@ class JunoWindow(AppWindow):
         local = os.path.join(os.path.dirname(here), "data", "juno.css")
         if os.path.exists(local):
             return local
-        return "/app/share/io.github.ki.Juno/juno.css"
+        return "/app/share/io.github.kikaraage.Juno/juno.css"
 
     def refresh(self) -> None:
         self.center.show_bar([

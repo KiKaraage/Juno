@@ -3,7 +3,7 @@
 """Executable entry point.
 
 Works both from a source checkout (``python3 -m juno``) and from the Flatpak
-(``python3 /app/share/io.github.ki.Juno/main.py``).
+(``python3 /app/share/io.github.kikaraage.Juno/main.py``).
 """
 from __future__ import annotations
 

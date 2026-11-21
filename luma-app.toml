@@ -1,7 +1,7 @@
 schema_version = "0.2"
 
 [application]
-id = "io.github.ki.Juno"
+id = "io.github.kikaraage.Juno"
 name = "Juno"
 version = "0.1.0"
 entrypoint = "src/main.py"
@@ -18,10 +18,10 @@ presentation_modes = ["windowed", "fullscreen-mobile"]
 
 [distribution]
 substrate = "flatpak"
-flatpak_manifest = "flatpak/io.github.ki.Juno.json"
-appstream_metadata = "data/io.github.ki.Juno.metainfo.xml"
-desktop_file = "data/io.github.ki.Juno.desktop"
-icon = "data/io.github.ki.Juno.svg"
+flatpak_manifest = "flatpak/io.github.kikaraage.Juno.json"
+appstream_metadata = "data/io.github.kikaraage.Juno.metainfo.xml"
+desktop_file = "data/io.github.kikaraage.Juno.desktop"
+icon = "data/io.github.kikaraage.Juno.svg"
 portal_first = true
 portals = []
 

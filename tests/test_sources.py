@@ -1,0 +1,142 @@
+"""Providers driven by a fake command runner and fake /proc and /sys trees."""
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from juno.sources import Sources, decode_unit  # noqa: E402
+
+
+class FakeRunner:
+    def __init__(self, replies: dict[str, tuple[int, str, str]] | None = None) -> None:
+        self.replies = replies or {}
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: list[str], timeout: int) -> tuple[int, str, str]:
+        self.calls.append(list(argv))
+        key = argv[0].rsplit("/", 1)[-1]
+        if key in self.replies:
+            return self.replies[key]
+        if key == "journalctl":
+            row = {
+                "MESSAGE": "Theme parser failed", "PRIORITY": "4",
+                "_SYSTEMD_UNIT": "user@1000.service",
+                "_SYSTEMD_USER_UNIT": "app-flatpak-app.drey.Damask-1.scope",
+                "SYSLOG_IDENTIFIER": "damask", "_BOOT_ID": "boot-a",
+                "__CURSOR": "cursor-1", "__REALTIME_TIMESTAMP": "1795149192579501",
+                "JOB_TYPE": "start",
+            }
+            return 0, json.dumps(row) + "\n", ""
+        if key == "systemd-report":
+            return 0, json.dumps({"metrics": [
+                {"name": "io.systemd.Basic.Hostname", "value": "fake-host"},
+                {"name": "io.systemd.Manager.UnitActiveState",
+                 "object": "sshd.service", "value": "inactive"},
+            ]}), ""
+        if key == "systemctl":
+            if "list-unit-files" in argv:
+                return 0, json.dumps([{"unit_file": "sshd.service", "state": "disabled"}]), ""
+            return 0, json.dumps([{"unit": "sshd.service", "active": "inactive",
+                                    "load": "loaded", "description": "SSH"}]), ""
+        if key == "flatpak":
+            return 0, "org.test.App\tTest App\t1.0\tstable\truntime\n", ""
+        raise AssertionError("unexpected command: %r" % argv)
+
+
+class SourceTests(unittest.TestCase):
+    def test_decode_unit(self):
+        self.assertEqual(decode_unit("app\\x2dflatpak\\x2dfoo"), "app-flatpak-foo")
+
+    def test_journal_parses_fields_and_cursor(self):
+        src = Sources(FakeRunner())
+        result = src.journal(user_unit="app-flatpak-app.drey.Damask-1.scope")
+        self.assertTrue(result.status.ok)
+        self.assertEqual(len(result.value), 1)
+        entry = result.value[0]
+        self.assertEqual(entry.user_unit, "app-flatpak-app.drey.Damask-1.scope")
+        self.assertEqual(entry.unit, "user@1000.service")
+        self.assertEqual(entry.priority, 4)
+        self.assertAlmostEqual(entry.t, 1795149192.579501, places=5)
+        self.assertEqual(src.cursor, "cursor-1")
+        self.assertTrue(src.journal(after_cursor="cursor-1").status.ok)
+
+    def test_journal_uses_user_unit_match(self):
+        fake = FakeRunner()
+        Sources(fake).journal(user_unit="app-flatpak-x-1.scope")
+        argv = fake.calls[-1]
+        self.assertIn("_SYSTEMD_USER_UNIT=app-flatpak-x-1.scope", argv)
+        self.assertIn("-n", argv)
+        self.assertTrue(any(a.startswith("--output-fields=") for a in argv))
+
+    def test_incremental_cursor_is_passed(self):
+        fake = FakeRunner()
+        Sources(fake).journal(after_cursor="cursor-9")
+        self.assertIn("--after-cursor=cursor-9", fake.calls[-1])
+
+    def test_systemd_report_user_flag(self):
+        fake = FakeRunner()
+        result = Sources(fake).systemd_report(user=True)
+        self.assertEqual(len(result.value), 2)
+        self.assertIn("--user", fake.calls[-1])
+
+    def test_systemctl_merges_units_and_files(self):
+        result = Sources(FakeRunner()).systemctl()
+        self.assertTrue(result.status.ok)
+        self.assertEqual(result.value["sshd.service"]["enabled"], "disabled")
+        self.assertEqual(result.value["sshd.service"]["active"], "inactive")
+
+    def test_flatpak_inventory(self):
+        result = Sources(FakeRunner()).flatpak_apps()
+        self.assertEqual(result.value[0]["app_id"], "org.test.App")
+        self.assertEqual(result.value[0]["name"], "Test App")
+
+    def test_missing_command_is_honest(self):
+        def missing(argv, timeout):
+            raise FileNotFoundError(argv[0])
+        result = Sources(missing).systemd_report()
+        self.assertFalse(result.status.ok)
+        self.assertEqual(result.status.mode, "unavailable")
+        self.assertEqual(result.value, [])
+
+    def test_fake_cgroup_tree(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scope = root / "user.slice" / "app-flatpak-org\\x2dtest.App-1.scope"
+            scope.mkdir(parents=True)
+            (scope / "memory.current").write_text("219922432\n")
+            (scope / "memory.peak").write_text("777220096\n")
+            (scope / "cpu.stat").write_text(
+                "usage_usec 2188643602\nuser_usec 1775895322\nsystem_usec 412748280\n")
+            (scope / "io.stat").write_text(
+                "251:0 rbytes=1681211392 wbytes=10 rios=410452 wios=10\n"
+                "8:0 rbytes=17853497344 wbytes=0 rios=279911 wios=0\n")
+            (scope / "cgroup.procs").write_text("1\n2\n3\n")
+            result = Sources(cgroup_root=str(root)).cgroup_resources()
+            self.assertTrue(result.status.ok)
+            self.assertEqual(len(result.value), 1)
+            row = result.value[0]
+            self.assertEqual(row.unit, "app-flatpak-org-test.App-1.scope")
+            self.assertEqual(row.slice, "user.slice")
+            self.assertEqual(row.memory_current, 219922432)
+            self.assertEqual(row.memory_peak, 777220096)
+            self.assertEqual(row.cpu_total_ns, 2188643602 * 1000)
+            self.assertEqual(row.cpu_user_ns, 1775895322 * 1000)
+            self.assertEqual(row.io_read_bytes, 1681211392 + 17853497344)
+            self.assertEqual(row.io_read_ops, 410452 + 279911)
+            self.assertEqual(row.tasks, 3)
+
+    def test_fake_proc_uptime(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "uptime").write_text("12345.67 90000.00\n")
+            self.assertEqual(Sources(proc_root=tmp).uptime(), 12345.67)
+
+
+if __name__ == "__main__":
+    unittest.main()

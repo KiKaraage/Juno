@@ -22,4 +22,4 @@ if [ -f "$app_dir/src/main.py" ]; then
 fi
 
 # Installed Flatpak: luma_appkit comes from org.projectluma.Platform.
-exec python3 /app/share/io.github.ki.Juno/main.py "$@"
+exec python3 /app/share/io.github.kikaraage.Juno/main.py "$@"

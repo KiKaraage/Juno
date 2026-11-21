@@ -1,0 +1,395 @@
+"""Juno's data model.
+
+One Snapshot is the only thing the UI reads.  It is assembled from journal,
+systemd-report, systemctl, cgroupfs and flatpak sources; each source carries an
+honest status so a missing provider is visible instead of being filled with
+fabricated zeros.
+
+Counters are cumulative since boot.  Keep ``(boot_id, t, value)`` samples and
+compute deltas explicitly; a boot-ID change resets the series.
+"""
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import asdict, dataclass, field, fields
+from typing import Any
+
+# Fields that must never leave the machine in an export.
+SENSITIVE_KEYS = frozenset({
+    "serial", "uuid", "machineid", "machine_id", "bootid", "boot_id",
+    "tailscale_key", "tailscalekey", "secret", "token", "password",
+})
+SECRET_RE = re.compile(
+    r"(?i)\b(tskey-[a-z0-9_-]+|sha256~[a-z0-9_-]+|[a-f0-9]{32,})\b"
+)
+URL_RE = re.compile(r"(?i)\bhttps?://[^\s\"'<>]+")
+
+
+def redact_text(text: str) -> str:
+    """Remove keys and log URLs from free text before export."""
+    text = SECRET_RE.sub("<redacted>", text)
+    return URL_RE.sub("<url-redacted>", text)
+
+
+@dataclass
+class SourceStatus:
+    name: str
+    ok: bool
+    mode: str = "unavailable"          # live | partial | demo | unavailable
+    detail: str = ""
+    count: int = 0
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class SourceResult:
+    value: Any
+    status: SourceStatus
+
+
+@dataclass
+class CounterSample:
+    """One cumulative counter reading, stamped with its boot."""
+    boot_id: str
+    t: float
+    value: int
+
+    def delta_since(self, previous: CounterSample | None) -> int | None:
+        """A delta only makes sense inside one boot and when time moves forward."""
+        if previous is None or previous.boot_id != self.boot_id:
+            return None
+        if self.t < previous.t or self.value < previous.value:
+            return None
+        return self.value - previous.value
+
+
+@dataclass
+class Identity:
+    hostname: str = ""
+    os_name: str = ""
+    os_version: str = ""
+    os_variant: str = ""
+    kernel: str = ""
+    architecture: str = ""
+    cpus: int = 0
+    memory_bytes: int = 0
+    hardware: str = ""
+    firmware_date: str = ""
+    virtualization: str = ""
+    boot_id: str = ""
+    uptime_seconds: int = 0
+
+
+@dataclass
+class Health:
+    system_state: str = ""
+    units_total: int = 0
+    units_active: int = 0
+    units_inactive: int = 0
+    units_failed: int = 0
+    jobs_queued: int = 0
+    reloads: int = 0
+    restarts: int = 0
+    status_errno_units: int = 0
+    error_log_rate: float = 0.0
+    level: str = "unknown"             # good | warn | bad | unknown
+    label: str = "Unknown"
+
+    @classmethod
+    def derive(cls, state: str, counts: dict[str, int], restarts: int,
+               errno_units: int, error_rate: float, total: int) -> Health:
+        active = counts.get("active", 0)
+        inactive = counts.get("inactive", 0)
+        failed = counts.get("failed", 0)
+        level = "good"
+        if (failed or errno_units or error_rate > 1.0 or
+                state.lower() not in ("running", "ok", "")):
+            level = "bad"
+        elif restarts or error_rate > 0:
+            level = "warn"
+        label = {"good": "Healthy", "warn": "Needs a look",
+                 "bad": "Degraded", "unknown": "Unknown"}[level]
+        return cls(system_state=state, units_total=total, units_active=active,
+                   units_inactive=inactive, units_failed=failed, restarts=restarts,
+                   status_errno_units=errno_units, error_log_rate=error_rate,
+                   level=level, label=label)
+
+
+@dataclass
+class Resource:
+    """Per-unit resource row; values are cumulative since boot."""
+    unit: str
+    slice: str = ""
+    cpu_total_ns: int = 0
+    cpu_user_ns: int = 0
+    cpu_system_ns: int = 0
+    memory_current: int = 0
+    memory_peak: int = 0
+    io_read_bytes: int = 0
+    io_read_ops: int = 0
+    tasks: int = 0
+    cpu_samples: list[CounterSample] = field(default_factory=list)
+
+    def record_cpu(self, boot_id: str, t: float, value: int) -> int | None:
+        sample = CounterSample(boot_id, t, value)
+        delta = sample.delta_since(self.cpu_samples[-1] if self.cpu_samples else None)
+        self.cpu_samples.append(sample)
+        if len(self.cpu_samples) > 64:
+            self.cpu_samples.pop(0)
+        return delta
+
+
+@dataclass
+class Unit:
+    name: str
+    scope: str = "system"              # system | user
+    active_state: str = ""
+    load_state: str = ""
+    enabled: str = ""
+    description: str = ""
+    n_restarts: int = 0
+    status_errno: int = 0
+    state_change_ts: float = 0.0
+    active_ts: float = 0.0
+    changes_last_hour: int = 0
+    flapping: bool = False
+
+    @property
+    def failing(self) -> bool:
+        return self.active_state == "failed" or self.status_errno != 0
+
+    @property
+    def restarting(self) -> bool:
+        return self.n_restarts > 0 or self.flapping
+
+
+@dataclass
+class LogEntry:
+    t: float
+    unit: str
+    priority: int
+    message: str
+    identifier: str = ""
+    boot_id: str = ""
+    cursor: str = ""
+    user_unit: str = ""
+    fields: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def error(self) -> bool:
+        return self.priority <= 3
+
+
+@dataclass
+class LogPattern:
+    """A repeated message template — a card, not N scrollable rows."""
+    template: str
+    unit: str
+    count: int
+    errors: int = 0
+    first_seen: float = 0.0
+    last_seen: float = 0.0
+    sample: str = ""
+
+    @property
+    def ratio(self) -> float:
+        return self.errors / self.count if self.count else 0.0
+
+
+@dataclass
+class TimelineEvent:
+    t: float
+    kind: str                          # unit | session | wifi | dns | ntp | oom | avc | app
+    label: str
+    unit: str = ""
+    detail: str = ""
+
+
+@dataclass
+class AppFootprint:
+    app_id: str
+    name: str = ""
+    scope: str = ""
+    running: bool = False
+    cpu_ns: int = 0
+    cpu_peak_ns: int = 0
+    memory_current: int = 0
+    memory_peak: int = 0
+    io_read_bytes: int = 0
+    tasks: int = 0
+    started: float = 0.0
+    wall_seconds: float = 0.0
+    errors: int = 0
+
+
+@dataclass
+class Connectivity:
+    ssid: str = ""
+    access_point: str = ""
+    dns: list[str] = field(default_factory=list)
+    dns_fallback: str = ""
+    tailscale: str = ""
+    derp: str = ""
+    ntp: str = ""
+    rate_limited: bool = False
+    available: bool = False
+
+
+@dataclass
+class SecurityEvent:
+    t: float
+    kind: str                          # avc | auth | privilege | firewall
+    label: str
+    detail: str = ""
+    context: str = ""
+
+
+@dataclass
+class BootInfo:
+    boot_id: str
+    kernel_start: float = 0.0
+    graphical: float = 0.0
+    slowest: list[tuple[str, float]] = field(default_factory=list)
+
+    @property
+    def time_to_graphical(self) -> float | None:
+        if self.kernel_start and self.graphical and self.graphical >= self.kernel_start:
+            return self.graphical - self.kernel_start
+        return None
+
+
+@dataclass
+class Snapshot:
+    taken: float = 0.0
+    mode: str = "demo"                 # live | partial | demo
+    boot_id: str = ""
+    identity: Identity = field(default_factory=Identity)
+    health: Health = field(default_factory=Health)
+    resources: list[Resource] = field(default_factory=list)
+    units: list[Unit] = field(default_factory=list)
+    logs: list[LogEntry] = field(default_factory=list)
+    patterns: list[LogPattern] = field(default_factory=list)
+    timeline: list[TimelineEvent] = field(default_factory=list)
+    apps: list[AppFootprint] = field(default_factory=list)
+    connectivity: Connectivity = field(default_factory=Connectivity)
+    security: list[SecurityEvent] = field(default_factory=list)
+    boots: list[BootInfo] = field(default_factory=list)
+    sources: list[SourceStatus] = field(default_factory=list)
+    cursor: str = ""
+
+    @property
+    def source_ok(self) -> bool:
+        return any(s.ok for s in self.sources)
+
+    def status_for(self, name: str) -> SourceStatus | None:
+        return next((s for s in self.sources if s.name == name), None)
+
+    def to_dict(self, *, redact: bool = True) -> dict[str, Any]:
+        """Export as JSON-ready data.  Sensitive fields are removed by default."""
+        data = asdict(self)
+        if redact:
+            data["boot_id"] = "<redacted>"
+            ident = data["identity"]
+            for key in ("boot_id",):
+                if key in ident:
+                    ident[key] = "<redacted>"
+            for col in (data.get("logs") or []):
+                col["message"] = redact_text(col.get("message", ""))
+                col["boot_id"] = "<redacted>"
+                col["cursor"] = "<redacted>"
+            for pat in (data.get("patterns") or []):
+                pat["template"] = redact_text(pat.get("template", ""))
+                pat["sample"] = redact_text(pat.get("sample", ""))
+            for event in (data.get("timeline") or []):
+                event["detail"] = redact_text(event.get("detail", ""))
+                event["label"] = redact_text(event.get("label", ""))
+            for src in (data.get("security") or []):
+                src["detail"] = redact_text(src.get("detail", ""))
+            for boot in (data.get("boots") or []):
+                boot["boot_id"] = "<redacted>"
+            _strip_sensitive(data)
+        return data
+
+
+def _strip_sensitive(value: Any) -> None:
+    """Recursively drop fields whose name is a known sensitive identifier."""
+    if isinstance(value, dict):
+        for key in list(value):
+            if key.lower().replace("-", "").replace("_", "") in SENSITIVE_KEYS:
+                value[key] = "<redacted>"
+            else:
+                _strip_sensitive(value[key])
+    elif isinstance(value, list):
+        for item in value:
+            _strip_sensitive(item)
+
+
+# --- fixture decoding -----------------------------------------------------
+
+def _decode_list(value: Any, cls: type, **extra: Any) -> list:
+    result = []
+    for item in value or []:
+        if isinstance(item, cls):
+            result.append(item)
+            continue
+        kwargs = dict(item)
+        allowed = {f.name for f in fields(cls)}
+        kwargs = {k: v for k, v in kwargs.items() if k in allowed}
+        # Counter samples are nested dicts; rebuild them.
+        if cls is Resource and "cpu_samples" in kwargs:
+            kwargs["cpu_samples"] = [CounterSample(**s) for s in kwargs["cpu_samples"]]
+        for key, val in extra.items():
+            kwargs.setdefault(key, val)
+        result.append(cls(**kwargs))
+    return result
+
+
+def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
+    """Load a snapshot from JSON (fixture or exported data)."""
+    if data.get("schema") not in (None, "juno-snapshot-1"):
+        raise ValueError("unknown snapshot schema: %r" % data.get("schema"))
+    ident = Identity(**{k: v for k, v in (data.get("identity") or {}).items()
+                        if k in {f.name for f in fields(Identity)}})
+    health = Health(**{k: v for k, v in (data.get("health") or {}).items()
+                       if k in {f.name for f in fields(Health)}})
+    conn = Connectivity(**{k: v for k, v in (data.get("connectivity") or {}).items()
+                           if k in {f.name for f in fields(Connectivity)}})
+    boots = []
+    for item in data.get("boots") or []:
+        item = dict(item)
+        item["slowest"] = [tuple(x) for x in item.get("slowest", [])]
+        allowed = {f.name for f in fields(BootInfo)}
+        boots.append(BootInfo(**{k: v for k, v in item.items() if k in allowed}))
+    return Snapshot(
+        taken=float(data.get("taken", 0.0)),
+        mode=data.get("mode", "demo"),
+        boot_id=data.get("boot_id", ""),
+        identity=ident,
+        health=health,
+        resources=_decode_list(data.get("resources"), Resource),
+        units=_decode_list(data.get("units"), Unit),
+        logs=_decode_list(data.get("logs"), LogEntry),
+        patterns=_decode_list(data.get("patterns"), LogPattern),
+        timeline=_decode_list(data.get("timeline"), TimelineEvent),
+        apps=_decode_list(data.get("apps"), AppFootprint),
+        connectivity=conn,
+        security=_decode_list(data.get("security"), SecurityEvent),
+        boots=boots,
+        sources=_decode_list(data.get("sources"), SourceStatus),
+        cursor=data.get("cursor", ""),
+    )
+
+
+def timestamp_us(value: Any) -> float:
+    """systemd-report timestamps are microseconds since the epoch."""
+    try:
+        return float(value) / 1_000_000.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def now() -> float:
+    return time.time()

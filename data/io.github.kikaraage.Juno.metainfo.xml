@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.ki.Juno</id>
+  <id>io.github.kikaraage.Juno</id>
   <name>Juno</name>
   <summary>A calm dashboard for systemd, logs and apps</summary>
   <description>
@@ -17,11 +17,11 @@
   </description>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>Apache-2.0</project_license>
-  <developer id="io.github.ki.Juno.developers">
+  <developer id="io.github.kikaraage.Juno.developers">
     <name>KiKaraage</name>
   </developer>
   <url type="homepage">https://github.com/ki/Juno</url>
-  <launchable type="desktop-id">io.github.ki.Juno.desktop</launchable>
+  <launchable type="desktop-id">io.github.kikaraage.Juno.desktop</launchable>
   <provides>
     <binary>juno</binary>
   </provides>
