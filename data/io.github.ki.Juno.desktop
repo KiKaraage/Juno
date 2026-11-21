@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Juno
+GenericName=System Dashboard
+Comment=A calm dashboard for units, logs and apps
+Exec=juno
+Icon=io.github.ki.Juno
+Terminal=false
+DBusActivatable=false
+Categories=System;Monitor;Utility;
+Keywords=systemd;journal;logs;monitor;dashboard;
+StartupNotify=true

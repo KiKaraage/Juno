@@ -1,0 +1,43 @@
+"""Scaffold checks that need no GTK and no running system services."""
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import tomllib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+
+class ScaffoldTests(unittest.TestCase):
+    def test_toml_declares_contract(self):
+        data = tomllib.loads((ROOT / "luma-app.toml").read_text())
+        self.assertEqual(data["schema_version"], "0.2")
+        self.assertEqual(data["application"]["id"], "io.github.ki.Juno")
+        self.assertEqual(data["responsive"]["test_widths"], [360, 500, 1024, 1280])
+        self.assertIn("verification/luma-native-evidence.json",
+                      data["conformance"]["evidence"])
+
+    def test_manifest_targets_runtime_44(self):
+        manifest = json.loads((ROOT / "flatpak/io.github.ki.Juno.json").read_text())
+        self.assertEqual(manifest["runtime"], "org.projectluma.Platform")
+        self.assertEqual(manifest["runtime-version"], "44")
+        self.assertEqual(manifest["sdk"], "org.projectluma.Sdk")
+        self.assertEqual(set(manifest["finish-args"]), {
+            "--share=ipc", "--socket=wayland", "--socket=fallback-x11", "--device=dri",
+        })
+
+    def test_evidence_is_unfaked(self):
+        evidence = json.loads((ROOT / "verification/luma-native-evidence.json").read_text())
+        self.assertIsNone(evidence["tested_at"])
+        self.assertFalse(any(evidence["lanes"].values()))
+
+    def test_app_package_imports(self):
+        import juno
+        self.assertEqual(juno.APP_ID, "io.github.ki.Juno")
+
+
+if __name__ == "__main__":
+    unittest.main()

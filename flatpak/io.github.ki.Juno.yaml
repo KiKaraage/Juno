@@ -1,0 +1,26 @@
+app-id: io.github.ki.Juno
+runtime: org.projectluma.Platform
+runtime-version: "44"
+sdk: org.projectluma.Sdk
+command: juno
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+modules:
+  - name: juno
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 run-app /app/bin/juno
+      - install -Dm644 src/main.py /app/share/io.github.ki.Juno/main.py
+      - install -dm755 /app/share/io.github.ki.Juno/juno
+      - install -m644 juno/*.py /app/share/io.github.ki.Juno/juno/
+      - install -Dm644 data/juno.css /app/share/io.github.ki.Juno/juno.css
+      - install -Dm644 data/fixtures/snapshot.json /app/share/io.github.ki.Juno/fixtures/snapshot.json
+      - install -Dm644 data/io.github.ki.Juno.desktop /app/share/applications/io.github.ki.Juno.desktop
+      - install -Dm644 data/io.github.ki.Juno.metainfo.xml /app/share/metainfo/io.github.ki.Juno.metainfo.xml
+      - install -Dm644 data/io.github.ki.Juno.svg /app/share/icons/hicolor/scalable/apps/io.github.ki.Juno.svg
+    sources:
+      - type: dir
+        path: ..

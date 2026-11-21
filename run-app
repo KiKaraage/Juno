@@ -1,0 +1,25 @@
+#!/usr/bin/env sh
+# Juno local development launcher.
+#
+# Runs the app directly with the system Python and the source-tree LumaUI kit.
+# No Flatpak is involved in this loop.  When installed in a Flatpak the same
+# script instead runs the copy of main.py in /app/share.
+set -eu
+
+app_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+luma_src=${LUMA_SOURCE_DIR:-/var/home/ki/repo/luma/src/luma-platform/appkit}
+local_lib=${LUMA_LOCAL_LIB:-/var/home/ki/.local/lib}
+
+if [ -f "$app_dir/src/main.py" ]; then
+    # Source checkout: put the source-tree kit and Juno package on the path.
+    LD_LIBRARY_PATH="$local_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    GI_TYPELIB_PATH="$local_lib/girepository-1.0${GI_TYPELIB_PATH:+:$GI_TYPELIB_PATH}"
+    PYTHONPATH="$luma_src:$app_dir/src${PYTHONPATH:+:$PYTHONPATH}"
+    LUMA_FONT_DIRS="$luma_src/fonts${LUMA_FONT_DIRS:+:$LUMA_FONT_DIRS}"
+    LUMA_FONT_NAME=${LUMA_FONT_NAME:-"Figtree 11"}
+    export LD_LIBRARY_PATH GI_TYPELIB_PATH PYTHONPATH LUMA_FONT_DIRS LUMA_FONT_NAME
+    exec python3 -m juno "$@"
+fi
+
+# Installed Flatpak: luma_appkit comes from org.projectluma.Platform.
+exec python3 /app/share/io.github.ki.Juno/main.py "$@"

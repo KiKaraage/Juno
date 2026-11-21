@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ki.Juno</id>
+  <name>Juno</name>
+  <summary>A calm dashboard for systemd, logs and apps</summary>
+  <description>
+    <p>
+      Juno turns the systemd journal, unit state and cgroup counters into panels
+      you can read at a glance: health, resource leaders, flapping units, repeated
+      log templates, app footprints and boot history.
+    </p>
+    <p>
+      It runs on Luma and on ordinary Linux desktops. Live data is used where it
+      is available; a clearly labelled demo snapshot keeps every panel usable
+      everywhere else.
+    </p>
+  </description>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="io.github.ki.Juno.developers">
+    <name>KiKaraage</name>
+  </developer>
+  <url type="homepage">https://github.com/ki/Juno</url>
+  <launchable type="desktop-id">io.github.ki.Juno.desktop</launchable>
+  <provides>
+    <binary>juno</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </recommends>
+  <custom>
+    <value key="org.projectluma.ApplicationContract">0.2</value>
+  </custom>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-11-22"/>
+  </releases>
+</component>
