@@ -7,13 +7,15 @@ zeros.  Heavy I/O stays out of the GTK thread; the collector calls these.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
 import shutil
 import subprocess
+from collections import deque
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from .model import LogEntry, Resource, SourceResult, SourceStatus
 
@@ -29,6 +31,78 @@ JOURNAL_FIELDS = (
 # A bounded journal read keeps a refresh cheap; the noise leaderboard needs a
 # sample, not the whole boot. Callers can raise it for a deep investigation.
 JOURNAL_LIMIT = 1500
+
+# Plain *.log files are the default log source. journalctl stays as a fallback
+# for hosts that keep their logs only in the journal (and for incremental reads
+# when JUNO_USE_JOURNAL=1). A tail per file keeps a refresh bounded.
+LOG_FILE_ROOTS = ("/var/log",)
+LOG_FILE_LIMIT = 300
+
+_LEVELS = {
+    "EMERG": 0, "ALERT": 1, "CRIT": 2, "CRITICAL": 2, "ERR": 3, "ERROR": 3,
+    "WARNING": 4, "WARN": 4, "NOTICE": 5, "INFO": 6, "DEBUG": 7, "TRACE": 7,
+}
+_SYSLOG_RE = re.compile(
+    r"^(?P<month>[A-Z][a-z]{2})\s+(?P<day>\d{1,2})\s+(?P<clock>\d{2}:\d{2}:\d{2})\s+"
+    r"(?P<host>\S+)\s+(?P<tag>[\w./@-]+?)(?:\[(?P<pid>\d+)\])?:\s+(?P<message>.*)$"
+)
+_ISO_RE = re.compile(
+    r"^(?P<date>\d{4}-\d{2}-\d{2})[T ](?P<clock>\d{2}:\d{2}:\d{2})"
+    r"(?:[.,]\d+)?(?P<zone>Z|[+-]\d{2}:?\d{2})?\s+"
+    r"(?:\[(?P<pid>\d+)\]\s+)?(?:(?P<level>[A-Z]+)\s+)?(?P<message>.*)$"
+)
+_MONTHS = {name: index for index, name in enumerate(
+    ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1)}
+
+
+def parse_log_line(line: str, *, source: str = "") -> LogEntry | None:
+    """Parse one syslog or ISO-8601 *.log line into a LogEntry.
+
+    Returns None for unrecognised or blank lines so a file with a mixed format
+    still yields its useful entries instead of failing the whole provider.
+    """
+    text = line.strip()
+    if not text:
+        return None
+    tag, message, priority, t = "", text, 6, 0.0
+    match = _ISO_RE.match(text)
+    if match:
+        stamp = match.group("date") + "T" + match.group("clock")
+        zone = match.group("zone") or ""
+        if zone in ("Z", ""):
+            stamp += "+00:00" if zone else ""
+        else:
+            stamp += zone
+        try:
+            parsed = datetime.datetime.fromisoformat(stamp)
+            t = parsed.timestamp() if parsed.tzinfo else parsed.replace(
+                tzinfo=datetime.timezone.utc).timestamp()
+        except ValueError:
+            t = 0.0
+        level = (match.group("level") or "").upper()
+        priority = _LEVELS.get(level, 6)
+        message = match.group("message")
+    else:
+        match = _SYSLOG_RE.match(text)
+        if not match:
+            return None
+        month = _MONTHS.get(match.group("month"), 1)
+        day = int(match.group("day"))
+        hour, minute, second = (int(part) for part in match.group("clock").split(":"))
+        try:
+            t = datetime.datetime(datetime.datetime.now().year, month, day,
+                                  hour, minute, second).timestamp()
+        except ValueError:
+            t = 0.0
+        tag = match.group("tag")
+        message = match.group("message")
+    low = message.lower()
+    if "error" in low or "failed" in low or "denied" in low:
+        priority = min(priority, 3)
+    elif "warning" in low or "warn" in low:
+        priority = min(priority, 4)
+    return LogEntry(t=t, unit=tag, priority=priority, message=message[:2000],
+                    identifier=tag, fields={"SOURCE_FILE": source} if source else {})
 
 
 def default_report_binary() -> str:
@@ -65,7 +139,9 @@ class Sources:
     def __init__(self, runner: Runner | None = None, *, proc_root: str = "/proc",
                  cgroup_root: str = "/sys/fs/cgroup", journal: str = "journalctl",
                  report: str | None = None, systemctl: str = "systemctl",
-                 flatpak: str = "flatpak", timeout: int = 8) -> None:
+                 flatpak: str = "flatpak", timeout: int = 8,
+                 log_roots: Sequence[str] | None = None,
+                 log_limit: int = LOG_FILE_LIMIT) -> None:
         self.runner = runner or system_runner
         self.proc_root = Path(proc_root)
         self.cgroup_root = Path(cgroup_root)
@@ -75,6 +151,10 @@ class Sources:
         self.flatpak_bin = flatpak
         self.timeout = timeout
         self.cursor: str = ""
+        configured = os.environ.get("JUNO_LOG_DIRS")
+        roots = (configured.split(os.pathsep) if configured else None) or LOG_FILE_ROOTS
+        self.log_roots = list(roots) if log_roots is None else list(log_roots)
+        self.log_limit = max(1, log_limit)
 
     # -- helpers -----------------------------------------------------------
 
@@ -115,6 +195,53 @@ class Sources:
             return SourceResult([], self._status(name, code or 1,
                                                  err or "invalid JSON: %s" % exc))
         return SourceResult(metrics, self._status(name, code, err, len(metrics)))
+
+    def log_files(self) -> SourceResult:
+        """Read a bounded tail of *.log files instead of shelling out for logs.
+
+        Unreadable files are skipped and reported in the status detail; a host
+        with no readable files is honestly unavailable, so the collector can
+        fall back to the journal. Returns newest entries first.
+        """
+        name = "*.log files"
+        entries: list[LogEntry] = []
+        files: list[str] = []
+        unreadable: list[str] = []
+        for root in self.log_roots:
+            folder = Path(root).expanduser()
+            if not folder.is_dir():
+                unreadable.append(str(folder))
+                continue
+            try:
+                paths = sorted(folder.glob("*.log"))
+            except OSError as exc:
+                unreadable.append("%s: %s" % (folder, exc))
+                continue
+            for path in paths:
+                if not path.is_file():
+                    continue
+                try:
+                    content = path.read_text(errors="replace")
+                except OSError:
+                    unreadable.append(path.name)
+                    continue
+                before = len(entries)
+                for line in deque(content.splitlines(), maxlen=self.log_limit):
+                    entry = parse_log_line(line, source=path.name)
+                    if entry is not None:
+                        entries.append(entry)
+                if len(entries) > before:
+                    files.append(path.name)
+        entries.sort(key=lambda entry: -entry.t)
+        if files:
+            detail = "%d records from %d files" % (len(entries), len(files))
+            if unreadable:
+                detail += "; %d unreadable" % len(unreadable)
+            status = SourceStatus(name, True, "live", detail[:240], len(entries))
+        else:
+            reason = unreadable[0] if unreadable else "no *.log files found"
+            status = SourceStatus(name, False, "unavailable", reason[:240])
+        return SourceResult(entries, status)
 
     def journal(self, *, after_cursor: str | None = None, unit: str | None = None,
                 user_unit: str | None = None,

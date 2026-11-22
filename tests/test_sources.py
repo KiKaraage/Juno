@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.sources import Sources, decode_unit  # noqa: E402
+from juno.sources import Sources, decode_unit, parse_log_line  # noqa: E402
 
 
 class FakeRunner:
@@ -136,6 +136,37 @@ class SourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "uptime").write_text("12345.67 90000.00\n")
             self.assertEqual(Sources(proc_root=tmp).uptime(), 12345.67)
+
+    def test_log_file_provider(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "app.log").write_text(
+                "2026-11-22T12:30:01+0000 [42] ERROR disk full\n"
+                "2026-11-22T12:31:02+0000 [42] INFO recovered\n")
+            Path(tmp, "notes.txt").write_text("not a log\n")
+            result = Sources(log_roots=[tmp]).log_files()
+            self.assertTrue(result.status.ok)
+            self.assertIn("2 records from 1 files", result.status.detail)
+            self.assertEqual(len(result.value), 2)
+            newest, older = result.value
+            self.assertEqual(newest.message, "recovered")
+            self.assertEqual(newest.priority, 6)
+            self.assertEqual(older.priority, 3)
+            self.assertEqual(older.unit, "")
+            self.assertEqual(older.fields["SOURCE_FILE"], "app.log")
+            self.assertGreater(newest.t, older.t)
+
+    def test_syslog_line_and_unavailable_root(self):
+        entry = parse_log_line("Nov 22 12:34:56 host sshd[123]: Failed password", source="auth.log")
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry.unit, "sshd")
+        self.assertEqual(entry.priority, 3)
+        self.assertEqual(entry.message, "Failed password")
+        self.assertIsNone(parse_log_line(""))
+        result = Sources(log_roots=["/no/such/folder"]).log_files()
+        self.assertFalse(result.status.ok)
+        self.assertEqual(result.status.mode, "unavailable")
+        self.assertEqual(result.value, [])
 
 
 if __name__ == "__main__":
