@@ -10,4 +10,7 @@ labelled demo snapshot keeps the UI usable everywhere else.
 
 See [PLAN.md](PLAN.md) for the full build plan.
 
-Status: **planning / scaffold** — no app code yet.
+Status: **local verification** — the window, data layer and all five places are
+implemented and reviewed locally. Live sources are used when reachable and a
+labelled demo snapshot keeps every panel populated otherwise. The Flatpak build
+has not started yet.

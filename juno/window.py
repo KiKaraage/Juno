@@ -135,7 +135,7 @@ class JunoWindow(AppWindow):
         body.append(self.sidebar)
         body.append(main)
         self.sidebar_toggle = SidebarToggle(self.sidebar, drawer_below=901)
-        self.sidebar_toggle.set_control_visible(False)
+        # The toggle lives in the title row, including on a phone (F9 also works).
         self.set_leading(self.sidebar_toggle)
         self.set_body(body)
 
@@ -227,9 +227,6 @@ class JunoWindow(AppWindow):
 
     def _bar(self) -> None:
         more = [BarAction("search", "Search", on_activate=self._open_search)]
-        if self.phone:
-            more.append(BarAction("panel-left", "Show or hide sidebar",
-                                  on_activate=lambda: self.sidebar_toggle.toggle()))
         if self.selected is not None:
             # With a selection, the bar is about that item. Everything about
             # the place instead moves under ⋯.

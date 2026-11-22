@@ -1,21 +1,12 @@
 /* Juno's own content only. LumaUI parts keep their kit styling.
-   Every colour here is a @luma_* token; sizes use LumaUI variables. */
+   Every colour here is a @luma_* token; sizes come from LumaUI variables. */
 
-/* GtkBox spacing is set in Python; CSS only styles our own surfaces. */
-.juno-page { margin: 0; }
-
-.juno-heading { margin-bottom: 4px; }
-.juno-subheading { margin-bottom: 8px; }
-
-/* A row of facts inside a card. */
-.juno-facts { margin: 0; }
+/* Rows inside a card. */
+.juno-row-card { padding: 10px 12px; }
 .juno-fact-row { padding: 5px 0; }
-.juno-fact-label { min-width: 116px; }
-.juno-fact-value { font-weight: 600; }
 
-/* Leaderboard rows: a label, a track and a numeric value. */
+/* Leaderboard rows: a label, a track and a value. */
 .juno-leader { padding: 4px 0; }
-.juno-leader-name { min-width: 0; }
 .juno-leader-track {
   min-width: 60px;
   min-height: 6px;
@@ -30,7 +21,6 @@
 .juno-leader-fill.good { background: @luma_good; }
 .juno-leader-fill.warn { background: @luma_mark_yellow; }
 .juno-leader-fill.bad { background: @luma_mark_red; }
-.juno-leader-value { font-variant-numeric: tabular-nums; }
 
 /* A small bar drawn as Juno content (no chart part exists in runtime 44). */
 .juno-bars { margin: 0; }
@@ -43,31 +33,9 @@
 .juno-bar.warn { background: @luma_mark_yellow; }
 .juno-bar.bad { background: @luma_mark_red; }
 
-/* Badges placed beside headings. */
-.juno-count {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: @luma_fill;
-  color: @luma_ink_secondary;
-  font-size: 11px;
-  font-weight: 600;
-}
-.juno-count.warn { background: @luma_mark_yellow; color: @luma_ink; }
-.juno-count.bad { background: @luma_destructive; color: @luma_ink; }
-
-/* A quiet divider between content sections. */
-.juno-rule { min-height: 1px; background: @luma_hairline; margin: 6px 0; }
-
-/* Status colour hints for small dots in our own content. */
+/* Status hints on our own rows. */
 .juno-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background: @luma_muted; }
 .juno-dot.good { background: @luma_good; }
 .juno-dot.warn { background: @luma_mark_yellow; }
 .juno-dot.bad { background: @luma_mark_red; }
 .juno-dot.busy { background: @luma_accent; }
-
-.juno-mono { font-family: monospace; font-size: 11px; color: @luma_ink_secondary; }
-
-.juno-muted { color: @luma_muted; }
-
-/* Keep our own row surfaces inside the island's padding. */
-.juno-row-card { padding: 10px 12px; }
