@@ -1,6 +1,12 @@
 - avoid em dash in both responses & code
 - prefer Standard Technical English, imperative mood
 
+## shared language
+- use the terms in docs/glossary.md for places, sections, parts, fields and modes
+- when a human uses an everyday word, map it to the precise term and teach that term in the reply
+- separate the observed symptom from the proposed fix; name the field or part involved
+- point to the matching glossary entry when introducing a new term
+
 ## code
 - if a function/utility can be used in multiple occasions, extract it
 - avoid code comments
