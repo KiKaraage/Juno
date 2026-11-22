@@ -25,6 +25,7 @@ from luma_appkit import (  # noqa: E402
 from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
 from .model import Snapshot  # noqa: E402
+from .poll import PollScheduler  # noqa: E402
 from .pages.apps import AppsPage  # noqa: E402
 from .pages.base import Page  # noqa: E402
 from .pages.logs import LogsPage  # noqa: E402
@@ -35,7 +36,6 @@ from .widgets import Item, clear_list_cache  # noqa: E402
 
 PAGES: tuple[Page, ...] = (OverviewPage(), UnitsPage(), LogsPage(),
                            AppsPage(), SourcesPage())
-POLL_SECONDS = 20
 _ACTIVE: weakref.ReferenceType[JunoWindow] | None = None
 
 
@@ -75,6 +75,8 @@ class JunoWindow(AppWindow):
         # survives the capture. Normal launches always refresh live sources.
         self.no_refresh = os.environ.get("JUNO_NO_REFRESH") == "1"
         self.generation = 0
+        self.poll = PollScheduler()
+        self._poll_source: int | None = None
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="juno-io")
         self.collector = Collector()
         self.snapshot: Snapshot = load_fixture()
@@ -97,7 +99,7 @@ class JunoWindow(AppWindow):
         self.connect("unmap", self._mapped_changed(False))
         self.connect("close-request", self._close)
         self.tier_watch.connect("tier-changed", self._tier_changed)
-        GLib.timeout_add_seconds(POLL_SECONDS, self._poll)
+        self._schedule_poll()
 
     # -- construction ------------------------------------------------------
 
@@ -281,6 +283,11 @@ class JunoWindow(AppWindow):
             self.details.show(open=True, subject=(self.selected.kind, self.selected.key))
         self.details.set_visible(bool(self.selected) and not self.phone)
 
+    def _pause_action(self) -> BarAction:
+        if self.poll.paused:
+            return BarAction("play", "Live", on_activate=self._toggle_pause, primary=True)
+        return BarAction("pause", "Pause", on_activate=self._toggle_pause)
+
     def _bar(self) -> None:
         more = [BarAction("search", "Search", on_activate=self._open_search)]
         if self.selected is not None:
@@ -294,6 +301,7 @@ class JunoWindow(AppWindow):
                 BarAction("copy", "Copy details", on_activate=self.copy_details,
                           primary=True),
                 BarAction("download", "Export snapshot", on_activate=self.export),
+                self._pause_action(),
             ]
             more.extend((
                 BarAction("refresh-cw", "Refresh",
@@ -307,6 +315,7 @@ class JunoWindow(AppWindow):
                 BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
                 BarAction("download", "Export", on_activate=self.export),
                 BarAction("copy", "Copy summary", on_activate=self.copy),
+                self._pause_action(),
             ]
         self.center.show_bar(actions, more=tuple(more))
 
@@ -335,6 +344,8 @@ class JunoWindow(AppWindow):
         if changed:
             self._rebuild_foot()
         self._render()
+        if changed:
+            self._note_activity()
 
     def show_place(self, key: str) -> None:
         self._go_place(key)
@@ -417,10 +428,19 @@ class JunoWindow(AppWindow):
     def _search(self, value: str) -> None:
         self.query = value or ""
         self._render()
+        self._note_activity()
 
     def _filter(self, key: str) -> None:
         self.filter = key or "all"
         self._render()
+        self._note_activity()
+
+    def _toggle_pause(self) -> None:
+        self.poll.set_paused(not self.poll.paused)
+        self._schedule_poll()
+        self._bar()
+        state = "Polling paused" if self.poll.paused else "Live polling resumed"
+        Toast.show(self.host, state, kind="paused" if self.poll.paused else "done")
 
     def _open_search(self) -> None:
         self.sidebar_toggle.reveal() if hasattr(self.sidebar_toggle, "reveal") else None
@@ -434,20 +454,38 @@ class JunoWindow(AppWindow):
     def _mapped_changed(self, mapped: bool):
         def handler(*_args):
             self._mapped = mapped
-            if mapped and not self.no_refresh:
+            self.poll.set_mapped(mapped)
+            self._schedule_poll()
+            if mapped and not self.no_refresh and not self.poll.paused:
                 self.refresh()
         return handler
 
+    def _note_activity(self) -> None:
+        self.poll.note_activity()
+        self._schedule_poll()
+
+    def _schedule_poll(self) -> None:
+        if self._poll_source is not None:
+            GLib.source_remove(self._poll_source)
+            self._poll_source = None
+        if self.closed or self.no_refresh or not self.poll.running:
+            return
+        self._poll_source = GLib.timeout_add_seconds(self.poll.interval, self._poll)
+
     def _poll(self) -> bool:
+        self._poll_source = None
         if self.closed:
             return GLib.SOURCE_REMOVE
-        if self._mapped and not self.no_refresh:
+        if self.poll.running:
             self.refresh()
-        return GLib.SOURCE_CONTINUE
+        self._schedule_poll()
+        return GLib.SOURCE_REMOVE
 
     # -- data --------------------------------------------------------------
 
     def refresh(self, *, lookup: bool = False, force: bool = False) -> None:
+        if lookup or force:
+            self._note_activity()
         self.generation += 1
         token = self.generation
         previous = self.snapshot if self.snapshot.mode == "live" else None
@@ -477,23 +515,26 @@ class JunoWindow(AppWindow):
                 return GLib.SOURCE_REMOVE
             if token != self.generation:
                 return GLib.SOURCE_REMOVE  # a newer sample is already in flight
+            before = self.snapshot
             self.snapshot = result
             if lookup:
-                if self.selected is None:
-                    finish_progress()
-                    return GLib.SOURCE_REMOVE
-                if self._item_resolvable(self.selected):
-                    self.detail_lookup = "idle"
-                    self.detail_error = ""
-                else:
-                    self.detail_lookup = "error"
-                    self.detail_error = "No matching record in the available sources."
+                if self.selected is not None:
+                    if self._item_resolvable(self.selected):
+                        self.detail_lookup = "idle"
+                        self.detail_error = ""
+                    else:
+                        self.detail_lookup = "error"
+                        self.detail_error = "No matching record in the available sources."
                 finish_progress()
             elif self.selected and not self._still_present():
                 self.selected = None
+            changed = not before.visible_equal(result, scope=self.place)
+            self.poll.record(changed)
             self._render(refresh=True)
-            Toast.show(self.host, "Updated from live sources" if result.mode == "live"
-                       else "Updated from available sources", kind="done")
+            self._schedule_poll()
+            if changed and not lookup:
+                Toast.show(self.host, "Updated from live sources" if result.mode == "live"
+                           else "Updated from available sources", kind="done")
             return GLib.SOURCE_REMOVE
 
         self.executor.submit(operation).add_done_callback(
@@ -538,6 +579,9 @@ class JunoWindow(AppWindow):
 
     def _close(self, *_args) -> bool:
         self.closed = True
+        if self._poll_source is not None:
+            GLib.source_remove(self._poll_source)
+            self._poll_source = None
         self.executor.shutdown(wait=False, cancel_futures=True)
         clear_list_cache()
         global _ACTIVE

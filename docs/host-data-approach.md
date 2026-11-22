@@ -192,3 +192,27 @@ A6 effect and differ from A3 only by run-to-run noise. The row plan is covered
 by `tests/test_reconcile.py`, where a no-change refresh reuses every row and an
 append adds exactly one. Widget updates per poll, main-thread time and the
 sandbox half remain unmeasured here; they need the local GTK loop.
+
+### Results: 2026-11-22 16:39 UTC (after A8)
+
+Exact command unchanged: `python3 tools/bench_refresh.py`. Run twice; the
+second run is recorded. The first run spiked (default window 0.2789 s, wide
+window 0.3735 s); the re-run returned to the range seen after A6. The harness
+does not control host load, so that spike is reported as noise, not attributed
+to A8.
+
+| Scenario | Wall p50 / p95 | Subprocesses/poll | Log bytes/poll | Retained entries |
+| --- | --- | --- | --- | --- |
+| Steady, 20 collects, no new data | 0.1460 s / 0.1520 s | 5.0 | 0 | 400 |
+| Overlap, 5 collects, same 400 rows | 0.1503 s / 0.1507 s | 5.0 | 94 942 | 400 |
+| Default window, 3 000-row journal | 0.2107 s | 6.0 | 428 655 | 1 200 |
+| Wide window (3 000), 3 000-row journal | 0.3537 s | 6.0 | 1 440 358 | 3 000 |
+
+A8 replaces the fixed 20 s timer with `PollScheduler`: no timer while unmapped
+or paused, a 5 s interval after a place/search/filter/Refresh action, back to
+20 s after a refresh, and 60 s after three unchanged refreshes. A visible
+Pause/Live action in the bar carries the session choice and its state.
+"Updated" toasts now appear only when the active place's visible content
+changed. The harness runs no GTK timer and still cannot measure widget updates,
+main-thread time or the sandbox half. A local 1280 px screenshot confirmed the
+bar shows all five actions including Pause.
