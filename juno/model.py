@@ -15,21 +15,40 @@ import time
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Iterable
 
-# Fields that must never leave the machine in an export.
-SENSITIVE_KEYS = frozenset({
-    "serial", "uuid", "machineid", "machine_id", "bootid", "boot_id",
+# Field groups an export can remove independently. Boot IDs are kept unless
+# the caller asks for them: they are useful when comparing a report with logs.
+BOOT_KEYS = frozenset({"bootid", "boot_id"})
+HARDWARE_ID_KEYS = frozenset({"serial", "uuid", "machineid", "machine_id"})
+SECRET_KEYS = frozenset({
     "tailscale_key", "tailscalekey", "secret", "token", "password",
 })
+SENSITIVE_KEYS = BOOT_KEYS | HARDWARE_ID_KEYS | SECRET_KEYS
 SECRET_RE = re.compile(
     r"(?i)\b(tskey-[a-z0-9_-]+|sha256~[a-z0-9_-]+|[a-f0-9]{32,})\b"
 )
 URL_RE = re.compile(r"(?i)\bhttps?://[^\s\"'<>]+")
 
 
+@dataclass
+class Redaction:
+    """Which information an export removes."""
+    boot_id: bool = False
+    identifiers: bool = True
+    secrets: bool = True
+    urls: bool = True
+
+
+def redact_secrets(text: str) -> str:
+    return SECRET_RE.sub("<redacted>", text)
+
+
+def redact_urls(text: str) -> str:
+    return URL_RE.sub("<url-redacted>", text)
+
+
 def redact_text(text: str) -> str:
     """Remove keys and log URLs from free text before export."""
-    text = SECRET_RE.sub("<redacted>", text)
-    return URL_RE.sub("<url-redacted>", text)
+    return redact_urls(redact_secrets(text))
 
 
 @dataclass(frozen=True)
@@ -402,44 +421,59 @@ class Snapshot:
             }.get(scope, ())
         return all(getattr(self, field) == getattr(other, field) for field in fields)
 
-    def to_dict(self, *, redact: bool = True) -> dict[str, Any]:
-        """Export as JSON-ready data.  Sensitive fields are removed by default."""
+    def to_dict(self, *, redact: bool = True,
+                choices: Redaction | None = None) -> dict[str, Any]:
+        """Export as JSON-ready data, removing the chosen information."""
         data = asdict(self)
-        if redact:
+        if not redact:
+            return data
+        choices = choices or Redaction()
+
+        def scrub(text: str) -> str:
+            if choices.secrets:
+                text = redact_secrets(text)
+            if choices.urls:
+                text = redact_urls(text)
+            return text
+
+        if choices.boot_id:
             data["boot_id"] = "<redacted>"
-            ident = data["identity"]
-            for key in ("boot_id",):
-                if key in ident:
-                    ident[key] = "<redacted>"
-            for col in (data.get("logs") or []):
-                col["message"] = redact_text(col.get("message", ""))
-                col["boot_id"] = "<redacted>"
-                col["cursor"] = "<redacted>"
-            for pat in (data.get("patterns") or []):
-                pat["template"] = redact_text(pat.get("template", ""))
-                pat["sample"] = redact_text(pat.get("sample", ""))
-            for event in (data.get("timeline") or []):
-                event["detail"] = redact_text(event.get("detail", ""))
-                event["label"] = redact_text(event.get("label", ""))
-            for src in (data.get("security") or []):
-                src["detail"] = redact_text(src.get("detail", ""))
+            if "boot_id" in data["identity"]:
+                data["identity"]["boot_id"] = "<redacted>"
             for boot in (data.get("boots") or []):
                 boot["boot_id"] = "<redacted>"
-            _strip_sensitive(data)
+        for col in (data.get("logs") or []):
+            col["message"] = scrub(col.get("message", ""))
+            if choices.boot_id:
+                col["boot_id"] = "<redacted>"
+            if choices.secrets:
+                col["cursor"] = "<redacted>"
+        for pat in (data.get("patterns") or []):
+            pat["template"] = scrub(pat.get("template", ""))
+            pat["sample"] = scrub(pat.get("sample", ""))
+        for event in (data.get("timeline") or []):
+            event["detail"] = scrub(event.get("detail", ""))
+            event["label"] = scrub(event.get("label", ""))
+        for src in (data.get("security") or []):
+            src["detail"] = scrub(src.get("detail", ""))
+        _strip_sensitive(data, choices)
         return data
 
 
-def _strip_sensitive(value: Any) -> None:
-    """Recursively drop fields whose name is a known sensitive identifier."""
+def _strip_sensitive(value: Any, choices: Redaction) -> None:
+    """Recursively drop the field groups selected for redaction."""
     if isinstance(value, dict):
         for key in list(value):
-            if key.lower().replace("-", "").replace("_", "") in SENSITIVE_KEYS:
+            name = key.lower().replace("-", "").replace("_", "")
+            if (name in BOOT_KEYS and choices.boot_id or
+                    name in HARDWARE_ID_KEYS and choices.identifiers or
+                    name in SECRET_KEYS and choices.secrets):
                 value[key] = "<redacted>"
             else:
-                _strip_sensitive(value[key])
+                _strip_sensitive(value[key], choices)
     elif isinstance(value, list):
         for item in value:
-            _strip_sensitive(item)
+            _strip_sensitive(item, choices)
 
 
 # --- fixture decoding -----------------------------------------------------

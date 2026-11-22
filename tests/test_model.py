@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import (DEFAULT_LOG_WINDOW, CounterSample, Health, LogEntry,  # noqa: E402
-                        ReadWindow, Snapshot, Unit, entry_identity, in_window, merge_logs,
+                        ReadWindow, Redaction, Snapshot, Unit, entry_identity, in_window, merge_logs,
                         redact_text, snapshot_from_dict)
 
 
@@ -153,19 +153,45 @@ class RedactionTests(unittest.TestCase):
         self.assertIn("<redacted>", out)
         self.assertIn("<url-redacted>", out)
 
-    def test_export_removes_identifiers(self):
-        data = snapshot_from_dict({
+    @staticmethod
+    def sample_snapshot():
+        return snapshot_from_dict({
             "schema": "juno-snapshot-1", "mode": "demo", "boot_id": "real-boot",
             "identity": {"hostname": "x", "boot_id": "real-boot"},
             "logs": [{"t": 1, "unit": "u", "priority": 3,
                       "message": "tskey-abc https://example.org/x", "boot_id": "real-boot",
-                      "cursor": "secret-cursor"}],
-        }).to_dict()
-        self.assertEqual(data["boot_id"], "<redacted>")
-        self.assertEqual(data["identity"]["boot_id"], "<redacted>")
-        self.assertNotIn("machine_id", data["identity"])
+                      "cursor": "secret-cursor", "fields": {"machine_id": "m-1"}}],
+            "boots": [{"boot_id": "real-boot"}],
+        })
+
+    def test_export_keeps_boot_id_by_default(self):
+        data = self.sample_snapshot().to_dict()
+        self.assertEqual(data["boot_id"], "real-boot")
+        self.assertEqual(data["identity"]["boot_id"], "real-boot")
+        self.assertEqual(data["boots"][0]["boot_id"], "real-boot")
+        self.assertEqual(data["logs"][0]["boot_id"], "real-boot")
+        self.assertEqual(data["logs"][0]["fields"]["machine_id"], "<redacted>")
         self.assertNotIn("https://", data["logs"][0]["message"])
         self.assertEqual(data["logs"][0]["cursor"], "<redacted>")
+
+    def test_export_can_redact_boot_id(self):
+        data = self.sample_snapshot().to_dict(choices=Redaction(boot_id=True))
+        self.assertEqual(data["boot_id"], "<redacted>")
+        self.assertEqual(data["identity"]["boot_id"], "<redacted>")
+        self.assertEqual(data["boots"][0]["boot_id"], "<redacted>")
+        self.assertEqual(data["logs"][0]["boot_id"], "<redacted>")
+
+    def test_export_can_keep_urls_and_secrets(self):
+        data = self.sample_snapshot().to_dict(
+            choices=Redaction(secrets=False, urls=False))
+        self.assertIn("tskey-", data["logs"][0]["message"])
+        self.assertIn("https://", data["logs"][0]["message"])
+        self.assertEqual(data["logs"][0]["cursor"], "secret-cursor")
+
+    def test_export_without_redaction_keeps_everything(self):
+        data = self.sample_snapshot().to_dict(redact=False)
+        self.assertEqual(data["logs"][0]["fields"]["machine_id"], "m-1")
+        self.assertIn("https://", data["logs"][0]["message"])
 
 
 if __name__ == "__main__":

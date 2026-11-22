@@ -24,7 +24,7 @@ from luma_appkit import (  # noqa: E402
 
 from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
-from .model import Snapshot  # noqa: E402
+from .model import Redaction, Snapshot  # noqa: E402
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
@@ -34,7 +34,7 @@ from .pages.logs import LogsPage  # noqa: E402
 from .pages.overview import OverviewPage  # noqa: E402
 from .pages.sources import SourcesPage  # noqa: E402
 from .pages.units import UnitsPage  # noqa: E402
-from .widgets import Item, clear_list_cache  # noqa: E402
+from .widgets import Item, clear_list_cache, column, text  # noqa: E402
 
 PAGES: tuple[Page, ...] = (OverviewPage(), UnitsPage(), LogsPage(),
                            AppsPage(), SourcesPage())
@@ -89,6 +89,7 @@ class JunoWindow(AppWindow):
         self.selected: Item | None = None
         self.query = ""
         self.filter = "all"
+        self.redaction = Redaction()
         self.details_wanted = True
         self.detail_lookup = "idle"          # idle | loading | error
         self.detail_error = ""
@@ -335,7 +336,7 @@ class JunoWindow(AppWindow):
                 self._pause_action(),
                 BarAction("copy", "Copy details", on_activate=self.copy_details,
                           primary=True),
-                BarAction("download", "Export snapshot", on_activate=self.export),
+                BarAction("download", "Export snapshot", key="export", panel=self._export_panel),
             ]
             more.extend((
                 BarAction("refresh-cw", "Refresh",
@@ -347,7 +348,7 @@ class JunoWindow(AppWindow):
                 BarAction("refresh-cw", "Refresh",
                           on_activate=lambda: self.refresh(force=True), primary=True),
                 BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
-                BarAction("download", "Export", on_activate=self.export),
+                BarAction("download", "Export", key="export", panel=self._export_panel),
                 BarAction("copy", "Copy summary", on_activate=self.copy),
                 self._pause_action(),
             ]
@@ -362,6 +363,30 @@ class JunoWindow(AppWindow):
             rows.append(PanelRow(label, icon=glyph, current=self.filter == key,
                                  on_activate=lambda k=key: self._filter(k)))
         return panel_list(rows, label="Filter")
+
+    def _export_panel(self) -> Gtk.Widget:
+        panel = column(10)
+        panel.append(text("Redact on export", "caption", muted=True))
+        for name, label in (
+            ("boot_id", "Boot ID"),
+            ("identifiers", "Machine & hardware IDs"),
+            ("secrets", "Secrets & keys"),
+            ("urls", "Log URLs"),
+        ):
+            check = Gtk.CheckButton(label=label)
+            check.set_active(getattr(self.redaction, name))
+            check.connect("toggled", self._redaction_toggled, name)
+            panel.append(check)
+        export = Gtk.Button(label="Export snapshot")
+        export.connect("clicked", self._export_clicked)
+        panel.append(export)
+        return panel
+
+    def _redaction_toggled(self, button: Gtk.CheckButton, name: str) -> None:
+        setattr(self.redaction, name, button.get_active())
+
+    def _export_clicked(self, _button: Gtk.Button) -> None:
+        self.export()
 
     # -- actions -----------------------------------------------------------
 
@@ -618,7 +643,8 @@ class JunoWindow(AppWindow):
     def export(self) -> None:
         path = Path(GLib.get_user_data_dir()) / "juno" / "snapshot.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(self.snapshot.to_dict(redact=True), indent=2))
+        path.write_text(json.dumps(
+            self.snapshot.to_dict(redact=True, choices=self.redaction), indent=2))
         Toast.show(self.host, "Redacted snapshot exported", kind="saved")
 
     def copy(self) -> None:

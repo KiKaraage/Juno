@@ -2,7 +2,7 @@
   "schema": "juno-snapshot-1",
   "mode": "demo",
   "taken": 1795149300.0,
-  "boot_id": "demo-boot-redacted",
+  "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
   "cursor": "demo-cursor",
   "identity": {
     "hostname": "X230",
@@ -16,7 +16,7 @@
     "hardware": "LENOVO ThinkPad X230",
     "firmware_date": "11/14/2018",
     "virtualization": "none",
-    "boot_id": "demo-boot-redacted",
+    "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
     "uptime_seconds": 14520
   },
   "health": {
@@ -480,7 +480,7 @@
       "priority": 6,
       "message": "Started app-flatpak-app.drey.Damask-799490385.scope.",
       "identifier": "systemd",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-20",
       "user_unit": "",
       "fields": {
@@ -493,7 +493,7 @@
       "priority": 4,
       "message": "System journal rotated.",
       "identifier": "systemd-journald",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-18",
       "user_unit": "",
       "fields": {}
@@ -504,7 +504,7 @@
       "priority": 6,
       "message": "Consumed 2.641s CPU time over 3.141s wall clock time, 20.9M memory peak.",
       "identifier": "systemd",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-17",
       "user_unit": "",
       "fields": {
@@ -518,7 +518,7 @@
       "priority": 4,
       "message": "health(warnable=no-derp-connection): error: Tailscale could not connect to the 'Singapore' relay server. Your Internet connection might be down, or the server might be temporarily unavailable.",
       "identifier": "tailscaled",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-16",
       "user_unit": "",
       "fields": {}
@@ -529,7 +529,7 @@
       "priority": 6,
       "message": "WiFi connected to AP Home-5G (SSID: Home-5G)",
       "identifier": "NetworkManager",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-15",
       "user_unit": "",
       "fields": {}
@@ -540,7 +540,7 @@
       "priority": 5,
       "message": "Using fallback DNS server 9.9.9.9",
       "identifier": "systemd-resolved",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-14",
       "user_unit": "",
       "fields": {}
@@ -551,7 +551,7 @@
       "priority": 6,
       "message": "System clock correctly synchronized.",
       "identifier": "chronyd",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-13",
       "user_unit": "",
       "fields": {}
@@ -562,7 +562,7 @@
       "priority": 4,
       "message": "Theme parser error: gtk.css:4:1-34: Failed to import: Error opening file /var/home/ki/.var/app/app.drey.Damask/config/gtk-4.0/custom-accent.css: No such file or directory",
       "identifier": "damask",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-12",
       "user_unit": "app-flatpak-app.drey.Damask-799490385.scope",
       "fields": {}
@@ -573,7 +573,7 @@
       "priority": 4,
       "message": "Theme parser error: gtk.css:4:1-34: Failed to import: Error opening file /var/home/ki/.var/app/app.drey.Damask/config/gtk-4.0/custom-accent.css: No such file or directory",
       "identifier": "damask",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-11",
       "user_unit": "app-flatpak-app.drey.Damask-799490385.scope",
       "fields": {}
@@ -584,7 +584,7 @@
       "priority": 4,
       "message": "Theme parser error: gtk.css:5:1-34: Failed to import: Error opening file /var/home/ki/.var/app/app.drey.Damask/config/gtk-4.0/custom-accent.css: No such file or directory",
       "identifier": "damask",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-10",
       "user_unit": "app-flatpak-app.drey.Damask-799490385.scope",
       "fields": {}
@@ -595,7 +595,7 @@
       "priority": 6,
       "message": "app-flatpak-app.drey.Damask-799490385.scope: Consumed 469ms CPU time over 19.459s wall clock time, 95.2M memory peak.",
       "identifier": "systemd",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-9",
       "user_unit": "",
       "fields": {
@@ -609,7 +609,7 @@
       "priority": 6,
       "message": "app-flatpak-it.mijorus.gearlever-3148128057.scope: Consumed 1.546s CPU time over 19.930s wall clock time, 134.2M memory peak.",
       "identifier": "systemd",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-8",
       "user_unit": "",
       "fields": {
@@ -623,7 +623,7 @@
       "priority": 4,
       "message": "Failed password for invalid user admin from <ip> port 22",
       "identifier": "sshd",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-7",
       "user_unit": "",
       "fields": {}
@@ -634,7 +634,7 @@
       "priority": 6,
       "message": "New session 5 of user ki.",
       "identifier": "systemd-logind",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-6",
       "user_unit": "",
       "fields": {}
@@ -645,7 +645,7 @@
       "priority": 3,
       "message": "out of memory: Killed process 8812 (chromium) total-vm: 4123456kB",
       "identifier": "kernel",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-5",
       "user_unit": "",
       "fields": {}
@@ -656,7 +656,7 @@
       "priority": 3,
       "message": "avc: denied { read } for pid=1234 comm=\"kitty\" name=\"config\" scontext=unconfined_u:unconfined_r:unconfined_t:s0",
       "identifier": "audit",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-4",
       "user_unit": "",
       "fields": {
@@ -669,7 +669,7 @@
       "priority": 6,
       "message": "Started System Logging Service.",
       "identifier": "systemd",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-3",
       "user_unit": "",
       "fields": {
@@ -682,7 +682,7 @@
       "priority": 6,
       "message": "Firewall is up, zones: public",
       "identifier": "firewalld",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-2",
       "user_unit": "",
       "fields": {}
@@ -693,7 +693,7 @@
       "priority": 6,
       "message": "Session 5 closed.",
       "identifier": "systemd-logind",
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "cursor": "demo-1",
       "user_unit": "",
       "fields": {}
@@ -1027,7 +1027,7 @@
   ],
   "boots": [
     {
-      "boot_id": "demo-boot-redacted",
+      "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "kernel_start": 1795127300.0,
       "graphical": 1795128050.0,
       "slowest": [
