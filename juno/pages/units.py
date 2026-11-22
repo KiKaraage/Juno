@@ -7,12 +7,12 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
-from luma_appkit import Card, CountBadge  # noqa: E402
+from luma_appkit import Card, CountBadge, ListEmptyState  # noqa: E402
 
 from ..model import Snapshot, Unit  # noqa: E402
 from ..widgets import (Item, column, fact_line, facts, format_time, heading,  # noqa: E402
                        item_row, pill, row, select_list, text)
-from .base import Page, matches  # noqa: E402
+from .base import Page, matches, note  # noqa: E402
 
 
 class UnitsPage(Page):
@@ -74,6 +74,8 @@ class UnitsPage(Page):
             chip.append(CountBadge(count))
             states.append(chip)
         matrix.append(states)
+        if not counts:
+            matrix.append(ListEmptyState("No units reported by this host."))
         page.append(Card(child=matrix))
 
         flapping = [u for u in snapshot.units if u.restarting]
@@ -100,7 +102,7 @@ class UnitsPage(Page):
             label.append(pill(snapshot.mode.title(), "warn" if snapshot.mode == "partial" else "off"))
         section.append(label)
         section.append(select_list(items, self._pick, selected, item_row, label="Units",
-                                   key="units-inventory"))
+                                   key="units-inventory", empty_text=note("list", snapshot)))
         page.append(Card(child=section))
         return page
 

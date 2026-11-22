@@ -11,7 +11,7 @@ from ..model import AppFootprint, Snapshot  # noqa: E402
 from ..widgets import (Item, column, facts, format_bytes, format_ns,  # noqa: E402
                        format_seconds, format_time, heading, item_row,
                        leader, pill, row, select_list, text)
-from .base import Page, matches  # noqa: E402
+from .base import Page, matches, note  # noqa: E402
 
 
 class AppsPage(Page):
@@ -67,7 +67,7 @@ class AppsPage(Page):
                 self._pick, selected,
                 lambda item: leader(item.title, item.meta,
                                     values.get(item.key, 0) / peak, tone="good"),
-                key="apps-footprints"))
+                key="apps-footprints", empty_text=note("list", snapshot)))
             page.append(Card(child=section))
 
         sessions = [a for a in snapshot.apps if a.wall_seconds]
@@ -87,7 +87,7 @@ class AppsPage(Page):
         section = column(6)
         section.append(heading("Installed apps", len(items)))
         section.append(select_list(items, self._pick, selected, item_row, label="Apps",
-                                   key="apps-installed"))
+                                   key="apps-installed", empty_text=note("list", snapshot)))
         page.append(Card(child=section))
         return page
 

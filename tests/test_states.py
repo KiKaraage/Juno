@@ -1,0 +1,44 @@
+"""Empty states distinguish busy, unavailable and out-of-range."""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from juno.model import Snapshot, SourceStatus  # noqa: E402
+from juno.states import empty_text, log_unavailable  # noqa: E402
+
+
+class StateTests(unittest.TestCase):
+    def test_busy_takes_precedence(self):
+        text = empty_text("entries", unavailable=True, busy=True)
+        self.assertIn("Refreshing", text)
+        self.assertNotIn("unavailable", text)
+
+    def test_unavailable_differs_from_empty_range(self):
+        unavailable = empty_text("entries", unavailable=True)
+        out_of_range = empty_text("entries")
+        self.assertIn("unavailable", unavailable)
+        self.assertIn("range", out_of_range)
+        self.assertNotEqual(unavailable, out_of_range)
+
+    def test_every_kind_has_a_message(self):
+        for kind in ("entries", "patterns", "timeline", "list", "unknown"):
+            self.assertTrue(empty_text(kind))
+            self.assertTrue(empty_text(kind, unavailable=True))
+
+    def test_log_unavailable_needs_a_log_provider(self):
+        self.assertFalse(log_unavailable(Snapshot()))
+        self.assertFalse(log_unavailable(Snapshot(sources=[
+            SourceStatus("journalctl", True, "live")])))
+        self.assertTrue(log_unavailable(Snapshot(sources=[
+            SourceStatus("journalctl", False, "unavailable")])))
+        self.assertFalse(log_unavailable(Snapshot(sources=[
+            SourceStatus("cgroupfs", False, "unavailable")])))
+
+
+if __name__ == "__main__":
+    unittest.main()

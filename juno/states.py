@@ -1,0 +1,33 @@
+"""Pure wording for empty and busy states, kept out of the GTK pages.
+
+A panel is never blank: while work runs it says so, and when no records match
+it says whether that is because the source is unavailable or because the
+current range has nothing to show.
+"""
+from __future__ import annotations
+
+LOG_SOURCE_NAMES = frozenset({"journalctl", "*.log files"})
+
+
+def log_unavailable(snapshot) -> bool:
+    """True only when there were log providers and none could be read."""
+    sources = [s for s in snapshot.sources if s.name in LOG_SOURCE_NAMES]
+    return bool(sources) and not any(s.ok for s in sources)
+
+
+def empty_text(kind: str, *, unavailable: bool = False, busy: bool = False) -> str:
+    if busy:
+        return "Refreshing…"
+    if unavailable:
+        return {
+            "entries": "Log sources are unavailable here. Other panels use the labelled demo snapshot.",
+            "patterns": "No log source to derive repeated messages from.",
+            "timeline": "No log source to build a timeline from.",
+            "list": "This provider is unavailable on this host.",
+        }.get(kind, "Source unavailable.")
+    return {
+        "entries": "No entries in this range. Clear the search or choose a wider window.",
+        "patterns": "No repeated messages in this range.",
+        "timeline": "No events in this range.",
+        "list": "Nothing matches this filter.",
+    }.get(kind, "Nothing here.")

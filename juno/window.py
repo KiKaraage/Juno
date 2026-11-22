@@ -156,6 +156,11 @@ class JunoWindow(AppWindow):
         self.set_body(body)
 
     @property
+    def busy(self) -> bool:
+        return (self._refresh_progress is not None or
+                getattr(self, "_lookup_progress", None) is not None)
+
+    @property
     def phone(self) -> bool:
         return self._drawn_tier == "phone"
 

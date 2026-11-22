@@ -206,7 +206,8 @@ def _reconcile_listing(listing: Gtk.ListBox, items: Iterable[Item],
 
 def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
                 selected: Item | None, render: Callable[[Item], Gtk.Widget],
-                *, label: str = "Results", key: str = "") -> Gtk.Widget:
+                *, label: str = "Results", key: str = "",
+                empty_text: str = "Nothing here.") -> Gtk.Widget:
     """Rows in a rounded LumaUI well; the selected row wears the raised chip.
 
     A keyed list keeps its Gtk.ListBox between renders. Only new items create
@@ -243,7 +244,7 @@ def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
             parent.remove(listing)
         well.append(listing)
     else:
-        well.append(ListEmptyState("Nothing here."))
+        well.append(ListEmptyState(empty_text))
     return well
 
 

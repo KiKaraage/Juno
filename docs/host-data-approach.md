@@ -239,3 +239,23 @@ busy state is visible only while a collect runs. `tests/test_refresh.py`
 shows ten rapid requests ending in one applied result and no post-cancel
 callback. A local live-refresh launch produced no runtime errors. Widget
 updates per poll, main-thread time and the sandbox half remain unmeasured.
+
+### Results: 2026-11-22 16:49 UTC (after E3)
+
+Exact command unchanged: `python3 tools/bench_refresh.py`. Run twice; the
+second run is recorded. E3 changes only UI states, so the worker numbers are
+expected to be unchanged and are recorded for completeness.
+
+| Scenario | Wall p50 / p95 | Subprocesses/poll | Log bytes/poll | Retained entries |
+| --- | --- | --- | --- | --- |
+| Steady, 20 collects, no new data | 0.1318 s / 0.1384 s | 5.0 | 0 | 400 |
+| Overlap, 5 collects, same 400 rows | 0.1610 s / 0.2064 s | 5.0 | 94 942 | 400 |
+| Default window, 3 000-row journal | 0.2104 s | 6.0 | 428 655 | 1 200 |
+| Wide window (3 000), 3 000-row journal | 0.3538 s | 6.0 | 1 440 358 | 3 000 |
+
+E3 gives every list a tailored `ListEmptyState`, separates "source
+unavailable" from "no entries in this range", and shows a Refreshing pill on
+the log and source panels while a collect runs. The test suite covers the
+wording; local screenshots at 1024 px and 360 px with an empty fixture
+confirmed both wordings and no blank or clipped column. Widget updates per
+poll, main-thread time and the sandbox half remain unmeasured.

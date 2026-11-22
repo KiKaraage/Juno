@@ -6,12 +6,12 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
-from luma_appkit import Card, CountBadge, Inset  # noqa: E402
+from luma_appkit import Card, CountBadge, Inset, ListEmptyState  # noqa: E402
 
 from ..model import LogEntry, LogPattern, Snapshot  # noqa: E402
 from ..widgets import (Item, column, fact_line, facts, format_time, heading,  # noqa: E402
                        item_row, pill, row, select_list, text)
-from .base import Page, matches  # noqa: E402
+from .base import Page, busy, matches, note  # noqa: E402
 
 
 class LogsPage(Page):
@@ -83,7 +83,8 @@ class LogsPage(Page):
         section.append(text("Repeated templates become cards.", "caption", muted=True))
         items = self.items(snapshot, query, filter)
         section.append(select_list(items, self._pick, selected, item_row,
-                                   label="Log patterns", key="logs-patterns"))
+                                   label="Log patterns", key="logs-patterns",
+                                   empty_text=note("patterns", snapshot)))
         page.append(Card(child=section))
 
         entries = [e for e in snapshot.logs
@@ -92,6 +93,8 @@ class LogsPage(Page):
             entries = [e for e in entries if e.error]
         live = column(6)
         entries_heading = heading("Log entries", len(entries))
+        if busy():
+            entries_heading.append(pill("Refreshing", "busy"))
         if any(s.sampled for s in snapshot.sources
                if s.name in ("journalctl", "*.log files")):
             sampled_pill = pill("Sampled", "warn")
@@ -104,12 +107,15 @@ class LogsPage(Page):
         for entry in entries[:24]:
             well.append(self._entry_row(entry))
         if not entries:
-            well.append(text("No log entries in this snapshot.", "body", muted=True))
+            well.append(ListEmptyState(note("entries", snapshot)))
         live.append(well)
         page.append(Card(child=live))
 
         timeline = column(6)
-        timeline.append(heading("Event highlights", len(snapshot.timeline)))
+        highlights_heading = heading("Event highlights", len(snapshot.timeline))
+        if busy():
+            highlights_heading.append(pill("Refreshing", "busy"))
+        timeline.append(highlights_heading)
         events = column(6)
         for event in snapshot.timeline[:16]:
             if query and not matches(query, event.label, event.unit, event.detail):
@@ -127,7 +133,7 @@ class LogsPage(Page):
             line.append(words)
             events.append(line)
         if not events.get_first_child():
-            events.append(text("No events in this snapshot.", "body", muted=True))
+            events.append(ListEmptyState(note("timeline", snapshot)))
         timeline.append(events)
         page.append(Card(child=timeline))
         return page

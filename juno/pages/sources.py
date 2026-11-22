@@ -10,7 +10,7 @@ from luma_appkit import Card  # noqa: E402
 from ..model import Snapshot, SourceStatus  # noqa: E402
 from ..widgets import (Item, column, facts, format_seconds, heading,  # noqa: E402
                        item_row, pill, select_list, text)
-from .base import Page, matches  # noqa: E402
+from .base import Page, busy, matches, note  # noqa: E402
 
 
 class SourcesPage(Page):
@@ -67,6 +67,8 @@ class SourcesPage(Page):
         label = heading("Data sources", len(snapshot.sources))
         tone = {"live": "good", "partial": "warn", "demo": "off"}.get(snapshot.mode, "off")
         label.append(pill(snapshot.mode.title(), tone))
+        if busy():
+            label.append(pill("Refreshing", "busy"))
         summary.append(label)
         summary.append(text(
             "Live data is used where the sandbox and the host allow it. "
@@ -83,7 +85,8 @@ class SourcesPage(Page):
         section = column(6)
         section.append(heading("Providers"))
         section.append(select_list(self.items(snapshot, query, filter), self._pick,
-                                   selected, item_row, label="Sources", key="sources-list"))
+                                   selected, item_row, label="Sources", key="sources-list",
+                                   empty_text=note("list", snapshot)))
         page.append(Card(child=section))
 
         privacy = column(6)

@@ -11,7 +11,7 @@ from ..model import Resource, Snapshot  # noqa: E402
 from ..widgets import (Item, column, fact_line, facts, format_bytes,  # noqa: E402
                        format_ns, format_seconds, format_time, heading,
                        leader, pill, row, select_list, spark, text)
-from .base import Page, matches  # noqa: E402
+from .base import Page, matches, note  # noqa: E402
 
 
 class OverviewPage(Page):
@@ -82,7 +82,8 @@ class OverviewPage(Page):
                 self._pick, selected,
                 lambda item: self._leader_row(
                     item, values.get(item.key, 0) / peak, label(values.get(item.key, 0))),
-                key="overview-" + title.lower().replace(" ", "-")))
+                key="overview-" + title.lower().replace(" ", "-"),
+                empty_text=note("list", snapshot)))
             page.append(Card(child=section))
 
         page.append(self._connectivity(snapshot))

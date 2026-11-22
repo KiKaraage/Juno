@@ -9,6 +9,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
 from ..model import Snapshot  # noqa: E402
+from ..states import empty_text, log_unavailable  # noqa: E402
 from ..widgets import Item  # noqa: E402
 
 FILTERS = (
@@ -22,6 +23,16 @@ FILTERS = (
 def matches(query: str, *fields: object) -> bool:
     needle = query.strip().lower()
     return not needle or any(needle in str(f or "").lower() for f in fields)
+
+
+def busy() -> bool:
+    from ..window import active_window
+    window = active_window()
+    return bool(window is not None and window.busy)
+
+
+def note(kind: str, snapshot: Snapshot) -> str:
+    return empty_text(kind, unavailable=log_unavailable(snapshot), busy=busy())
 
 
 class Page(ABC):
