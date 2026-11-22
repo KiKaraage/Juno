@@ -19,6 +19,10 @@ class UnitsPage(Page):
     key = "units"
     title = "Units"
     icon = "server"
+    filters = (("all", "Everything", "list"),
+               ("attention", "Needs attention", "circle-alert"),
+               ("running", "Active", "check"),
+               ("errors", "Failed", "triangle-alert"))
 
     @staticmethod
     def _tone(unit: Unit) -> str:

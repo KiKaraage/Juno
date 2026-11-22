@@ -174,7 +174,10 @@ def item_row(item: Item) -> Gtk.Box:
     line.add_css_class("juno-row-card")
     line.append(dot(item.status))
     words = column(2)
-    words.append(text(item.title, "row-title"))
+    title = text(item.title, "row-title")
+    title.set_hexpand(True)
+    title.label.set_ellipsize(Pango.EllipsizeMode.END)
+    words.append(title)
     if item.subtitle:
         words.append(text(item.subtitle, "row-subtitle", muted=True, wrap=True))
     words.set_hexpand(True)

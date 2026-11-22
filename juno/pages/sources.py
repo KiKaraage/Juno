@@ -17,6 +17,9 @@ class SourcesPage(Page):
     key = "sources"
     title = "Sources"
     icon = "database"
+    filters = (("all", "Everything", "list"),
+               ("running", "Available", "check"),
+               ("errors", "Unavailable", "triangle-alert"))
 
     @staticmethod
     def _tone(status: SourceStatus) -> str:

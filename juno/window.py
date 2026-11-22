@@ -25,7 +25,7 @@ from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
 from .model import Snapshot  # noqa: E402
 from .pages.apps import AppsPage  # noqa: E402
-from .pages.base import FILTERS, Page  # noqa: E402
+from .pages.base import Page  # noqa: E402
 from .pages.logs import LogsPage  # noqa: E402
 from .pages.overview import OverviewPage  # noqa: E402
 from .pages.sources import SourcesPage  # noqa: E402
@@ -70,6 +70,9 @@ class JunoWindow(AppWindow):
         _ACTIVE = weakref.ref(self)
 
         self.closed = False
+        # Dev-only screenshot hook: pin the bundled fixture so a selection
+        # survives the capture. Normal launches always refresh live sources.
+        self.no_refresh = os.environ.get("JUNO_NO_REFRESH") == "1"
         self.generation = 0
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="juno-io")
         self.collector = Collector()
@@ -96,12 +99,7 @@ class JunoWindow(AppWindow):
         self.sidebar = NavigationSidebar(variant="resources")
         self.sidebar.set_name("juno-sidebar")
         self.sidebar.list.connect("row-activated", self._place_activated)
-        self.foot = SidebarFoot(
-            search="Search", on_search=self._search,
-            filters=FILTERS, filter=self.filter, on_filter=self._filter,
-            add=("Refresh", "refresh-cw", self.refresh),
-        )
-        self.foot.set_name("juno-foot")
+        self.foot = self._make_foot()
         self.sidebar.append_footer(self.foot)
 
         self.stack = Gtk.Stack()
@@ -144,6 +142,27 @@ class JunoWindow(AppWindow):
     @property
     def phone(self) -> bool:
         return self._drawn_tier == "phone"
+
+    def _make_foot(self) -> SidebarFoot:
+        """The search/filter foot belongs to the current place."""
+        page = next(p for p in PAGES if p.key == self.place)
+        if self.filter not in {f[0] for f in page.filters}:
+            self.filter = "all"
+        foot = SidebarFoot(
+            search="Search", on_search=self._search,
+            filters=page.filters, filter=self.filter, on_filter=self._filter,
+            add=("Refresh", "refresh-cw", self.refresh),
+        )
+        foot.set_name("juno-foot")
+        if self.query and foot.entry is not None:
+            foot.entry.set_text(self.query)
+        return foot
+
+    def _rebuild_foot(self) -> None:
+        old = self.foot
+        self.foot = self._make_foot()
+        self.sidebar.footer.remove(old)
+        self.sidebar.append_footer(self.foot)
 
     @staticmethod
     def _style_path() -> str:
@@ -207,25 +226,39 @@ class JunoWindow(AppWindow):
         self.details.set_visible(bool(self.selected) and not self.phone)
 
     def _bar(self) -> None:
-        actions = []
+        more = [BarAction("search", "Search", on_activate=self._open_search)]
+        if self.phone:
+            more.append(BarAction("panel-left", "Show or hide sidebar",
+                                  on_activate=lambda: self.sidebar_toggle.toggle()))
         if self.selected is not None:
-            actions.append(BarChip(self.selected.title[:48], on_dismiss=self.deselect))
-        refresh = BarAction("refresh-cw", "Refresh", on_activate=self.refresh, primary=True)
-        actions.extend((
-            refresh,
-            BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
-            BarAction("download", "Export", on_activate=self.export),
-            BarAction("copy", "Copy summary", on_activate=self.copy),
-        ))
-        self.center.show_bar(actions, more=(
-            BarAction("search", "Search", on_activate=self._open_search),
-            BarAction("panel-left", "Show or hide sidebar",
-                      on_activate=lambda: self.sidebar_toggle.toggle()),
-        ) if self.phone else ())
+            # With a selection, the bar is about that item. Everything about
+            # the place instead moves under ⋯.
+            label = self.selected.title
+            if len(label) > 28:
+                label = label[:27] + "…"
+            actions = [
+                BarChip(label, on_dismiss=self.deselect),
+                BarAction("copy", "Copy details", on_activate=self.copy_details,
+                          primary=True),
+                BarAction("download", "Export snapshot", on_activate=self.export),
+            ]
+            more.extend((
+                BarAction("refresh-cw", "Refresh", on_activate=self.refresh),
+                BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
+            ))
+        else:
+            actions = [
+                BarAction("refresh-cw", "Refresh", on_activate=self.refresh, primary=True),
+                BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
+                BarAction("download", "Export", on_activate=self.export),
+                BarAction("copy", "Copy summary", on_activate=self.copy),
+            ]
+        self.center.show_bar(actions, more=tuple(more))
 
     def _filter_panel(self) -> Gtk.Widget:
+        page = next(p for p in PAGES if p.key == self.place)
         rows = []
-        for key, label, glyph in FILTERS:
+        for key, label, glyph in page.filters:
             rows.append(PanelRow(label, icon=glyph, current=self.filter == key,
                                  on_activate=lambda k=key: self._filter(k)))
         return panel_list(rows, label="Filter")
@@ -234,16 +267,20 @@ class JunoWindow(AppWindow):
 
     def _place_activated(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
         if hasattr(row, "place_key"):
-            self.place = row.place_key
-            self.selected = None
-            self._render()
+            self._go_place(row.place_key)
 
-    def show_place(self, key: str) -> None:
+    def _go_place(self, key: str) -> None:
         if key not in {p.key for p in PAGES}:
             return
+        changed = key != self.place
         self.place = key
         self.selected = None
+        if changed:
+            self._rebuild_foot()
         self._render()
+
+    def show_place(self, key: str) -> None:
+        self._go_place(key)
 
     def select(self, item: Item) -> None:
         self.selected = item
@@ -276,14 +313,14 @@ class JunoWindow(AppWindow):
     def _mapped_changed(self, mapped: bool):
         def handler(*_args):
             self._mapped = mapped
-            if mapped:
+            if mapped and not self.no_refresh:
                 self.refresh()
         return handler
 
     def _poll(self) -> bool:
         if self.closed:
             return GLib.SOURCE_REMOVE
-        if self._mapped:
+        if self._mapped and not self.no_refresh:
             self.refresh()
         return GLib.SOURCE_CONTINUE
 
@@ -334,10 +371,26 @@ class JunoWindow(AppWindow):
         summary = ("%s — %s: %d units, %d failed, %d restarts" %
                    (self.snapshot.identity.hostname or "Juno", health.label,
                     health.units_total, health.units_failed, health.restarts))
+        self._clipboard(summary)
+        Toast.show(self.host, "Summary copied", kind="copied")
+
+    def copy_details(self) -> None:
+        item = self.selected
+        if item is None:
+            return
+        lines = [item.title]
+        if item.subtitle:
+            lines.append(item.subtitle)
+        if item.meta:
+            lines.append(item.meta)
+        self._clipboard("\n".join(lines))
+        Toast.show(self.host, "Details copied", kind="copied")
+
+    @staticmethod
+    def _clipboard(value: str) -> None:
         display = Gdk.Display.get_default()
         if display is not None:
-            display.get_clipboard().set_text(summary)
-        Toast.show(self.host, "Summary copied", kind="copied")
+            display.get_clipboard().set_text(value)
 
     def _close(self, *_args) -> bool:
         self.closed = True

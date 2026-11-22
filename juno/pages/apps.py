@@ -18,6 +18,9 @@ class AppsPage(Page):
     key = "apps"
     title = "Apps"
     icon = "grid-2x2"
+    filters = (("all", "Everything", "list"),
+               ("running", "Running", "check"),
+               ("errors", "With errors", "triangle-alert"))
 
     @staticmethod
     def _tone(app: AppFootprint) -> str:

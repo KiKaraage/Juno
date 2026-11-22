@@ -28,6 +28,9 @@ class Page(ABC):
     key: str
     title: str
     icon: str
+    # The sidebar's filter picker is scoped to the place: a filter that means
+    # nothing here must not be offered.
+    filters: tuple[tuple[str, str, str], ...] = FILTERS
 
     @abstractmethod
     def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:

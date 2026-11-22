@@ -18,6 +18,10 @@ class OverviewPage(Page):
     key = "overview"
     title = "Overview"
     icon = "layout-dashboard"
+    filters = (("all", "Everything", "list"),
+               ("attention", "Needs attention", "circle-alert"),
+               ("running", "Active", "check"),
+               ("errors", "Failing units", "triangle-alert"))
 
     def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
         result = []

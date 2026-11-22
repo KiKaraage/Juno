@@ -17,6 +17,9 @@ class LogsPage(Page):
     key = "logs"
     title = "Logs"
     icon = "file-text"
+    filters = (("all", "Everything", "list"),
+               ("errors", "Errors", "triangle-alert"),
+               ("attention", "High error rate", "circle-alert"))
 
     @staticmethod
     def _tone(pattern: LogPattern) -> str:
@@ -60,7 +63,7 @@ class LogsPage(Page):
 
         timeline = column(6)
         timeline.append(heading("Event timeline", len(snapshot.timeline)))
-        page.append(timeline)
+        events = column(6)
         for event in snapshot.timeline[:16]:
             if query and not matches(query, event.label, event.unit, event.detail):
                 continue
@@ -75,9 +78,11 @@ class LogsPage(Page):
             if event.detail:
                 words.append(text(event.detail, "row-subtitle", muted=True, wrap=True))
             line.append(words)
-            page.append(Card(child=line))
-        if not snapshot.timeline:
-            page.append(Card(child=text("No events in this snapshot.", "body", muted=True)))
+            events.append(line)
+        if not events.get_first_child():
+            events.append(text("No events in this snapshot.", "body", muted=True))
+        timeline.append(events)
+        page.append(Card(child=timeline))
         return page
 
     @staticmethod
