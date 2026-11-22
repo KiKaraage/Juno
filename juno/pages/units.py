@@ -11,7 +11,7 @@ from luma_appkit import Card, CountBadge  # noqa: E402
 
 from ..model import Snapshot, Unit  # noqa: E402
 from ..widgets import (Item, column, fact_line, facts, format_time, heading,  # noqa: E402
-                       item_row, pill, row, select_list, spark, text)
+                       item_row, pill, row, select_list, text)
 from .base import Page, matches  # noqa: E402
 
 
@@ -82,9 +82,9 @@ class UnitsPage(Page):
                 line = row(10)
                 line.append(text(unit.name, "row-title"))
                 line.set_hexpand(True)
-                line.append(spark([float(unit.n_restarts)] * 6,
-                                  tone="bad" if unit.n_restarts >= 3 else "warn"))
-                line.append(CountBadge(unit.n_restarts, attention=unit.n_restarts >= 3))
+                line.append(text("%d restarts · %d changes/h" %
+                                 (unit.n_restarts, unit.changes_last_hour),
+                                 "caption", muted=True))
                 line.append(text(format_time(unit.state_change_ts), "caption", muted=True))
                 section.append(line)
             page.append(Card(child=section))

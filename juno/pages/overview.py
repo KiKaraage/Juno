@@ -61,7 +61,7 @@ class OverviewPage(Page):
 
         for title, metric, label in (
             ("CPU since boot", lambda r: r.cpu_total_ns, format_ns),
-            ("Memory, current vs peak", lambda r: r.memory_peak, format_bytes),
+            ("Memory peak", lambda r: r.memory_peak, format_bytes),
             ("IO read", lambda r: r.io_read_bytes, format_bytes),
             ("Tasks", lambda r: r.tasks, str),
         ):
@@ -134,6 +134,9 @@ class OverviewPage(Page):
                            label="%d active of %d" % (health.units_active,
                                                       health.units_total), tone="good")
         section.append(bar)
+        # ProgressLine's label is accessibility-only; show the number too.
+        section.append(text("%d active of %d" % (health.units_active,
+                                                 health.units_total), "caption", muted=True))
         section.append(facts([
             ("Failed units", health.units_failed),
             ("Jobs queued", health.jobs_queued),
