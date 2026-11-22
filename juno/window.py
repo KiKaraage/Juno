@@ -16,9 +16,10 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 from luma_appkit import (  # noqa: E402
     ActionCenter, AppWindow, BarAction, BarChip, Command, CommandGroup,
-    CommandRegistry, DetailsPane, Island, NavigationSidebar, PanelRow, RowLead,
-    ScrollView, SidebarFoot, SidebarRow, SidebarToggle, Toast, ToastHost,
-    TypeLabel, add_style_sheet, panel_list,
+    CommandRegistry, DetailsPane, EmptyState, Island, ListEmptyState,
+    NavigationSidebar, PanelRow, RowLead, ScrollView, SidebarFoot, SidebarRow,
+    SidebarToggle, Toast, ToastHost, TypeLabel, add_style_sheet, lumaui_icon,
+    panel_list,
 )
 
 from . import APP_ID  # noqa: E402
@@ -82,6 +83,8 @@ class JunoWindow(AppWindow):
         self.query = ""
         self.filter = "all"
         self.details_wanted = True
+        self.detail_lookup = "idle"          # idle | loading | error
+        self.detail_error = ""
         self._sidebar_hidden_for_details = False
         self._mapped = False
         self._drawn_tier = self.tier
@@ -252,8 +255,20 @@ class JunoWindow(AppWindow):
         if self.selected is None or not self.details_wanted:
             holder.append(TypeLabel("Nothing selected", role="body"))
             self.details.show(open=False, subject=None)
+        elif self.detail_lookup == "loading":
+            holder.append(ListEmptyState("Looking up details…"))
+            self.details.show(open=True, subject=(self.selected.kind, self.selected.key))
+        elif self.detail_lookup == "error":
+            holder.append(EmptyState(
+                "Couldn't load details",
+                self.detail_error or "The source did not answer in time.",
+                lumaui_icon("circle-alert"),
+                primary=("Retry", self.retry_details), compact=True))
+            self.details.show(open=True, subject=(self.selected.kind, self.selected.key))
         else:
             holder.append(page.details(self.snapshot, self.selected))
+            if holder.get_first_child() is None:
+                holder.append(ListEmptyState("No details available."))
             self.details.show(open=True, subject=(self.selected.kind, self.selected.key))
         self.details.set_visible(bool(self.selected) and not self.phone)
 
@@ -304,6 +319,7 @@ class JunoWindow(AppWindow):
         changed = key != self.place
         self.place = key
         self.selected = None
+        self._clear_lookup()
         self._balance_chrome()
         if changed:
             self._rebuild_foot()
@@ -311,6 +327,28 @@ class JunoWindow(AppWindow):
 
     def show_place(self, key: str) -> None:
         self._go_place(key)
+
+    def _clear_lookup(self) -> None:
+        self.detail_lookup = "idle"
+        self.detail_error = ""
+        progress = getattr(self, "_lookup_progress", None)
+        if progress is not None:
+            progress.finish()
+            self._lookup_progress = None
+
+    def _item_resolvable(self, item: Item) -> bool:
+        """Whether the current snapshot holds the record this item points at."""
+        snap = self.snapshot
+        if item.kind == "unit":
+            return (any(u.scope + ":" + u.name == item.key for u in snap.units) or
+                    any(r.unit == item.key for r in snap.resources))
+        if item.kind == "pattern":
+            return any(p.template == item.key for p in snap.patterns)
+        if item.kind == "app":
+            return any(a.app_id == item.key for a in snap.apps)
+        if item.kind == "source":
+            return any(s.name == item.key for s in snap.sources)
+        return True
 
     def _balance_chrome(self) -> None:
         """Give the island room when the details pane and sidebar both show.
@@ -333,11 +371,31 @@ class JunoWindow(AppWindow):
 
     def select(self, item: Item) -> None:
         self.selected = item
+        self.details_wanted = True
+        self._clear_lookup()
         self._balance_chrome()
+        if self._item_resolvable(item):
+            self._render()
+        else:
+            self._start_lookup()
+
+    def _start_lookup(self) -> None:
+        """A missing record triggers a real fetch with a visible progress state."""
+        if self.selected is None:
+            return
+        self.detail_lookup = "loading"
+        self.detail_error = ""
         self._render()
+        self._lookup_progress = Toast.progress(
+            self.host, "Looking up details", count=self.selected.title)
+        self.refresh(lookup=True)
+
+    def retry_details(self) -> None:
+        self._start_lookup()
 
     def deselect(self) -> None:
         self.selected = None
+        self._clear_lookup()
         self._balance_chrome()
         self._render()
 
@@ -378,7 +436,7 @@ class JunoWindow(AppWindow):
 
     # -- data --------------------------------------------------------------
 
-    def refresh(self) -> None:
+    def refresh(self, *, lookup: bool = False) -> None:
         self.generation += 1
         token = self.generation
         previous = self.snapshot if self.snapshot.mode == "live" else None
@@ -386,18 +444,41 @@ class JunoWindow(AppWindow):
         def operation() -> Snapshot:
             return self.collector.collect(previous=previous)
 
+        def finish_progress() -> None:
+            progress = getattr(self, "_lookup_progress", None)
+            if progress is not None:
+                progress.finish()
+                self._lookup_progress = None
+
         def done(future) -> bool:
             if self.closed:
                 return GLib.SOURCE_REMOVE
             try:
                 result = future.result()
             except Exception as error:  # noqa: BLE001 - report, never crash the UI
-                Toast.show(self.host, "Refresh failed: %s" % error, kind="error")
+                if lookup:
+                    self.detail_lookup = "error"
+                    self.detail_error = str(error) or "The lookup timed out."
+                    finish_progress()
+                    self._render()
+                else:
+                    Toast.show(self.host, "Refresh failed: %s" % error, kind="error")
                 return GLib.SOURCE_REMOVE
             if token != self.generation:
                 return GLib.SOURCE_REMOVE  # a newer sample is already in flight
             self.snapshot = result
-            if self.selected and not self._still_present():
+            if lookup:
+                if self.selected is None:
+                    finish_progress()
+                    return GLib.SOURCE_REMOVE
+                if self._item_resolvable(self.selected):
+                    self.detail_lookup = "idle"
+                    self.detail_error = ""
+                else:
+                    self.detail_lookup = "error"
+                    self.detail_error = "No matching record in the available sources."
+                finish_progress()
+            elif self.selected and not self._still_present():
                 self.selected = None
             self._render()
             Toast.show(self.host, "Updated from live sources" if result.mode == "live"
