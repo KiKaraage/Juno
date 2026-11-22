@@ -91,8 +91,14 @@ class LogsPage(Page):
         if filter == "errors":
             entries = [e for e in entries if e.error]
         live = column(6)
-        live.append(heading("Log entries", len(entries)))
-        live.append(text("Newest first, as the log sources deliver them.",
+        entries_heading = heading("Log entries", len(entries))
+        if any(s.sampled for s in snapshot.sources
+               if s.name in ("journalctl", "*.log files")):
+            sampled_pill = pill("Sampled", "warn")
+            sampled_pill.set_valign(Gtk.Align.CENTER)
+            entries_heading.append(sampled_pill)
+        live.append(entries_heading)
+        live.append(text("Newest first, from a bounded read window.",
                          "caption", muted=True))
         well = Inset(padding="list")
         for entry in entries[:24]:

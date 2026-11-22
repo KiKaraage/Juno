@@ -100,5 +100,7 @@ class SourcesPage(Page):
             ("Records", status.count),
             ("Detail", status.detail),
             ("Snapshot mode", snapshot.mode),
+            ("Sampled", "yes" if status.sampled else "no"),
+            ("Bytes read", status.bytes_read),
         ])))
         return body
