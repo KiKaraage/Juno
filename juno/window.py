@@ -309,16 +309,29 @@ class JunoWindow(AppWindow):
             return BarAction("play", "Live", on_activate=self._toggle_pause, primary=True)
         return BarAction("pause", "Pause", on_activate=self._toggle_pause)
 
+    @staticmethod
+    def _walk_widgets(widget: Gtk.Widget):
+        child = widget.get_first_child()
+        while child is not None:
+            yield child
+            yield from JunoWindow._walk_widgets(child)
+            child = child.get_next_sibling()
+
+    def _chip_tooltip(self, chip: BarChip, label: str) -> None:
+        for widget in self._walk_widgets(self.center):
+            if getattr(widget, "bar_item", None) is chip:
+                widget.set_tooltip_text(label)
+                return
+
     def _bar(self) -> None:
         more = [BarAction("search", "Search", on_activate=self._open_search)]
+        chip: BarChip | None = None
         if self.selected is not None:
             # With a selection, the bar is about that item. Everything about
             # the place instead moves under ⋯.
-            label = self.selected.title
-            if len(label) > 28:
-                label = label[:27] + "…"
+            chip = BarChip(self.selected.title, on_dismiss=self.deselect)
             actions = [
-                BarChip(label, on_dismiss=self.deselect),
+                chip,
                 self._pause_action(),
                 BarAction("copy", "Copy details", on_activate=self.copy_details,
                           primary=True),
@@ -339,6 +352,8 @@ class JunoWindow(AppWindow):
                 self._pause_action(),
             ]
         self.center.show_bar(actions, more=tuple(more))
+        if chip is not None:
+            self._chip_tooltip(chip, self.selected.title)
 
     def _filter_panel(self) -> Gtk.Widget:
         page = next(p for p in PAGES if p.key == self.place)

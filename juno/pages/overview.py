@@ -108,7 +108,6 @@ class OverviewPage(Page):
         ident = snapshot.identity
         section = column(6)
         section.append(heading("Identity & posture"))
-        boot = snapshot.boot_id[:8] + "…" if snapshot.boot_id else "—"
         section.append(facts([
             ("Host", ident.hostname or "—"),
             ("Operating system", " ".join(x for x in (ident.os_name, ident.os_version) if x) or "—"),
@@ -120,8 +119,8 @@ class OverviewPage(Page):
             ("Firmware date", ident.firmware_date),
             ("Virtualization", ident.virtualization or "None"),
             ("Uptime", format_seconds(ident.uptime_seconds) if ident.uptime_seconds else "—"),
-            ("Boot ID", boot),
         ]))
+        section.append(fact_line("Boot ID", snapshot.boot_id))
         return Card(child=section)
 
     @staticmethod

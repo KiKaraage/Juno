@@ -38,6 +38,12 @@ class ScaffoldTests(unittest.TestCase):
         import juno
         self.assertEqual(juno.APP_ID, "io.github.kikaraage.Juno")
 
+    def test_display_paths_do_not_slice_identifiers(self):
+        for relative in ("juno/window.py", "juno/pages/overview.py"):
+            source = (ROOT / relative).read_text()
+            self.assertNotIn('[:27] + "…"', source)
+            self.assertNotIn('[:8] + "…"', source)
+
 
 if __name__ == "__main__":
     unittest.main()
