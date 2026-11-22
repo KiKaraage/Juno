@@ -306,10 +306,10 @@ class JunoWindow(AppWindow):
                 label = label[:27] + "…"
             actions = [
                 BarChip(label, on_dismiss=self.deselect),
+                self._pause_action(),
                 BarAction("copy", "Copy details", on_activate=self.copy_details,
                           primary=True),
                 BarAction("download", "Export snapshot", on_activate=self.export),
-                self._pause_action(),
             ]
             more.extend((
                 BarAction("refresh-cw", "Refresh",
