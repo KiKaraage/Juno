@@ -201,7 +201,7 @@ class Sources:
 
     @staticmethod
     def _status(name: str, code: int, stderr: str, count: int = 0,
-                *, detail: str = "") -> SourceStatus:
+                *, detail: str = "", noun: str = "records") -> SourceStatus:
         ok = code == 0
         words = (stderr or "").strip().splitlines()
         if detail:
@@ -209,11 +209,11 @@ class Sources:
         elif words:
             reason = words[-1]
         elif ok and count:
-            reason = "%d records" % count
+            reason = "%d %s" % (count, noun)
         else:
             reason = "ok" if ok else "no output"
         return SourceStatus(name=name, ok=ok, mode="live" if ok else "unavailable",
-                            detail=reason[:240], count=count)
+                            detail=reason[:240], count=count, noun=noun)
 
     def _slow(self, key: str, fetch: Callable[[], SourceResult], *,
               force: bool = False) -> SourceResult:
@@ -558,7 +558,7 @@ class Sources:
                     "branch": parts[3] if len(parts) > 3 else "",
                     "runtime": parts[4] if len(parts) > 4 else "",
                 })
-            return SourceResult(apps, self._status(name, code, err, len(apps)))
+            return SourceResult(apps, self._status(name, code, err, len(apps), noun="apps"))
 
         return self._slow("flatpak-apps", fetch, force=force)
 

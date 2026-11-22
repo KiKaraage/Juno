@@ -108,6 +108,7 @@ class SourceStatus:
     mode: str = "unavailable"          # live | partial | demo | unavailable
     detail: str = ""
     count: int = 0
+    noun: str = "records"
     sampled: bool = False
     bytes_read: int = 0
     cached: bool = False

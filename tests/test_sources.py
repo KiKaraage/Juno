@@ -9,8 +9,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.model import ReadWindow  # noqa: E402
+from juno.model import ReadWindow, SourceStatus  # noqa: E402
 from juno.sources import Sources, decode_unit, parse_log_line, valid_cursor  # noqa: E402
+
+
+class StatusNounTests(unittest.TestCase):
+    def test_flatpak_count_uses_apps(self):
+        status = Sources._status("flatpak list", 0, "", 8, noun="apps")
+        self.assertEqual(status.detail, "8 apps")
+        self.assertEqual(status.noun, "apps")
+
+    def test_other_providers_keep_records(self):
+        status = Sources._status("journalctl", 0, "", 19)
+        self.assertEqual(status.detail, "19 records")
+        self.assertEqual(status.noun, "records")
+        self.assertEqual(SourceStatus("x", True).noun, "records")
 
 
 class FakeRunner:

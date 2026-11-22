@@ -38,6 +38,11 @@ class ScaffoldTests(unittest.TestCase):
         import juno
         self.assertEqual(juno.APP_ID, "io.github.kikaraage.Juno")
 
+    def test_privacy_is_folded_into_data_sources(self):
+        source = (ROOT / "juno/pages/sources.py").read_text()
+        self.assertNotIn('heading("Privacy")', source)
+        self.assertIn("redaction_note()", source)
+
     def test_logs_timeline_is_its_own_place(self):
         source = (ROOT / "juno/pages/log_timeline.py").read_text()
         self.assertIn('title = "Logs Timeline"', source)

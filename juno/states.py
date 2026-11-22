@@ -15,6 +15,13 @@ def log_unavailable(snapshot) -> bool:
     return bool(sources) and not any(s.ok for s in sources)
 
 
+def redaction_note() -> str:
+    """Where the export redaction facts are stated, including user choice."""
+    return ("Exports remove serial numbers, UUIDs, machine IDs, secrets, keys "
+            "and log URLs on a best-effort basis. Boot IDs are kept unless you "
+            "select them in Export.")
+
+
 def pattern_caption(groups: int, occurrences: int, top: int) -> str:
     """A factual line under a pattern list, or nothing when there are no groups."""
     if not groups:

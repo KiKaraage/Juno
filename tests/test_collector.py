@@ -339,6 +339,7 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(snap.mode, "demo")
         self.assertTrue(snap.units and snap.resources and snap.patterns and snap.apps)
         self.assertGreater(max(p.count for p in snap.patterns), 500)
+        self.assertEqual(snap.status_for("flatpak list").noun, "apps")
         exported = snap.to_dict()
         self.assertEqual(exported["boot_id"], snap.boot_id)
         self.assertEqual(

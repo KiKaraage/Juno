@@ -8,6 +8,7 @@ from gi.repository import Gtk  # noqa: E402
 from luma_appkit import Card  # noqa: E402
 
 from ..model import Snapshot, SourceStatus  # noqa: E402
+from ..states import redaction_note  # noqa: E402
 from ..widgets import (Item, column, facts, format_seconds, heading,  # noqa: E402
                        item_row, pill, select_list, text)
 from .base import Page, busy, matches, note  # noqa: E402
@@ -80,6 +81,7 @@ class SourcesPage(Page):
                 "%d slow provider(s) reuse their last good sample between reads. "
                 "Health, counters and logs are never cached." % len(cached),
                 "caption", muted=True, wrap=True))
+        summary.append(text(redaction_note(), "caption", muted=True, wrap=True))
         page.append(Card(child=summary))
 
         section = column(6)
@@ -89,12 +91,6 @@ class SourcesPage(Page):
                                    empty_text=note("list", snapshot)))
         page.append(Card(child=section))
 
-        privacy = column(6)
-        privacy.append(heading("Privacy"))
-        privacy.append(text(
-            "SMBIOS serials and UUIDs, machine and boot IDs, Tailscale keys and "
-            "log URLs are redacted from anything exported.", "body", muted=True, wrap=True))
-        page.append(Card(child=privacy))
         return page
 
     @staticmethod
@@ -117,7 +113,7 @@ class SourcesPage(Page):
             ("Name", status.name),
             ("Mode", status.mode),
             ("Available", status.ok),
-            ("Records", status.count),
+            (status.noun.title(), status.count),
             ("Detail", status.detail),
             ("Snapshot mode", snapshot.mode),
             ("Sampled", "yes" if status.sampled else "no"),

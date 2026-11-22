@@ -1094,7 +1094,8 @@
       "ok": false,
       "mode": "demo",
       "detail": "bundled offline fixture",
-      "count": 8
+      "count": 8,
+      "noun": "apps"
     }
   ]
 }
