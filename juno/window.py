@@ -82,6 +82,7 @@ class JunoWindow(AppWindow):
         self.query = ""
         self.filter = "all"
         self.details_wanted = True
+        self._sidebar_hidden_for_details = False
         self._mapped = False
         self._drawn_tier = self.tier
 
@@ -142,6 +143,13 @@ class JunoWindow(AppWindow):
     @property
     def phone(self) -> bool:
         return self._drawn_tier == "phone"
+
+    @property
+    def sidebar_width(self) -> int:
+        """Committed width of the sidebar column, or zero when it is a drawer."""
+        if self.phone or not self.sidebar_toggle.shown:
+            return 0
+        return self.sidebar.get_width() or 248
 
     def _make_foot(self) -> SidebarFoot:
         """The search/filter foot belongs to the current place."""
@@ -209,6 +217,10 @@ class JunoWindow(AppWindow):
             if item.key == self.place:
                 self.sidebar.list.select_row(row)
             self.sidebar.append_row(row)
+        # The list sits close to the sidebar's rounded top edge; give the
+        # first row's selected chip room so it is not shaved off (worst in the
+        # phone drawer, but visible on the desktop too).
+        self.sidebar.list.set_margin_top(1)
         if self.foot.entry is not None and self.foot.entry.get_text() != self.query:
             self.foot.entry.set_text(self.query)
 
@@ -272,6 +284,7 @@ class JunoWindow(AppWindow):
         changed = key != self.place
         self.place = key
         self.selected = None
+        self._balance_chrome()
         if changed:
             self._rebuild_foot()
         self._render()
@@ -279,12 +292,33 @@ class JunoWindow(AppWindow):
     def show_place(self, key: str) -> None:
         self._go_place(key)
 
+    def _balance_chrome(self) -> None:
+        """Give the island room when the details pane and sidebar both show.
+
+        Below roughly 1280 px the three columns cannot all fit a readable
+        content measure, so the sidebar yields while a selection is open and
+        comes back when it closes. The drawer on smaller screens is unaffected.
+        """
+        if self.phone or not self.sidebar_toggle.shown:
+            return
+        width = self.get_width() or int(os.environ.get("JUNO_WIDTH", "1180"))
+        sidebar = self.sidebar_width or 248
+        cramped = bool(self.selected) and self.details_wanted and width < sidebar + 320 + 720
+        if cramped and not self._sidebar_hidden_for_details:
+            self._sidebar_hidden_for_details = True
+            self.sidebar_toggle.set_active(False)
+        elif not cramped and self._sidebar_hidden_for_details:
+            self._sidebar_hidden_for_details = False
+            self.sidebar_toggle.set_active(True)
+
     def select(self, item: Item) -> None:
         self.selected = item
+        self._balance_chrome()
         self._render()
 
     def deselect(self) -> None:
         self.selected = None
+        self._balance_chrome()
         self._render()
 
     def _details_closed(self) -> None:
@@ -305,6 +339,7 @@ class JunoWindow(AppWindow):
             self.foot.entry.grab_focus()
 
     def _tier_changed(self, *_args) -> None:
+        self._balance_chrome()
         self._render()
 
     def _mapped_changed(self, mapped: bool):
