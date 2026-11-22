@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import weakref
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -24,12 +25,13 @@ from luma_appkit import (  # noqa: E402
 
 from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
-from .model import Redaction, Snapshot  # noqa: E402
+from .model import RANGE_PRESETS, Redaction, Snapshot, range_window  # noqa: E402
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
 from .pages.apps import AppsPage  # noqa: E402
 from .pages.base import Page  # noqa: E402
+from .pages.log_timeline import LogsTimelinePage  # noqa: E402
 from .pages.logs import LogsPage  # noqa: E402
 from .pages.overview import OverviewPage  # noqa: E402
 from .pages.sources import SourcesPage  # noqa: E402
@@ -37,7 +39,7 @@ from .pages.units import UnitsPage  # noqa: E402
 from .widgets import Item, clear_list_cache, column, text  # noqa: E402
 
 PAGES: tuple[Page, ...] = (OverviewPage(), UnitsPage(), LogsPage(),
-                           AppsPage(), SourcesPage())
+                           LogsTimelinePage(), AppsPage(), SourcesPage())
 _ACTIVE: weakref.ReferenceType[JunoWindow] | None = None
 
 
@@ -89,6 +91,7 @@ class JunoWindow(AppWindow):
         self.selected: Item | None = None
         self.query = ""
         self.filter = "all"
+        self.range = "all"
         self.redaction = Redaction()
         self.details_wanted = True
         self.detail_lookup = "idle"          # idle | loading | error
@@ -229,7 +232,7 @@ class JunoWindow(AppWindow):
     # -- rendering ---------------------------------------------------------
 
     def _render(self, *, refresh: bool = False) -> None:
-        key = (self.place, self.query, self.filter, self._drawn_tier,
+        key = (self.place, self.query, self.filter, self.range, self._drawn_tier,
                (self.selected.kind, self.selected.key) if self.selected else None)
         if (refresh and key == self._render_key and
                 self.snapshot.visible_equal(self._rendered_snapshot, scope=self.place)):
@@ -263,6 +266,7 @@ class JunoWindow(AppWindow):
             "overview": len(self.snapshot.resources),
             "units": len(self.snapshot.units),
             "logs": len(self.snapshot.patterns),
+            "logs-timeline": len(self.snapshot.logs),
             "apps": len(self.snapshot.apps),
             "sources": len(self.snapshot.sources),
         }
@@ -348,10 +352,15 @@ class JunoWindow(AppWindow):
                 BarAction("refresh-cw", "Refresh",
                           on_activate=lambda: self.refresh(force=True), primary=True),
                 BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
+            ]
+            if self.place == "logs-timeline":
+                actions.append(BarAction("clock", "Range", key="range",
+                                         panel=self._range_panel))
+            actions.extend((
                 BarAction("download", "Export", key="export", panel=self._export_panel),
                 BarAction("copy", "Copy summary", on_activate=self.copy),
                 self._pause_action(),
-            ]
+            ))
         self.center.show_bar(actions, more=tuple(more))
         if chip is not None:
             self._chip_tooltip(chip, self.selected.title)
@@ -363,6 +372,18 @@ class JunoWindow(AppWindow):
             rows.append(PanelRow(label, icon=glyph, current=self.filter == key,
                                  on_activate=lambda k=key: self._filter(k)))
         return panel_list(rows, label="Filter")
+
+    def _range_panel(self) -> Gtk.Widget:
+        rows = []
+        for key, label, glyph in RANGE_PRESETS:
+            rows.append(PanelRow(label, icon=glyph, current=self.range == key,
+                                 on_activate=lambda k=key: self._set_range(k)))
+        return panel_list(rows, label="Range")
+
+    def _set_range(self, key: str) -> None:
+        self.range = key or "all"
+        self._render()
+        self._note_activity()
 
     def _export_panel(self) -> Gtk.Widget:
         panel = column(10)
@@ -558,7 +579,9 @@ class JunoWindow(AppWindow):
         previous = self.snapshot if self.snapshot.mode == "live" else None
 
         def operation() -> Snapshot:
-            return self.collector.collect(previous=previous, force=force)
+            return self.collector.collect(
+                previous=previous, window=range_window(self.range, time.time()),
+                force=force)
 
         if not lookup and self._refresh_progress is None:
             self._refresh_progress = Toast.progress(

@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import (DEFAULT_LOG_WINDOW, CounterSample, Health, LogEntry,  # noqa: E402
-                        ReadWindow, Redaction, Snapshot, Unit, entry_identity, in_window, merge_logs,
-                        redact_text, snapshot_from_dict)
+                        ReadWindow, Redaction, Snapshot, Unit, entry_identity, in_window,
+                        merge_logs, range_window, redact_text, snapshot_from_dict)
 
 
 class CounterTests(unittest.TestCase):
@@ -40,6 +40,21 @@ class WindowTests(unittest.TestCase):
         wide = DEFAULT_LOG_WINDOW.widen(4)
         self.assertEqual(wide.limit, DEFAULT_LOG_WINDOW.limit * 4)
         self.assertEqual(wide.max_bytes, DEFAULT_LOG_WINDOW.max_bytes * 4)
+
+
+class RangeTests(unittest.TestCase):
+    def test_presets_set_a_bounded_since(self):
+        now = 1_795_149_000.0
+        self.assertEqual(range_window("all", now).since, 0.0)
+        self.assertEqual(range_window("15m", now).since, now - 900)
+        self.assertEqual(range_window("1h", now).since, now - 3600)
+
+    def test_today_starts_at_midnight(self):
+        now = 1_795_149_000.0
+        since = range_window("today", now).since
+        self.assertLessEqual(since, now)
+        self.assertGreater(now - since, 0)
+        self.assertLessEqual(now - since, 86400)
 
 
 class MergeTests(unittest.TestCase):

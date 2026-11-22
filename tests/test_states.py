@@ -32,7 +32,7 @@ class StateTests(unittest.TestCase):
 
     def test_pattern_caption_counts_only_visible_data(self):
         self.assertEqual(pattern_caption(8, 961, 412),
-                         "8 groups · 961 records · top group 412×")
+                         "8 groups · 961 occurrences · top group 412×")
         self.assertEqual(pattern_caption(0, 961, 0), "")
 
     def test_log_unavailable_needs_a_log_provider(self):

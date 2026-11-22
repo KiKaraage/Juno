@@ -38,6 +38,13 @@ class ScaffoldTests(unittest.TestCase):
         import juno
         self.assertEqual(juno.APP_ID, "io.github.kikaraage.Juno")
 
+    def test_logs_timeline_is_its_own_place(self):
+        source = (ROOT / "juno/pages/log_timeline.py").read_text()
+        self.assertIn('title = "Logs Timeline"', source)
+        self.assertIn('key = "logs-timeline"', source)
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn("LogsTimelinePage()", shell)
+
     def test_logs_place_has_an_honest_title_and_caption(self):
         source = (ROOT / "juno/pages/logs.py").read_text()
         self.assertIn('title = "Logs Analysis"', source)

@@ -4,11 +4,10 @@ from __future__ import annotations
 import gi
 
 gi.require_version("Gtk", "4.0")
-gi.require_version("Pango", "1.0")
-from gi.repository import Gtk, Pango  # noqa: E402
-from luma_appkit import Card, CountBadge, Inset, ListEmptyState  # noqa: E402
+from gi.repository import Gtk  # noqa: E402
+from luma_appkit import Card, ListEmptyState  # noqa: E402
 
-from ..model import LogEntry, LogPattern, Snapshot  # noqa: E402
+from ..model import LogPattern, Snapshot  # noqa: E402
 from ..widgets import (Item, column, fact_line, facts, format_time, heading,  # noqa: E402
                        item_row, pill, row, select_list, text)
 from ..states import pattern_caption  # noqa: E402
@@ -46,29 +45,6 @@ class LogsPage(Page):
                                pattern.unit, "%d×" % pattern.count, self._tone(pattern)))
         return result
 
-    @staticmethod
-    def _entry_row(entry: LogEntry) -> Gtk.Widget:
-        """One line of the log-entry timeline: time, level, unit, message."""
-        line = row(10)
-        line.add_css_class("juno-log-entry")
-        line.append(text(format_time(entry.t), "caption", muted=True))
-        level = "ERROR" if entry.priority <= 3 else "WARN" if entry.priority <= 4 else "INFO"
-        tone = "bad" if entry.priority <= 3 else "warn" if entry.priority <= 4 else "good"
-        flag = text(level, "label", muted=(entry.priority > 4))
-        flag.label.set_size_request(40, -1)
-        flag.add_css_class("juno-log-level")
-        flag.add_css_class(tone)
-        line.append(flag)
-        unit = text(entry.unit or entry.identifier or "system", "caption", muted=True)
-        unit.label.set_size_request(120, -1)
-        line.append(unit)
-        message = text(entry.message, "body")
-        message.set_hexpand(True)
-        message.label.set_ellipsize(Pango.EllipsizeMode.END)
-        message.label.set_tooltip_text(entry.message)
-        line.append(message)
-        return line
-
     def render(self, snapshot: Snapshot, query: str, filter: str,
                selected: Item | None) -> Gtk.Widget:
         page = column(14)
@@ -78,42 +54,20 @@ class LogsPage(Page):
         page.set_margin_bottom(96)
 
         items = self.items(snapshot, query, filter)
-        entries = [e for e in snapshot.logs
-                   if not query or matches(query, e.message, e.unit, e.identifier)]
-        if filter == "errors":
-            entries = [e for e in entries if e.error]
+        occurrences = sum(int(item.meta[:-1]) for item in items
+                          if item.meta.endswith("×"))
         top = max((int(item.meta[:-1]) for item in items
                    if item.meta.endswith("×")), default=0)
 
         section = column(6)
         section.append(heading("Message patterns", len(items)))
-        caption = pattern_caption(len(items), len(entries), top)
+        caption = pattern_caption(len(items), occurrences, top)
         if caption:
             section.append(text(caption, "caption", muted=True))
         section.append(select_list(items, self._pick, selected, item_row,
                                    label="Log patterns", key="logs-patterns",
                                    empty_text=note("patterns", snapshot)))
         page.append(Card(child=section))
-
-        live = column(6)
-        entries_heading = heading("Log entries", len(entries))
-        if busy():
-            entries_heading.append(pill("Refreshing", "busy"))
-        if any(s.sampled for s in snapshot.sources
-               if s.name in ("journalctl", "*.log files")):
-            sampled_pill = pill("Sampled", "warn")
-            sampled_pill.set_valign(Gtk.Align.CENTER)
-            entries_heading.append(sampled_pill)
-        live.append(entries_heading)
-        live.append(text("Newest first, from a bounded read window.",
-                         "caption", muted=True))
-        well = Inset(padding="list")
-        for entry in entries[:24]:
-            well.append(self._entry_row(entry))
-        if not entries:
-            well.append(ListEmptyState(note("entries", snapshot)))
-        live.append(well)
-        page.append(Card(child=live))
 
         timeline = column(6)
         highlights_heading = heading("Event highlights", len(snapshot.timeline))

@@ -10,6 +10,7 @@ compute deltas explicitly; a boot-ID change resets the series.
 """
 from __future__ import annotations
 
+import datetime
 import re
 import time
 from dataclasses import asdict, dataclass, field, fields
@@ -67,6 +68,26 @@ class ReadWindow:
 
 DEFAULT_LOG_WINDOW = ReadWindow()
 RETAINED_LOG_LIMIT = 8000
+RANGE_PRESETS = (
+    ("all", "All records", "list"),
+    ("15m", "Past 15 minutes", "clock"),
+    ("1h", "Past hour", "clock"),
+    ("today", "Today", "calendar-days"),
+)
+
+
+def range_window(preset: str, now: float | None = None) -> ReadWindow:
+    """Turn a range preset into a bounded read window."""
+    moment = time.time() if now is None else now
+    if preset == "15m":
+        return ReadWindow(since=moment - 900)
+    if preset == "1h":
+        return ReadWindow(since=moment - 3600)
+    if preset == "today":
+        start = datetime.datetime.fromtimestamp(moment).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+        return ReadWindow(since=start.timestamp())
+    return ReadWindow()
 
 
 def in_window(entry: LogEntry, window: ReadWindow) -> bool:

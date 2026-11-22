@@ -15,11 +15,11 @@ def log_unavailable(snapshot) -> bool:
     return bool(sources) and not any(s.ok for s in sources)
 
 
-def pattern_caption(groups: int, records: int, top: int) -> str:
+def pattern_caption(groups: int, occurrences: int, top: int) -> str:
     """A factual line under a pattern list, or nothing when there are no groups."""
     if not groups:
         return ""
-    return "%d groups · %d records · top group %d×" % (groups, records, top)
+    return "%d groups · %d occurrences · top group %d×" % (groups, occurrences, top)
 
 
 def empty_text(kind: str, *, unavailable: bool = False, busy: bool = False) -> str:
