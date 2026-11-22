@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import asdict, dataclass, field, fields
-from typing import Any
+from typing import Any, Iterable
 
 # Fields that must never leave the machine in an export.
 SENSITIVE_KEYS = frozenset({
@@ -39,6 +39,7 @@ class SourceStatus:
     mode: str = "unavailable"          # live | partial | demo | unavailable
     detail: str = ""
     count: int = 0
+    sampled: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -181,6 +182,36 @@ class LogEntry:
     @property
     def error(self) -> bool:
         return self.priority <= 3
+
+
+def entry_identity(entry: LogEntry) -> tuple[Any, ...]:
+    """Stable identity for one record, used to deduplicate overlapping reads.
+
+    A journal cursor is unique and survives message edits. File-sourced records
+    have no cursor, so they fall back to boot, time, process and message; the
+    source file is included because two files can log the same event.
+    """
+    if entry.cursor:
+        return ("cursor", entry.cursor)
+    process = ":".join(part for part in
+                       (entry.identifier, entry.fields.get("_PID", "")) if part)
+    return ("record", entry.boot_id, round(entry.t, 6), process,
+            entry.message, entry.fields.get("SOURCE_FILE", ""))
+
+
+def merge_logs(old: Iterable[LogEntry], new: Iterable[LogEntry], *,
+               max_entries: int = 8000) -> list[LogEntry]:
+    """Merge two windows without duplicates, newest first and bounded in size."""
+    seen: set[tuple[Any, ...]] = set()
+    merged: list[LogEntry] = []
+    for entry in (*new, *old):
+        key = entry_identity(entry)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(entry)
+    merged.sort(key=lambda entry: (-entry.t, repr(entry_identity(entry))))
+    return merged[:max(0, max_entries)]
 
 
 @dataclass

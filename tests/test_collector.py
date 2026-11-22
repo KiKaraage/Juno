@@ -120,6 +120,25 @@ def make_sources(fake: CollectFake) -> Sources:
     return Sources(fake, proc_root=tmp, cgroup_root=tmp, log_roots=[])
 
 
+class RepeatingJournal(CollectFake):
+    """Journal that returns the same rows for every cursor, to test overlap."""
+
+    def __call__(self, argv, timeout):
+        if argv[0].rsplit("/", 1)[-1] == "journalctl":
+            self.cursor_used = next(
+                (a.split("=", 1)[1] for a in argv if a.startswith("--after-cursor=")), None)
+            rows = [
+                {"MESSAGE": "Repeated %d" % index, "PRIORITY": "6",
+                 "_SYSTEMD_UNIT": "unit-%d.service" % index,
+                 "SYSLOG_IDENTIFIER": "repeat", "_BOOT_ID": "boot-a",
+                 "__CURSOR": "repeat-%d" % index,
+                 "__REALTIME_TIMESTAMP": str(1_795_149_000_000_000 + index)}
+                for index in range(4)
+            ]
+            return 0, "".join(json.dumps(row) + "\n" for row in rows), ""
+        return super().__call__(argv, timeout)
+
+
 class CollectorTests(unittest.TestCase):
     def tearDown(self):
         import shutil
@@ -160,6 +179,37 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(len(second.logs), 2)
         row = next(r for r in second.resources if r.unit == "sshd.service")
         self.assertIsNotNone(row.cpu_samples[-1].delta_since(row.cpu_samples[-2]))
+
+    def test_overlapping_reads_add_no_rows(self):
+        collector = Collector(make_sources(RepeatingJournal()))
+        first = collector.collect()
+        second = collector.collect(previous=first)
+        third = collector.collect(previous=second)
+        self.assertEqual(len(first.logs), 4)
+        self.assertEqual(len(second.logs), 4)
+        self.assertEqual(len(third.logs), 4)
+        self.assertEqual(len(third.patterns), 4)
+
+    def test_invalid_cursor_does_not_clear_history(self):
+        fake = RepeatingJournal()
+        collector = Collector(make_sources(fake))
+        first = collector.collect()
+        second = collector.collect(previous=first)
+        self.assertEqual(fake.cursor_used, "repeat-3")
+        second.cursor = "cursor with spaces\nand a newline"
+        third = collector.collect(previous=second)
+        self.assertIsNone(fake.cursor_used)
+        self.assertEqual(len(third.logs), 4)
+
+    def test_boot_change_drops_stale_cursor(self):
+        fake = RepeatingJournal()
+        collector = Collector(make_sources(fake))
+        first = collector.collect()
+        first.cursor = "repeat-3"
+        first.boot_id = "an-old-boot"
+        second = collector.collect(previous=first)
+        self.assertIsNone(fake.cursor_used)
+        self.assertEqual(len(second.logs), 4)
 
     def test_partial_mode_when_one_source_denied(self):
         fake = CollectFake(fail="flatpak")

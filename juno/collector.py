@@ -19,7 +19,8 @@ from typing import Any, Iterable
 from . import model
 from .derive import build_connectivity, build_patterns, build_security, build_timeline
 from .model import (AppFootprint, BootInfo, Health, Identity, LogEntry, Resource,
-                    SecurityEvent, Snapshot, TimelineEvent, Unit, timestamp_us)
+                    SecurityEvent, Snapshot, TimelineEvent, Unit, merge_logs,
+                    timestamp_us)
 from .sources import Sources
 
 
@@ -62,7 +63,6 @@ class Collector:
     # -- main --------------------------------------------------------------
 
     def collect(self, previous: Snapshot | None = None) -> Snapshot:
-        cursor = previous.cursor if previous else None
         report = self.sources.systemd_report()
         user_report = self.sources.systemd_report(user=True)
         units_live = self.sources.systemctl()
@@ -74,24 +74,25 @@ class Collector:
         file_logs = self.sources.log_files()
         want_journal = (not file_logs.value or
                         os.environ.get("JUNO_USE_JOURNAL") == "1")
+        view = MetricView(list(report.value) + list(user_report.value))
+        taken = time.time()
+        boot_id = str(view.basic("BootID", ""))
+        cursor = previous.cursor if previous else None
+        if previous and previous.boot_id and boot_id and previous.boot_id != boot_id:
+            cursor = None  # cursors are boot-scoped; a reboot makes the old one stale
         journal = (self.sources.journal(after_cursor=cursor) if want_journal
                    else None)
         log_results = [file_logs] + ([journal] if journal is not None else [])
         log_statuses = ([r.status for r in log_results if self.sources.log_roots] or
                         [r.status for r in log_results if r is journal])
 
-        view = MetricView(list(report.value) + list(user_report.value))
         statuses = [r.status for r in (report, user_report, units_live,
                                        units_user, cgroups, apps_live)] + log_statuses
-        taken = time.time()
-        boot_id = str(view.basic("BootID", ""))
         identity = self._identity(view, boot_id)
         fresh_logs = [entry for result in log_results for entry in result.value]
         health = self._health(view, fresh_logs, taken)
 
-        logs = list(previous.logs if previous else []) + fresh_logs
-        if len(logs) > 8000:
-            logs = logs[-8000:]
+        logs = merge_logs(previous.logs if previous else [], fresh_logs)
         timeline = build_timeline(logs)
         patterns = build_patterns(logs)
 
@@ -104,12 +105,14 @@ class Collector:
 
         ok = [s for s in statuses if s.ok]
         mode = "demo" if not ok else ("live" if all(s.ok for s in statuses) else "partial")
+        snapshot_cursor = (self.sources.cursor if journal is not None
+                           else (cursor or ""))
         return Snapshot(
             taken=taken, mode=mode, boot_id=boot_id, identity=identity,
             health=health, resources=resources, units=units, logs=logs,
             patterns=patterns, timeline=timeline, apps=apps,
             connectivity=connectivity, security=security, boots=boots,
-            sources=statuses, cursor=self.sources.cursor or cursor or "",
+            sources=statuses, cursor=snapshot_cursor,
         )
 
     def _identity(self, view: MetricView, boot_id: str) -> Identity:

@@ -32,6 +32,10 @@ JOURNAL_FIELDS = (
 # sample, not the whole boot. Callers can raise it for a deep investigation.
 JOURNAL_LIMIT = 1500
 
+# A full read triggers one wider read so a burst is captured instead of being
+# left behind; this is the hard ceiling for that catch-up read.
+JOURNAL_MAX_LIMIT = 8000
+
 # Plain *.log files are the default log source. journalctl stays as a fallback
 # for hosts that keep their logs only in the journal (and for incremental reads
 # when JUNO_USE_JOURNAL=1). A tail per file keeps a refresh bounded.
@@ -64,7 +68,7 @@ def parse_log_line(line: str, *, source: str = "") -> LogEntry | None:
     text = line.strip()
     if not text:
         return None
-    tag, message, priority, t = "", text, 6, 0.0
+    tag, message, priority, t, pid = "", text, 6, 0.0, ""
     match = _ISO_RE.match(text)
     if match:
         stamp = match.group("date") + "T" + match.group("clock")
@@ -82,6 +86,7 @@ def parse_log_line(line: str, *, source: str = "") -> LogEntry | None:
         level = (match.group("level") or "").upper()
         priority = _LEVELS.get(level, 6)
         message = match.group("message")
+        pid = match.group("pid") or ""
     else:
         match = _SYSLOG_RE.match(text)
         if not match:
@@ -96,13 +101,17 @@ def parse_log_line(line: str, *, source: str = "") -> LogEntry | None:
             t = 0.0
         tag = match.group("tag")
         message = match.group("message")
+        pid = match.group("pid") or ""
     low = message.lower()
     if "error" in low or "failed" in low or "denied" in low:
         priority = min(priority, 3)
     elif "warning" in low or "warn" in low:
         priority = min(priority, 4)
+    fields = {"SOURCE_FILE": source} if source else {}
+    if pid:
+        fields["_PID"] = pid
     return LogEntry(t=t, unit=tag, priority=priority, message=message[:2000],
-                    identifier=tag, fields={"SOURCE_FILE": source} if source else {})
+                    identifier=tag, fields=fields)
 
 
 def default_report_binary() -> str:
@@ -124,6 +133,17 @@ def system_runner(argv: list[str], timeout: int) -> tuple[int, str, str]:
         check=False,
     )
     return completed.returncode, completed.stdout, completed.stderr
+
+
+def valid_cursor(value: str | None) -> bool:
+    """A structurally usable cursor: bounded, printable and free of whitespace.
+
+    This checks shape, not authenticity. A cursor that is well-formed but from
+    another boot is handled by the collector, which drops it on boot change.
+    """
+    if not value or len(value) > 4096:
+        return False
+    return not any(char.isspace() or ord(char) < 32 for char in value)
 
 
 def decode_unit(name: str) -> str:
@@ -247,57 +267,88 @@ class Sources:
                 user_unit: str | None = None,
                 limit: int = JOURNAL_LIMIT) -> SourceResult:
         name = "journalctl"
-        argv = [self.journal_bin, "-b", "0", "-o", "json", "--no-pager",
-                "--output-fields=" + ",".join(JOURNAL_FIELDS)]
-        if after_cursor:
-            argv.append("--after-cursor=" + after_cursor)
-        if unit:
-            argv.append("-u" + unit)
-        if user_unit:
-            # Plain -u misses user units; match the field instead.
-            argv.append("_SYSTEMD_USER_UNIT=" + user_unit)
-        argv += ["-n", str(limit)]
-        try:
-            code, out, err = self._run(argv)
-        except (OSError, subprocess.SubprocessError) as exc:
-            return SourceResult([], SourceStatus(name, False, "unavailable", str(exc)))
-        entries: list[LogEntry] = []
-        cursor = after_cursor or ""
-        for line in (out or "").splitlines():
-            line = line.strip()
-            if not line:
-                continue
+        safe_cursor = after_cursor or ""
+        invalid = bool(after_cursor and not valid_cursor(after_cursor))
+
+        def read(argv_limit: int):
+            argv = [self.journal_bin, "-b", "0", "-o", "json", "--no-pager",
+                    "--output-fields=" + ",".join(JOURNAL_FIELDS)]
+            if after_cursor and not invalid:
+                argv.append("--after-cursor=" + after_cursor)
+            if unit:
+                argv.append("-u" + unit)
+            if user_unit:
+                # Plain -u misses user units; match the field instead.
+                argv.append("_SYSTEMD_USER_UNIT=" + user_unit)
+            argv += ["-n", str(argv_limit)]
             try:
-                item = json.loads(line)
-            except ValueError:
-                continue
-            try:
-                t = int(item.get("__REALTIME_TIMESTAMP") or
-                        item.get("_SOURCE_REALTIME_TIMESTAMP") or 0) / 1_000_000.0
-            except (TypeError, ValueError):
-                t = 0.0
-            try:
-                priority = int(item.get("PRIORITY", 7))
-            except (TypeError, ValueError):
-                priority = 7
-            fields = {k: str(v) for k, v in item.items() if k.isupper()}
-            entry = LogEntry(
-                t=t,
-                unit=item.get("_SYSTEMD_UNIT") or item.get("SYSLOG_IDENTIFIER") or "",
-                user_unit=item.get("_SYSTEMD_USER_UNIT") or item.get("USER_UNIT") or "",
-                priority=priority,
-                message=str(item.get("MESSAGE", "")),
-                identifier=item.get("SYSLOG_IDENTIFIER", ""),
-                boot_id=item.get("_BOOT_ID", ""),
-                cursor=item.get("__CURSOR", ""),
-                fields=fields,
-            )
-            entries.append(entry)
-            if entry.cursor:
-                cursor = entry.cursor
-        if cursor:
-            self.cursor = cursor
+                code, out, err = self._run(argv)
+            except (OSError, subprocess.SubprocessError) as exc:
+                return None, [], 0, str(exc)
+            entries: list[LogEntry] = []
+            lines_seen = 0
+            last = ""
+            for line in (out or "").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                lines_seen += 1
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                try:
+                    t = int(item.get("__REALTIME_TIMESTAMP") or
+                            item.get("_SOURCE_REALTIME_TIMESTAMP") or 0) / 1_000_000.0
+                except (TypeError, ValueError):
+                    t = 0.0
+                try:
+                    priority = int(item.get("PRIORITY", 7))
+                except (TypeError, ValueError):
+                    priority = 7
+                fields = {k: str(v) for k, v in item.items() if k.isupper()}
+                entry = LogEntry(
+                    t=t,
+                    unit=item.get("_SYSTEMD_UNIT") or item.get("SYSLOG_IDENTIFIER") or "",
+                    user_unit=item.get("_SYSTEMD_USER_UNIT") or item.get("USER_UNIT") or "",
+                    priority=priority,
+                    message=str(item.get("MESSAGE", "")),
+                    identifier=item.get("SYSLOG_IDENTIFIER", ""),
+                    boot_id=item.get("_BOOT_ID", ""),
+                    cursor=item.get("__CURSOR", ""),
+                    fields=fields,
+                )
+                entries.append(entry)
+                if entry.cursor:
+                    last = entry.cursor
+            return (code, err), entries, lines_seen, last
+
+        requested = max(1, limit)
+        call, entries, lines_seen, last = read(requested)
+        if call is None:
+            return SourceResult([], SourceStatus(name, False, "unavailable", last))
+        code, err = call
+        full = lines_seen >= requested
+        widened = False
+        if full and requested < JOURNAL_MAX_LIMIT:
+            wider = min(requested * 2, JOURNAL_MAX_LIMIT)
+            retry, entries, lines_seen, last = read(wider)
+            if retry is not None:
+                widened = True
+                code, err = retry
+                full = lines_seen >= wider
+        cursor = "" if invalid else safe_cursor
+        if not full:
+            cursor = last or safe_cursor
+        self.cursor = cursor
         status = self._status(name, code, err, len(entries))
+        if invalid:
+            status.detail = ("invalid cursor ignored; " + status.detail)[:240]
+        if full:
+            status.sampled = True
+            status.detail = ("read limit reached, cursor held; " + status.detail)[:240]
+        elif widened:
+            status.detail = ("widened read of %d rows; " % len(entries) + status.detail)[:240]
         return SourceResult(entries, status)
 
     def systemctl(self, *, user: bool = False) -> SourceResult:

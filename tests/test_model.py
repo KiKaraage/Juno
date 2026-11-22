@@ -8,8 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.model import (CounterSample, Health, Snapshot, redact_text,  # noqa: E402
-                        snapshot_from_dict)
+from juno.model import (CounterSample, Health, LogEntry, Snapshot,  # noqa: E402
+                        entry_identity, merge_logs, redact_text, snapshot_from_dict)
 
 
 class CounterTests(unittest.TestCase):
@@ -24,6 +24,34 @@ class CounterTests(unittest.TestCase):
         a = CounterSample("boot-a", 100.0, 500)
         self.assertIsNone(CounterSample("boot-a", 99.0, 600).delta_since(a))
         self.assertIsNone(CounterSample("boot-a", 101.0, 400).delta_since(a))
+
+
+class MergeTests(unittest.TestCase):
+    def test_merge_deduplicates_by_cursor(self):
+        old = [LogEntry(t=1, unit="u", priority=6, message="a", cursor="c1"),
+               LogEntry(t=2, unit="u", priority=6, message="b", cursor="c2")]
+        new = [LogEntry(t=2, unit="u", priority=6, message="b", cursor="c2"),
+               LogEntry(t=3, unit="u", priority=6, message="c", cursor="c3")]
+        merged = merge_logs(old, new)
+        self.assertEqual([e.cursor for e in merged], ["c3", "c2", "c1"])
+
+    def test_composite_identity_includes_process_and_source(self):
+        first = LogEntry(t=1, unit="sshd", priority=3, message="Failed",
+                         identifier="sshd", fields={"SOURCE_FILE": "auth.log", "_PID": "1"})
+        same = LogEntry(t=1, unit="sshd", priority=3, message="Failed",
+                        identifier="sshd", fields={"SOURCE_FILE": "auth.log", "_PID": "1"})
+        other_pid = LogEntry(t=1, unit="sshd", priority=3, message="Failed",
+                             identifier="sshd", fields={"SOURCE_FILE": "auth.log", "_PID": "2"})
+        self.assertEqual(entry_identity(first), entry_identity(same))
+        self.assertNotEqual(entry_identity(first), entry_identity(other_pid))
+        self.assertEqual(len(merge_logs([first], [same, other_pid])), 2)
+
+    def test_merge_caps_newest_entries(self):
+        entries = [LogEntry(t=float(i), unit="u", priority=6,
+                            message="m%d" % i, cursor="c%d" % i)
+                   for i in range(10)]
+        merged = merge_logs([], entries, max_entries=3)
+        self.assertEqual([e.cursor for e in merged], ["c9", "c8", "c7"])
 
 
 class HealthTests(unittest.TestCase):

@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.sources import Sources, decode_unit, parse_log_line  # noqa: E402
+from juno.sources import Sources, decode_unit, parse_log_line, valid_cursor  # noqa: E402
 
 
 class FakeRunner:
@@ -64,6 +64,50 @@ class SourceTests(unittest.TestCase):
         self.assertAlmostEqual(entry.t, 1795149192.579501, places=5)
         self.assertEqual(src.cursor, "cursor-1")
         self.assertTrue(src.journal(after_cursor="cursor-1").status.ok)
+
+    def test_invalid_cursor_is_rejected(self):
+        fake = FakeRunner()
+        src = Sources(fake)
+        result = src.journal(after_cursor="bad cursor\n--after-cursor=other")
+        self.assertTrue(result.status.ok)
+        self.assertFalse(any(a.startswith("--after-cursor=") for a in fake.calls[-1]))
+        self.assertIn("invalid cursor ignored", result.status.detail)
+        self.assertEqual(src.cursor, "cursor-1")
+        self.assertFalse(valid_cursor(""))
+        self.assertFalse(valid_cursor("a b"))
+        self.assertTrue(valid_cursor("cursor-9"))
+
+    def test_full_read_widens_then_holds_cursor(self):
+        def limited_rows(argv, timeout):
+            rows = [
+                {"MESSAGE": "one", "PRIORITY": "6", "__CURSOR": "c1",
+                 "__REALTIME_TIMESTAMP": "1000000"},
+                {"MESSAGE": "two", "PRIORITY": "6", "__CURSOR": "c2",
+                 "__REALTIME_TIMESTAMP": "2000000"},
+                {"MESSAGE": "three", "PRIORITY": "6", "__CURSOR": "c3",
+                 "__REALTIME_TIMESTAMP": "3000000"},
+            ]
+            count = int(argv[argv.index("-n") + 1])
+            return 0, "".join(json.dumps(row) + "\n" for row in rows[:count]), ""
+
+        src = Sources(limited_rows)
+        widened = src.journal(limit=2)
+        self.assertEqual(len(widened.value), 3)
+        self.assertFalse(widened.status.sampled)
+        self.assertIn("widened read", widened.status.detail)
+        self.assertEqual(src.cursor, "c3")
+
+        held = Sources(limited_rows)
+        result = held.journal(after_cursor="cursor-9", limit=1)
+        self.assertTrue(result.status.sampled)
+        self.assertIn("read limit reached", result.status.detail)
+        self.assertEqual(held.cursor, "cursor-9")
+
+    def test_log_line_keeps_pid_for_identity(self):
+        entry = parse_log_line("Nov 22 12:34:56 host sshd[123]: Failed password",
+                               source="auth.log")
+        self.assertEqual(entry.fields["_PID"], "123")
+        self.assertEqual(entry.fields["SOURCE_FILE"], "auth.log")
 
     def test_journal_uses_user_unit_match(self):
         fake = FakeRunner()
