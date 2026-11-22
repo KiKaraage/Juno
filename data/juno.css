@@ -33,6 +33,17 @@
 .juno-bar.warn { background: @luma_mark_yellow; }
 .juno-bar.bad { background: @luma_mark_red; }
 
+/* Rows in an Inset: the well groups them, so no dividers. The list itself
+   must not paint: Adwaita's default list background is lighter than @luma_well
+   and its square corners show through the rounded well as an artifact.
+   Only the hover/selected row colours (LumaUI's chip) should remain. */
+.juno-list-well > list { background: transparent; }
+.juno-list-well > list > row {
+  border-bottom: 0;
+  border-radius: var(--lumaui-details-row-radius);
+}
+.juno-list-well > list > row:focus-visible { outline-offset: -2px; }
+
 /* Log-entry timeline: columns inside a LumaUI list inset. */
 .juno-log-entry { padding: 5px 8px; }
 .juno-log-level.bad { color: @luma_mark_red; }

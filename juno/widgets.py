@@ -16,8 +16,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import (  # noqa: E402
-    Card, CountBadge, Selection, StatusPill, TwoColumnInset, TypeLabel,
-    apply_type, lumaui_icon,
+    Card, CountBadge, Inset, ListEmptyState, Selection, StatusPill,
+    TwoColumnInset, TypeLabel, apply_type, lumaui_icon,
 )
 
 
@@ -164,22 +164,33 @@ def dot(tone: str = "") -> Gtk.Box:
 def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
                 selected: Item | None, render: Callable[[Item], Gtk.Widget],
                 *, label: str = "Results") -> Gtk.Widget:
-    """A LumaUI-styled selection list of our own rows."""
+    """Rows in a rounded LumaUI well; the selected row wears the raised chip.
+
+    LumaUI does not round each row or draw dividers: an Inset groups the rows
+    and the well supplies the corners, while Selection.apply gives the chosen
+    row its own rounded chip. See simplyluma.com/agents/components.md (Inset).
+    """
     listing = Selection.apply(Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE))
     listing.set_name(label)
     chosen = None
+    count = 0
     for item in items:
         row_widget = Gtk.ListBoxRow(child=render(item))
         row_widget.item = item
         if selected and (selected.kind, selected.key) == (item.kind, item.key):
             chosen = row_widget
         listing.append(row_widget)
+        count += 1
     if chosen is not None:
         listing.select_row(chosen)
     listing.connect("row-activated", lambda _list, r: on_activate(r.item))
-    if not listing.get_first_child():
-        return text("Nothing here.", "body", muted=True)
-    return listing
+    well = Inset(padding="list")
+    well.add_css_class("juno-list-well")
+    if count:
+        well.append(listing)
+    else:
+        well.append(ListEmptyState("Nothing here."))
+    return well
 
 
 def item_row(item: Item) -> Gtk.Box:
