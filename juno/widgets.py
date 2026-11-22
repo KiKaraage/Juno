@@ -179,7 +179,10 @@ def item_row(item: Item) -> Gtk.Box:
     title.label.set_ellipsize(Pango.EllipsizeMode.END)
     words.append(title)
     if item.subtitle:
-        words.append(text(item.subtitle, "row-subtitle", muted=True, wrap=True))
+        subtitle = text(item.subtitle, "row-subtitle", muted=True)
+        subtitle.set_hexpand(True)
+        subtitle.label.set_ellipsize(Pango.EllipsizeMode.END)
+        words.append(subtitle)
     words.set_hexpand(True)
     line.append(words)
     if item.meta:

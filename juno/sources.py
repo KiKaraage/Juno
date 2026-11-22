@@ -86,7 +86,14 @@ class Sources:
                 *, detail: str = "") -> SourceStatus:
         ok = code == 0
         words = (stderr or "").strip().splitlines()
-        reason = detail or (words[-1] if words else ("ok" if ok else "no output"))
+        if detail:
+            reason = detail
+        elif words:
+            reason = words[-1]
+        elif ok and count:
+            reason = "%d records" % count
+        else:
+            reason = "ok" if ok else "no output"
         return SourceStatus(name=name, ok=ok, mode="live" if ok else "unavailable",
                             detail=reason[:240], count=count)
 

@@ -34,3 +34,38 @@ can feed `Collector` unchanged. Add a `HostHelperSources` adapter implementing
 the same provider methods, then run one benchmark script with both adapters on
 the host and again inside the Platform 44 sandbox. Record results here with the
 date and exact commands before choosing.
+
+## Results — 2026-11-22 00:58 UTC (host only)
+
+Exact command (from the repo root):
+
+```sh
+python3 tools/bench_host_data.py
+```
+
+The script captures one real set of command outputs, then runs 20 alternating
+`Collector.collect()` samples per path after a warm-up. Path A uses the real
+runner; path B is a **resident-helper proxy** — the same `Sources` providers
+with command outputs served from memory, so there is no per-poll process
+spawn. cgroupfs is read live in both paths, as a real helper would do. **No
+D-Bus helper service was implemented**, so B measures the data path, not a
+real IPC round trip.
+
+| Metric | A — direct | B — helper proxy |
+| --- | --- | --- |
+| Full poll p50 / p95 (20 samples) | 2.591 s / 2.918 s | 0.241 s / 0.263 s |
+| Subprocesses per poll | 8 | 0 |
+| Parsed bytes per full poll | ~1 702 462 | same payloads, cached |
+| Journal tail p50 / p95 (5 samples) | 0.013 s / 0.015 s | no process to start |
+| Running app scopes, 2 s apart | 1 -> 1 (0 changed) | same cgroupfs read |
+
+Criterion 1 (completeness inside the final Flatpak), the real helper's IPC
+cost, and criterion 6's denial/rotation cases were **not** measured. The
+sandbox half was deliberately not run: this session used the Flatpak runtime
+only for API checks, per the task instruction. These numbers are host-only.
+
+**Provisional decision:** keep A as the default. A 2.6 s worker-thread poll is
+fine for a glanceable dashboard, and the incremental tail is cheap. B is
+~10.7x faster on the data path, so it is worth revisiting if packaging shows
+that the Flatpak cannot reach these providers — that decision belongs with the
+Flatpak work, not before it.
