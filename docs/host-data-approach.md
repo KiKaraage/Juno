@@ -77,3 +77,34 @@ The overlap scenario shows the A4 defect directly: five overlapping reads of
 the same 400 rows leave 2 400 retained entries instead of 400. Subprocess count
 (8) is above the proposed budget of 4; that belongs to A2 and is out of scope
 for this phase. Widget updates and main-thread time were not measured.
+
+### Results: 2026-11-22 16:02 UTC (after A4 and A5)
+
+The steady and overlap scenarios are unchanged and comparable with the
+baseline. The harness gained two new scenarios that compare window sizes; they
+have no baseline because the window was not configurable before A5. Exact
+command is unchanged: `python3 tools/bench_refresh.py`.
+
+| Scenario | Wall p50 / p95 | Subprocesses/poll | Log bytes/poll | Retained entries |
+| --- | --- | --- | --- | --- |
+| Steady, 20 collects, no new data | 0.139 s / 0.145 s | 8.0 | 0 | 400 |
+| Overlap, 5 collects of the same 400 rows | 0.147 s / 0.147 s | 8.0 | 94 942 | 400 |
+| Default window, 3 000-row journal | 0.198 s | 9.0 | 428 655 | 1 200 |
+| Wide window (3 000), 3 000-row journal | 0.311 s | 9.0 | 1 440 358 | 3 000 |
+
+Before/after for the two Phase 0 items:
+
+| Item | Measure | Before | After |
+| --- | --- | --- | --- |
+| A4 | Retained entries after 5 overlapping reads | 2 400 | 400 |
+| A4 | Duplicate rows on an overlapping read | 400 per read | 0 |
+| A5 | Data shown, 3 000-row journal, default window | not configurable | 1 200 entries, 428 655 bytes |
+| A5 | Data shown, 3 000-row journal, wide window | not configurable | 3 000 entries, 1 440 358 bytes |
+| A5 | Parsed bytes per default refresh | not measured | under 500 000 by construction; 428 655 in the synthetic window test |
+
+Wall time for the overlap case rose slightly because merges now deduplicate and
+sort; that cost is reported rather than hidden. Subprocess count is unchanged
+at 8 per poll (A2), and the two window scenarios use 9 because a full read
+triggers one widening read. Widget updates, main-thread time and the sandbox
+half remain unmeasured. The byte budget is enforced in code, not inferred from
+the harness: an over-budget read is labelled `sampled` with its byte count.
