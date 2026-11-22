@@ -1,16 +1,19 @@
 """Pure functions that turn journal entries into UI views.
 
 These are deliberately separate from the collector: no I/O, no GTK, and cheap
-to unit-test.  They run over the merged entry list, so an incremental journal
-read only needs the new entries plus a rebuilt view.
+to unit-test. ``build_*`` remains the full, reference rebuild. ``DerivedViews``
+folds only new entries into the same views and subtracts evicted ones; both
+paths must produce equal results on the same input.
 """
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from typing import Iterable
 
 from . import model
-from .model import LogEntry, LogPattern, SecurityEvent, TimelineEvent
+from .model import (Connectivity, LogEntry, LogPattern, SecurityEvent,
+                    TimelineEvent, entry_identity)
 
 _TEMPLATE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "<id>"),
@@ -32,11 +35,18 @@ def template_of(message: str) -> str:
     return text[:180] or "(empty)"
 
 
+def _pattern_key(entry: LogEntry) -> tuple[str, str]:
+    return (entry.unit or entry.identifier or "system", template_of(entry.message))
+
+
+def _pattern_sort(pattern: LogPattern):
+    return (-pattern.count, pattern.unit, pattern.template)
+
+
 def build_patterns(logs: Iterable[LogEntry]) -> list[LogPattern]:
     groups: dict[tuple[str, str], list[LogEntry]] = {}
     for entry in logs:
-        key = (entry.unit or entry.identifier or "system", template_of(entry.message))
-        groups.setdefault(key, []).append(entry)
+        groups.setdefault(_pattern_key(entry), []).append(entry)
     return sorted(
         (LogPattern(
             template=template, unit=unit, count=len(items),
@@ -44,7 +54,7 @@ def build_patterns(logs: Iterable[LogEntry]) -> list[LogPattern]:
             first_seen=min(e.t for e in items), last_seen=max(e.t for e in items),
             sample=max(items, key=lambda e: len(e.message)).message,
         ) for (unit, template), items in groups.items()),
-        key=lambda p: (-p.count, p.unit),
+        key=_pattern_sort,
     )
 
 
@@ -74,11 +84,15 @@ def timeline_for_entry(entry: LogEntry) -> list[TimelineEvent]:
     return events
 
 
+def _timeline_sort(event: TimelineEvent):
+    return (-event.t, event.kind, event.label, event.unit, event.detail)
+
+
 def build_timeline(logs: Iterable[LogEntry]) -> list[TimelineEvent]:
     events: list[TimelineEvent] = []
     for entry in logs:
         events.extend(timeline_for_entry(entry))
-    return sorted(events, key=lambda e: -e.t)[:120]
+    return sorted(events, key=_timeline_sort)[:120]
 
 
 def extract_after(message: str, keys: tuple[str, ...]) -> str:
@@ -90,44 +104,248 @@ def extract_after(message: str, keys: tuple[str, ...]) -> str:
     return ""
 
 
-def build_connectivity(logs: Iterable[LogEntry]) -> model.Connectivity:
+def connectivity_for_entry(entry: LogEntry) -> Connectivity:
+    """One entry's contribution to connectivity, as it would hit an empty view."""
+    conn = model.Connectivity()
+    low = entry.message.lower()
+    if "ssid" in low or ("connected to" in low and "wifi" in low):
+        conn.ssid = conn.ssid or extract_after(entry.message, ("SSID", "ssid")) or "Connected"
+    if "fallback dns" in low or "using fallback" in low:
+        conn.dns_fallback = "active"
+    elif "dns server" in low and not conn.dns:
+        conn.dns.append(extract_after(entry.message, ("DNS", "nameserver")) or "configured")
+    if "tailscale" in low:
+        conn.tailscale = conn.tailscale or (
+            "down" if "down" in low or "error" in low else "connected")
+        if "relay" in low or "derp" in low:
+            conn.derp = conn.derp or (
+                "degraded" if "could not" in low or "error" in low else "connected")
+    if "chrony" in low or "system clock" in low:
+        conn.ntp = conn.ntp or ("synchronized" if "synchron" in low else "syncing")
+        if "rate limit" in low:
+            conn.rate_limited = True
+    return conn
+
+
+def merge_connectivity(target: Connectivity, part: Connectivity) -> Connectivity:
+    """Fold one contribution into an accumulated view, newest contribution first."""
+    if not target.ssid and part.ssid:
+        target.ssid = part.ssid
+    if part.dns_fallback:
+        target.dns_fallback = part.dns_fallback
+    if not target.dns and part.dns:
+        target.dns = list(part.dns)
+    if not target.tailscale and part.tailscale:
+        target.tailscale = part.tailscale
+    if not target.derp and part.derp:
+        target.derp = part.derp
+    if not target.ntp and part.ntp:
+        target.ntp = part.ntp
+    if part.rate_limited:
+        target.rate_limited = True
+    return target
+
+
+def build_connectivity(logs: Iterable[LogEntry]) -> Connectivity:
     conn = model.Connectivity()
     for entry in logs:
-        low = entry.message.lower()
-        if "ssid" in low or ("connected to" in low and "wifi" in low):
-            conn.ssid = conn.ssid or extract_after(entry.message, ("SSID", "ssid")) or "Connected"
-        if "fallback dns" in low or "using fallback" in low:
-            conn.dns_fallback = "active"
-        elif "dns server" in low and not conn.dns:
-            conn.dns.append(extract_after(entry.message, ("DNS", "nameserver")) or "configured")
-        if "tailscale" in low:
-            conn.tailscale = conn.tailscale or (
-                "down" if "down" in low or "error" in low else "connected")
-            if "relay" in low or "derp" in low:
-                conn.derp = conn.derp or (
-                    "degraded" if "could not" in low or "error" in low else "connected")
-        if "chrony" in low or "system clock" in low:
-            conn.ntp = conn.ntp or ("synchronized" if "synchron" in low else "syncing")
-            if "rate limit" in low:
-                conn.rate_limited = True
-        if conn.ssid or conn.dns or conn.tailscale or conn.ntp:
-            conn.available = True
+        merge_connectivity(conn, connectivity_for_entry(entry))
+    conn.available = bool(conn.ssid or conn.dns or conn.tailscale or conn.ntp)
     return conn
+
+
+def security_for_entry(entry: LogEntry) -> list[SecurityEvent]:
+    low = entry.message.lower()
+    if "avc" in low and "denied" in low:
+        return [SecurityEvent(entry.t, "avc", "AVC denial", entry.message[:180],
+                              entry.fields.get("SELINUX_CONTEXT", ""))]
+    if "failed password" in low or "authentication failure" in low:
+        return [SecurityEvent(entry.t, "auth", "Failed authentication",
+                              entry.message[:180])]
+    if "sudo:" in low or "pkexec" in low:
+        return [SecurityEvent(entry.t, "privilege", "Privilege use", entry.message[:180])]
+    if "firewall" in low or "nftables" in low:
+        return [SecurityEvent(entry.t, "firewall", "Firewall", entry.message[:180])]
+    return []
+
+
+def _security_sort(event: SecurityEvent):
+    return (-event.t, event.kind, event.label, event.detail, event.context)
 
 
 def build_security(logs: Iterable[LogEntry]) -> list[SecurityEvent]:
     events: list[SecurityEvent] = []
     for entry in logs:
-        low = entry.message.lower()
-        if "avc" in low and "denied" in low:
-            events.append(SecurityEvent(entry.t, "avc", "AVC denial", entry.message[:180],
-                                        entry.fields.get("SELINUX_CONTEXT", "")))
-        elif "failed password" in low or "authentication failure" in low:
-            events.append(SecurityEvent(entry.t, "auth", "Failed authentication",
-                                        entry.message[:180]))
-        elif "sudo:" in low or "pkexec" in low:
-            events.append(SecurityEvent(entry.t, "privilege", "Privilege use",
-                                        entry.message[:180]))
-        elif "firewall" in low or "nftables" in low:
-            events.append(SecurityEvent(entry.t, "firewall", "Firewall", entry.message[:180]))
-    return sorted(events, key=lambda e: -e.t)[:80]
+        events.extend(security_for_entry(entry))
+    return sorted(events, key=_security_sort)[:80]
+
+
+@dataclass
+class _PatternGroup:
+    count: int = 0
+    errors: int = 0
+    first: float = 0.0
+    last: float = 0.0
+    sample: str = ""
+    sample_canon: tuple = ()
+    sample_ident: tuple | None = None
+    members: dict[tuple, tuple[float, str, bool]] = field(default_factory=dict)
+
+
+class DerivedViews:
+    """Fold new entries into the derived views; subtract evicted ones.
+
+    Templates, timeline events and security events are computed once per
+    entry. An update with nothing added or evicted returns False and hands back
+    the very same result objects, so no derivation work happens at all. The
+    pure builders above stay the reference for tests and full reloads.
+    """
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self._entries: dict[tuple, LogEntry] = {}
+        self._pattern_keys: dict[tuple, tuple[str, str]] = {}
+        self._groups: dict[tuple[str, str], _PatternGroup] = {}
+        self._timeline: dict[tuple, list[TimelineEvent]] = {}
+        self._connectivity: dict[tuple, Connectivity] = {}
+        self._security: dict[tuple, list[SecurityEvent]] = {}
+        self._logs: list[LogEntry] = []
+        self._cache: dict[str, object] = {}
+        self.rebuilds = 0
+        self.folds = 0
+
+    def update(self, logs: Iterable[LogEntry]) -> bool:
+        """Fold a merged, newest-first entry list. True means work was done."""
+        ordered: list[LogEntry] = []
+        current: dict[tuple, LogEntry] = {}
+        for entry in logs:
+            ident = entry_identity(entry)
+            if ident in current:
+                continue
+            current[ident] = entry
+            ordered.append(entry)
+        added = [entry for entry in ordered
+                 if entry_identity(entry) not in self._entries]
+        gone = [ident for ident in self._entries if ident not in current]
+        if not added and not gone and self._logs:
+            return False
+        if self._entries:
+            self.folds += 1
+        else:
+            self.rebuilds += 1
+        for ident in gone:
+            self._remove(ident)
+        for entry in added:
+            self._add(entry)
+        self._entries.update(current)
+        self._logs = ordered
+        self._cache.clear()
+        return True
+
+    def _add(self, entry: LogEntry) -> None:
+        ident = entry_identity(entry)
+        if ident in self._entries:
+            return
+        self._entries[ident] = entry
+        key = _pattern_key(entry)
+        self._pattern_keys[ident] = key
+        group = self._groups.setdefault(key, _PatternGroup())
+        group.members[ident] = (entry.t, entry.message, entry.error)
+        group.count += 1
+        group.errors += int(entry.error)
+        if not group.first or entry.t < group.first:
+            group.first = entry.t
+        if entry.t > group.last:
+            group.last = entry.t
+        canon = (-entry.t, repr(ident))
+        if (group.sample_ident is None or
+                len(entry.message) > len(group.sample) or
+                (len(entry.message) == len(group.sample) and canon < group.sample_canon)):
+            group.sample, group.sample_canon, group.sample_ident = (
+                entry.message, canon, ident)
+        self._timeline[ident] = timeline_for_entry(entry)
+        self._connectivity[ident] = connectivity_for_entry(entry)
+        self._security[ident] = security_for_entry(entry)
+
+    def _remove(self, ident: tuple) -> None:
+        self._entries.pop(ident, None)
+        key = self._pattern_keys.pop(ident, None)
+        group = self._groups.get(key) if key is not None else None
+        if group is not None:
+            t, message, error = group.members.pop(ident)
+            group.count -= 1
+            group.errors -= int(error)
+            if not group.members:
+                del self._groups[key]
+            elif t == group.first or t == group.last or message == group.sample:
+                self._resync(group)
+        self._timeline.pop(ident, None)
+        self._connectivity.pop(ident, None)
+        self._security.pop(ident, None)
+
+    @staticmethod
+    def _resync(group: _PatternGroup) -> None:
+        """Recompute extrema after an eviction in the full rebuild's order."""
+        ordered = sorted(group.members.items(),
+                         key=lambda pair: (-pair[1][0], repr(pair[0])))
+        group.last, group.first = ordered[0][1][0], ordered[-1][1][0]
+        best_ident: tuple | None = None
+        best = ""
+        for member_ident, member in ordered:
+            if best_ident is None or len(member[1]) > len(best):
+                best, best_ident = member[1], member_ident
+        group.sample = best
+        group.sample_ident = best_ident
+        group.sample_canon = ((-group.members[best_ident][0], repr(best_ident))
+                              if best_ident is not None else ())
+
+    def _result(self, name: str, build):
+        if name not in self._cache:
+            self._cache[name] = build()
+        return self._cache[name]
+
+    @property
+    def patterns(self) -> list[LogPattern]:
+        return self._result("patterns", self._build_patterns)  # type: ignore[return-value]
+
+    def _build_patterns(self) -> list[LogPattern]:
+        return sorted((LogPattern(template=template, unit=unit, count=group.count,
+                                  errors=group.errors, first_seen=group.first,
+                                  last_seen=group.last, sample=group.sample)
+                       for (unit, template), group in self._groups.items()),
+                      key=_pattern_sort)
+
+    @property
+    def timeline(self) -> list[TimelineEvent]:
+        return self._result("timeline", self._build_timeline)  # type: ignore[return-value]
+
+    def _build_timeline(self) -> list[TimelineEvent]:
+        events: list[TimelineEvent] = []
+        for entry in self._logs:
+            events.extend(self._timeline.get(entry_identity(entry), ()))
+        return sorted(events, key=_timeline_sort)[:120]
+
+    @property
+    def connectivity(self) -> Connectivity:
+        return self._result("connectivity", self._build_connectivity)  # type: ignore[return-value]
+
+    def _build_connectivity(self) -> Connectivity:
+        conn = model.Connectivity()
+        for entry in self._logs:
+            part = self._connectivity.get(entry_identity(entry))
+            if part is not None:
+                merge_connectivity(conn, part)
+        conn.available = bool(conn.ssid or conn.dns or conn.tailscale or conn.ntp)
+        return conn
+
+    @property
+    def security(self) -> list[SecurityEvent]:
+        return self._result("security", self._build_security)  # type: ignore[return-value]
+
+    def _build_security(self) -> list[SecurityEvent]:
+        events: list[SecurityEvent] = []
+        for entry in self._logs:
+            events.extend(self._security.get(entry_identity(entry), ()))
+        return sorted(events, key=_security_sort)[:80]

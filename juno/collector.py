@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import model
-from .derive import build_connectivity, build_patterns, build_security, build_timeline
+from .derive import DerivedViews
 from .model import (DEFAULT_LOG_WINDOW, AppFootprint, BootInfo, Health, Identity,
                     LogEntry, ReadWindow, Resource, SecurityEvent, Snapshot,
                     TimelineEvent, Unit, in_window, merge_logs, timestamp_us)
@@ -59,6 +59,7 @@ class MetricView:
 class Collector:
     def __init__(self, sources: Sources | None = None) -> None:
         self.sources = sources or Sources()
+        self.derived = DerivedViews()
 
     # -- main --------------------------------------------------------------
 
@@ -97,14 +98,19 @@ class Collector:
         prior_logs = [entry for entry in (previous.logs if previous else [])
                       if in_window(entry, window)]
         logs = merge_logs(prior_logs, fresh_logs)
-        timeline = build_timeline(logs)
-        patterns = build_patterns(logs)
+        boot_changed = bool(previous and previous.boot_id and boot_id and
+                            previous.boot_id != boot_id)
+        if force or previous is None or boot_changed:
+            self.derived.reset()
+        self.derived.update(logs)
+        timeline = self.derived.timeline
+        patterns = self.derived.patterns
 
         units = self._units(view, units_live.value, units_user.value, timeline, taken)
         resources = self._resources(view, cgroups.value, boot_id, taken, previous)
         apps = self._apps(view, apps_live.value, cgroups.value, logs)
-        connectivity = build_connectivity(logs)
-        security = build_security(logs)
+        connectivity = self.derived.connectivity
+        security = self.derived.security
         boots = self._boots(view, logs, boot_id)
 
         ok = [s for s in statuses if s.ok]

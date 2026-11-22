@@ -147,3 +147,27 @@ Sample age and the `cached` flag are carried on `SourceStatus` and shown in the
 Sources place. A manual Refresh passes `force=True` and refetches all slow
 providers. Widget updates, main-thread time and the sandbox half remain
 unmeasured.
+
+### Results: 2026-11-22 16:29 UTC (after A3)
+
+Exact command unchanged: `python3 tools/bench_refresh.py`. Run twice; the
+second run is recorded. The four scenarios and their inputs are unchanged.
+
+| Scenario | Wall p50 / p95 | Subprocesses/poll | Log bytes/poll | Retained entries |
+| --- | --- | --- | --- | --- |
+| Steady, 20 collects, no new data | 0.1303 s / 0.1368 s | 5.0 | 0 | 400 |
+| Overlap, 5 collects, same 400 rows | 0.1389 s / 0.1390 s | 5.0 | 94 942 | 400 |
+| Default window, 3 000-row journal | 0.1995 s | 6.0 | 428 655 | 1 200 |
+| Wide window (3 000), 3 000-row journal | 0.3458 s | 6.0 | 1 440 358 | 3 000 |
+
+A3 adds `DerivedViews`: pattern templates, timeline and security events are
+computed once per entry and evicted with the retained window; connectivity is
+merged from cached per-entry facts. An update that adds and removes nothing
+returns the cached result objects without touching an entry. Against the A2
+run, steady p95 fell from 0.1511 s to 0.1368 s. The full-read window scenarios
+rose from 0.1941 s / 0.3242 s to 0.1995 s / 0.3458 s: those runs call
+`collect(previous=None)`, which forces a full rebuild, so the accumulator pays
+for its per-entry facts up front. That cost is reported, not hidden. Pure
+`build_*` functions remain the reference; tests compare folded and rebuilt
+views for equality, including eviction. Widget updates, main-thread time and
+the sandbox half remain unmeasured.
