@@ -261,3 +261,19 @@ the log and source panels while a collect runs. The test suite covers the
 wording; local screenshots at 1024 px and 360 px with an empty fixture
 confirmed both wordings and no blank or clipped column. Widget updates per
 poll, main-thread time and the sandbox half remain unmeasured.
+
+### Results: 2026-11-22 16:56 UTC (final, after UI follow-ups)
+
+Re-run after the two UI-only follow-ups (narrow-bar Pause visibility and rank
+based row reordering). Exact command: `python3 tools/bench_refresh.py`.
+
+| Scenario | Wall p50 / p95 | Subprocesses/poll | Log bytes/poll | Retained entries |
+| --- | --- | --- | --- | --- |
+| Steady, 20 collects, no new data | 0.1304 s / 0.1461 s | 5.0 | 0 | 400 |
+| Overlap, 5 collects, same 400 rows | 0.1412 s / 0.1478 s | 5.0 | 94 942 | 400 |
+| Default window, 3 000-row journal | 0.2027 s | 6.0 | 428 655 | 1 200 |
+| Wide window (3 000), 3 000-row journal | 0.3479 s | 6.0 | 1 440 358 | 3 000 |
+
+These follow-ups change no worker code; the numbers match the earlier range.
+Widget updates per poll, main-thread time and the sandbox half were not
+measured (headless, host-only harness).
