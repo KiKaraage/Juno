@@ -6,7 +6,7 @@ Copy the "Next session prompt" below into a fresh OpenCode session opened at `/v
 
 - Milestones 1–7: `fbe1edf`, `1b876f2`, `90829a8`, `12f4569`, `b7f39fc`, `feed32c` plus handoff commits.
 - Phase 0 (A4, A5, A11): `6a8adf2` through `46ab46c` and the two skill commits.
-- Phase 1: `6a80be2` (A2 cache slow providers), `7345d63` (A3 incremental derived views), `5455052` (A6 row reconciliation and render skip), `969cfba` (A8 adaptive/pausable polling), `5e56c26` (A9 coalesce and cancel), `499bea3` (E3 empty and busy states), `502913e` (keep Pause visible in the narrow bar). **PLAN.md is untracked; never commit it.**
+- Phase 1: `6a80be2` (A2 cache slow providers), `7345d63` (A3 incremental derived views), `5455052` (A6 row reconciliation and render skip), `969cfba` (A8 adaptive/pausable polling), `5e56c26` (A9 coalesce and cancel), `499bea3` (E3 empty and busy states), `502913e` (keep Pause visible in the narrow bar), `2da90ea` (reorder reused rows without recreating them). **PLAN.md is untracked; never commit it.**
 - 77 unit tests pass (`python3 -m unittest discover -s tests`). New suites cover the incremental/full view equality, row reconciliation plan, poll cadence, refresh coalescing and empty-state wording.
 - `luma lint`, `luma inspect`, `luma test` pass with SDK 44 installed, exactly as before Phase 1:
   ```sh
