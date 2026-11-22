@@ -111,6 +111,37 @@ class HealthTests(unittest.TestCase):
         h = Health.derive("running", {"active": 10}, 0, 0, 0.0, 10)
         self.assertEqual(h.level, "good")
         self.assertEqual(h.label, "Healthy")
+        self.assertEqual(h.reasons, [])
+
+    def test_system_state_alone_is_a_warning_with_a_reason(self):
+        h = Health.derive("degraded", {"active": 10}, 0, 0, 0.0, 10)
+        self.assertEqual(h.level, "warn")
+        self.assertEqual(h.label, "Needs a look")
+        self.assertEqual(h.reasons, ["system state degraded"])
+
+    def test_failed_units_explain_degraded(self):
+        h = Health.derive("running", {"active": 9, "failed": 1}, 0, 0, 0.0, 10)
+        self.assertEqual(h.level, "bad")
+        self.assertEqual(h.label, "Degraded")
+        self.assertEqual(h.reasons, ["1 failed unit"])
+
+    def test_errno_and_error_rate_explain_degraded(self):
+        h = Health.derive("running", {"active": 10}, 0, 2, 1.5, 10)
+        self.assertEqual(h.level, "bad")
+        self.assertIn("2 units with errno", h.reasons)
+        self.assertIn("error rate 1.5/min", h.reasons)
+
+    def test_every_active_trigger_is_named(self):
+        h = Health.derive("degraded", {"active": 8, "failed": 2}, 3, 1, 0.6, 11)
+        self.assertEqual(h.level, "bad")
+        self.assertEqual(len(h.reasons), 5)
+        self.assertIn("system state degraded", h.reasons)
+        self.assertIn("3 restarts since boot", h.reasons)
+
+    def test_error_rate_over_one_is_degraded_not_a_warning(self):
+        h = Health.derive("running", {"active": 10}, 0, 0, 1.2, 10)
+        self.assertEqual(h.level, "bad")
+        self.assertEqual(h.reasons, ["error rate 1.2/min"])
 
 
 class RedactionTests(unittest.TestCase):

@@ -131,18 +131,39 @@ class Health:
     level: str = "unknown"             # good | warn | bad | unknown
     label: str = "Unknown"
 
+    @property
+    def reasons(self) -> list[str]:
+        """The active triggers behind this level, each with its own value."""
+        result: list[str] = []
+        if self.units_failed:
+            result.append("%d failed unit%s" %
+                          (self.units_failed, "" if self.units_failed == 1 else "s"))
+        if self.status_errno_units:
+            result.append("%d unit%s with errno" %
+                          (self.status_errno_units, "" if self.status_errno_units == 1 else "s"))
+        if self.error_log_rate > 0:
+            result.append("error rate %.1f/min" % self.error_log_rate)
+        if self.system_state.lower() not in ("running", "ok", ""):
+            result.append("system state %s" % self.system_state)
+        if self.restarts:
+            result.append("%d restart%s since boot" %
+                          (self.restarts, "" if self.restarts == 1 else "s"))
+        return result
+
     @classmethod
     def derive(cls, state: str, counts: dict[str, int], restarts: int,
                errno_units: int, error_rate: float, total: int) -> Health:
         active = counts.get("active", 0)
         inactive = counts.get("inactive", 0)
         failed = counts.get("failed", 0)
-        level = "good"
-        if (failed or errno_units or error_rate > 1.0 or
-                state.lower() not in ("running", "ok", "")):
+        concrete = failed > 0 or errno_units > 0 or error_rate > 1.0
+        state_off = state.lower() not in ("running", "ok", "")
+        if concrete:
             level = "bad"
-        elif restarts or error_rate > 0:
+        elif state_off or restarts or error_rate > 0:
             level = "warn"
+        else:
+            level = "good"
         label = {"good": "Healthy", "warn": "Needs a look",
                  "bad": "Degraded", "unknown": "Unknown"}[level]
         return cls(system_state=state, units_total=total, units_active=active,

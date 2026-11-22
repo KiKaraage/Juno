@@ -133,6 +133,8 @@ class OverviewPage(Page):
         badge.set_valign(Gtk.Align.CENTER)
         title.append(badge)
         section.append(title)
+        if health.reasons:
+            section.append(text(" · ".join(health.reasons), "caption", muted=True, wrap=True))
         section.append(fact_line("System state", health.system_state))
         total = health.units_total or 1
         bar = ProgressLine(health.units_active / total,
