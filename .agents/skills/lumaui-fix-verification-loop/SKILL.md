@@ -1,0 +1,31 @@
+---
+name: lumaui-fix-verification-loop
+description: Verify visual UI fixes with env-driven screenshots at multiple widths plus forced states, then run contract tests. Use after changing layout, responsive behavior or component structure in a LumaUI/GTK app.
+---
+
+# Verify a visual fix where it fails, not where it works
+
+**Trigger:** You changed layout, clamp, sidebar, list rows or details behavior and are about to report the fix.
+
+## Order of work
+
+1. Capture the failure geometry. The max-width bug appeared only at a wide window; a clipped first row appeared in the phone drawer and at desktop; a hidden details state needed a forced error. Capture smallest width, largest width and the specific toggled or forced state.
+2. Force states that are hard to reach. For loading, error and selection layouts, a tiny debug subclass that sets the state and calls `_render()` before capture is faster than clicking through a live app.
+3. Read the image. Confirm the change landed. A clamp fix looked correct in code but a later `set_child()` had replaced it, and only a screenshot exposed it.
+4. Run the contract checks. For Luma apps: `luma lint`, `luma inspect` with `errors: []`, `luma test`, plus the unit suite. Static contracts do not catch visual clipping and screenshots do not catch semantic regressions.
+
+## Delegate to the specific skills
+
+Use these for the mechanics instead of repeating them here:
+
+- `screenshot-capture`: pin refresh state, run in a private bus, create the output directory, capture stderr and confirm the PNG is fresh.
+- `ffmpeg-ui-pixel-check`: zoom a region and sample raw RGB when a colour or corner is in doubt.
+- `lumaui-label-width`: clamp replacement, minimum width and short-label wrap.
+- `lumaui-multi-pane-width-budget`: chrome budget and sidebar yield.
+- `lumaui-inset-well-css`: list wells, dividers and the transparent-child artifact.
+- `lumaui-detail-pane-states`: loading, error, retry and empty states.
+- `lumaui-part-api-gotchas`: part kwargs that do not draw what their names suggest.
+
+## Pitfall
+
+Do not report a UI fix complete on the strength of a code diff or a single screenshot. Both the clamp bug and the sidebar inset bug survived an initial pass that looked right.
