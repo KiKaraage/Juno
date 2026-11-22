@@ -25,6 +25,7 @@ from luma_appkit import (  # noqa: E402
 from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
 from .model import Snapshot  # noqa: E402
+from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
 from .pages.apps import AppsPage  # noqa: E402
@@ -69,6 +70,7 @@ class JunoWindow(AppWindow):
                          default_width=default_width, default_height=default_height,
                          minimum_width=360, minimum_height=294)
         add_style_sheet(self._style_path())
+        self._apply_identity_icon()
         _ACTIVE = weakref.ref(self)
 
         self.closed = False
@@ -206,11 +208,22 @@ class JunoWindow(AppWindow):
         self.sidebar.footer.remove(old)
         self.sidebar.append_footer(self.foot)
 
+    def _apply_identity_icon(self) -> None:
+        """Point the LumaUI identity pill at our own icon in local runs.
+
+        LumaUI resolves the header icon from an installed desktop entry or icon
+        theme. A Flatpak provides both; a source-tree run has neither, so the
+        corner falls back to the generic glyph until we set it here.
+        """
+        content = self.identity.get_child()
+        tile = content.get_first_child() if content is not None else None
+        image = tile.get_first_child() if tile is not None else None
+        if isinstance(image, Gtk.Image):
+            image.set_from_file(str(icon_path(APP_ID + ".svg")))
+
     @staticmethod
     def _style_path() -> str:
-        here = os.path.dirname(os.path.abspath(__file__))
-        local = os.path.join(os.path.dirname(here), "data", "juno.css")
-        return local if os.path.exists(local) else "/app/share/io.github.kikaraage.Juno/juno.css"
+        return str(data_path("juno.css"))
 
     # -- rendering ---------------------------------------------------------
 

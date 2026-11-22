@@ -21,6 +21,7 @@ from .window import PAGES, JunoWindow  # noqa: E402
 
 class JunoApp(Adw.Application):
     def __init__(self) -> None:
+        GLib.set_application_name("Juno")
         super().__init__(application_id=APP_ID)
         self.window: JunoWindow | None = None
 
