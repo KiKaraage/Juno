@@ -83,7 +83,7 @@ class SourcesPage(Page):
         section = column(6)
         section.append(heading("Providers"))
         section.append(select_list(self.items(snapshot, query, filter), self._pick,
-                                   selected, item_row, label="Sources"))
+                                   selected, item_row, label="Sources", key="sources-list"))
         page.append(Card(child=section))
 
         privacy = column(6)

@@ -83,7 +83,7 @@ class LogsPage(Page):
         section.append(text("Repeated templates become cards.", "caption", muted=True))
         items = self.items(snapshot, query, filter)
         section.append(select_list(items, self._pick, selected, item_row,
-                                   label="Log patterns"))
+                                   label="Log patterns", key="logs-patterns"))
         page.append(Card(child=section))
 
         entries = [e for e in snapshot.logs

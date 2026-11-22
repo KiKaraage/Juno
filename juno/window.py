@@ -31,7 +31,7 @@ from .pages.logs import LogsPage  # noqa: E402
 from .pages.overview import OverviewPage  # noqa: E402
 from .pages.sources import SourcesPage  # noqa: E402
 from .pages.units import UnitsPage  # noqa: E402
-from .widgets import Item  # noqa: E402
+from .widgets import Item, clear_list_cache  # noqa: E402
 
 PAGES: tuple[Page, ...] = (OverviewPage(), UnitsPage(), LogsPage(),
                            AppsPage(), SourcesPage())
@@ -88,6 +88,8 @@ class JunoWindow(AppWindow):
         self._sidebar_hidden_for_details = False
         self._mapped = False
         self._drawn_tier = self.tier
+        self._render_key: tuple = ()
+        self._rendered_snapshot: Snapshot | None = None
 
         self._build_shell()
         self._render()
@@ -202,7 +204,12 @@ class JunoWindow(AppWindow):
 
     # -- rendering ---------------------------------------------------------
 
-    def _render(self) -> None:
+    def _render(self, *, refresh: bool = False) -> None:
+        key = (self.place, self.query, self.filter, self._drawn_tier,
+               (self.selected.kind, self.selected.key) if self.selected else None)
+        if (refresh and key == self._render_key and
+                self.snapshot.visible_equal(self._rendered_snapshot, scope=self.place)):
+            return  # nothing the active place can show changed; touch no widgets
         # Before the window is mapped, self.tier may still be the opening tier.
         # Use the allocated (or declared) width so the first paint is right.
         width = self.get_width() or int(os.environ.get("JUNO_WIDTH", "1180"))
@@ -216,6 +223,8 @@ class JunoWindow(AppWindow):
         self.stack.set_visible_child_name(self.place)
         self._details()
         self._bar()
+        self._render_key = key
+        self._rendered_snapshot = self.snapshot
 
     def _tune_margins(self, content: Gtk.Widget) -> None:
         narrow = self.content_narrow
@@ -482,7 +491,7 @@ class JunoWindow(AppWindow):
                 finish_progress()
             elif self.selected and not self._still_present():
                 self.selected = None
-            self._render()
+            self._render(refresh=True)
             Toast.show(self.host, "Updated from live sources" if result.mode == "live"
                        else "Updated from available sources", kind="done")
             return GLib.SOURCE_REMOVE
@@ -530,6 +539,7 @@ class JunoWindow(AppWindow):
     def _close(self, *_args) -> bool:
         self.closed = True
         self.executor.shutdown(wait=False, cancel_futures=True)
+        clear_list_cache()
         global _ACTIVE
         _ACTIVE = None
         return False

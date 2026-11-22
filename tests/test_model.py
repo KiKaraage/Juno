@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import (DEFAULT_LOG_WINDOW, CounterSample, Health, LogEntry,  # noqa: E402
-                        ReadWindow, Snapshot, entry_identity, in_window, merge_logs, redact_text,
-                         snapshot_from_dict)
+                        ReadWindow, Snapshot, Unit, entry_identity, in_window, merge_logs,
+                        redact_text, snapshot_from_dict)
 
 
 class CounterTests(unittest.TestCase):
@@ -68,6 +68,33 @@ class MergeTests(unittest.TestCase):
                    for i in range(10)]
         merged = merge_logs([], entries, max_entries=3)
         self.assertEqual([e.cursor for e in merged], ["c9", "c8", "c7"])
+
+
+class VisibleEqualTests(unittest.TestCase):
+    def test_taken_and_cursor_are_not_content(self):
+        a = Snapshot(taken=1.0, cursor="c1", health=Health(label="Healthy"))
+        b = Snapshot(taken=2.0, cursor="c2", health=Health(label="Healthy"))
+        self.assertTrue(a.visible_equal(b))
+        self.assertFalse(a.visible_equal(None))
+
+    def test_changed_content_is_not_equal(self):
+        a = Snapshot(health=Health(label="Healthy"))
+        b = Snapshot(health=Health(label="Degraded"))
+        self.assertFalse(a.visible_equal(b))
+        self.assertFalse(a.visible_equal(b, scope="overview"))
+
+    def test_scope_checks_only_the_active_place(self):
+        a = Snapshot(logs=[LogEntry(t=1, unit="u", priority=6, message="a")])
+        b = Snapshot(logs=[LogEntry(t=2, unit="u", priority=6, message="b")])
+        self.assertFalse(a.visible_equal(b, scope="logs"))
+        self.assertTrue(a.visible_equal(b, scope="sources"))
+
+    def test_shared_counts_are_checked_in_every_scope(self):
+        a = Snapshot(resources=[], units=[])
+        b = Snapshot(resources=[], units=[])
+        self.assertTrue(a.visible_equal(b, scope="sources"))
+        b.units.append(Unit(name="x"))
+        self.assertFalse(a.visible_equal(b, scope="sources"))
 
 
 class HealthTests(unittest.TestCase):

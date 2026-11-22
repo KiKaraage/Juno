@@ -66,7 +66,8 @@ class AppsPage(Page):
                       format_bytes(values[a.app_id])) for a in top],
                 self._pick, selected,
                 lambda item: leader(item.title, item.meta,
-                                    values.get(item.key, 0) / peak, tone="good")))
+                                    values.get(item.key, 0) / peak, tone="good"),
+                key="apps-footprints"))
             page.append(Card(child=section))
 
         sessions = [a for a in snapshot.apps if a.wall_seconds]
@@ -85,7 +86,8 @@ class AppsPage(Page):
         items = self.items(snapshot, query, filter)
         section = column(6)
         section.append(heading("Installed apps", len(items)))
-        section.append(select_list(items, self._pick, selected, item_row, label="Apps"))
+        section.append(select_list(items, self._pick, selected, item_row, label="Apps",
+                                   key="apps-installed"))
         page.append(Card(child=section))
         return page
 

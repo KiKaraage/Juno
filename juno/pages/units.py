@@ -99,7 +99,8 @@ class UnitsPage(Page):
         if snapshot.mode != "live":
             label.append(pill(snapshot.mode.title(), "warn" if snapshot.mode == "partial" else "off"))
         section.append(label)
-        section.append(select_list(items, self._pick, selected, item_row, label="Units"))
+        section.append(select_list(items, self._pick, selected, item_row, label="Units",
+                                   key="units-inventory"))
         page.append(Card(child=section))
         return page
 

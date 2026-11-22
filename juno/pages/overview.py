@@ -81,7 +81,8 @@ class OverviewPage(Page):
                 [Item("unit", r.unit, r.unit, r.slice, label(values[r.unit])) for r in show],
                 self._pick, selected,
                 lambda item: self._leader_row(
-                    item, values.get(item.key, 0) / peak, label(values.get(item.key, 0)))))
+                    item, values.get(item.key, 0) / peak, label(values.get(item.key, 0))),
+                key="overview-" + title.lower().replace(" ", "-")))
             page.append(Card(child=section))
 
         page.append(self._connectivity(snapshot))

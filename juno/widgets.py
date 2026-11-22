@@ -20,6 +20,8 @@ from luma_appkit import (  # noqa: E402
     TwoColumnInset, TypeLabel, apply_type, lumaui_icon,
 )
 
+from .reconcile import reconcile_plan
+
 
 @dataclass(frozen=True)
 class Item:
@@ -161,32 +163,84 @@ def dot(tone: str = "") -> Gtk.Box:
     return item
 
 
+_LISTINGS: dict[str, Gtk.ListBox] = {}
+
+
+def _walk_rows(listing: Gtk.ListBox):
+    child = listing.get_first_child()
+    while child is not None:
+        yield child
+        child = child.get_next_sibling()
+
+
+def clear_list_cache() -> None:
+    """Drop reused lists when the window closes."""
+    _LISTINGS.clear()
+
+
+def _reconcile_listing(listing: Gtk.ListBox, items: Iterable[Item],
+                       render: Callable[[Item], Gtk.Widget]) -> None:
+    """Append only new rows and drop only vanished ones."""
+    rows: dict[tuple[str, str], Gtk.ListBoxRow] = {}
+    for child in list(_walk_rows(listing)):
+        item = getattr(child, "item", None)
+        if item is not None:
+            rows.setdefault((item.kind, item.key), child)
+    _reused, added, removed = reconcile_plan(
+        [r.item for r in rows.values()], items)
+    for ident in removed:
+        listing.remove(rows[ident])
+    position = 0
+    for item in items:
+        ident = (item.kind, item.key)
+        row_widget = rows.get(ident)
+        if row_widget is None:
+            row_widget = Gtk.ListBoxRow(child=render(item))
+            row_widget.item = item
+            listing.insert(row_widget, position)
+        elif row_widget.item != item:
+            row_widget.set_child(render(item))
+            row_widget.item = item
+        position += 1
+
+
 def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
                 selected: Item | None, render: Callable[[Item], Gtk.Widget],
-                *, label: str = "Results") -> Gtk.Widget:
+                *, label: str = "Results", key: str = "") -> Gtk.Widget:
     """Rows in a rounded LumaUI well; the selected row wears the raised chip.
 
-    LumaUI does not round each row or draw dividers: an Inset groups the rows
-    and the well supplies the corners, while Selection.apply gives the chosen
-    row its own rounded chip. See simplyluma.com/agents/components.md (Inset).
+    A keyed list keeps its Gtk.ListBox between renders. Only new items create
+    rows and only vanished items remove them, so a refresh that appends one
+    log pattern does not rebuild the rest. LumaUI does not round each row or
+    draw dividers: an Inset supplies the corners and Selection.apply gives the
+    chosen row its own rounded chip.
     """
-    listing = Selection.apply(Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE))
-    listing.set_name(label)
-    chosen = None
-    count = 0
-    for item in items:
-        row_widget = Gtk.ListBoxRow(child=render(item))
-        row_widget.item = item
-        if selected and (selected.kind, selected.key) == (item.kind, item.key):
-            chosen = row_widget
-        listing.append(row_widget)
-        count += 1
-    if chosen is not None:
-        listing.select_row(chosen)
-    listing.connect("row-activated", lambda _list, r: on_activate(r.item))
+    items = list(items)
+    listing = _LISTINGS.get(key) if key else None
+    if listing is None:
+        listing = Selection.apply(Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE))
+        listing.set_name(label)
+        for item in items:
+            row_widget = Gtk.ListBoxRow(child=render(item))
+            row_widget.item = item
+            listing.append(row_widget)
+        listing.connect("row-activated", lambda _list, r: on_activate(r.item))
+        if key:
+            _LISTINGS[key] = listing
+    else:
+        _reconcile_listing(listing, items, render)
+    if selected is not None:
+        chosen = next((row for row in _walk_rows(listing)
+                       if getattr(row, "item", None) is not None and
+                       (row.item.kind, row.item.key) == (selected.kind, selected.key)), None)
+        if chosen is not None:
+            listing.select_row(chosen)
     well = Inset(padding="list")
     well.add_css_class("juno-list-well")
-    if count:
+    if items:
+        parent = listing.get_parent()
+        if parent is not None and hasattr(parent, "remove"):
+            parent.remove(listing)
         well.append(listing)
     else:
         well.append(ListEmptyState("Nothing here."))

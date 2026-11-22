@@ -171,3 +171,24 @@ for its per-entry facts up front. That cost is reported, not hidden. Pure
 `build_*` functions remain the reference; tests compare folded and rebuilt
 views for equality, including eviction. Widget updates, main-thread time and
 the sandbox half remain unmeasured.
+
+### Results: 2026-11-22 16:33 UTC (after A6)
+
+Exact command unchanged: `python3 tools/bench_refresh.py`. Run twice; the
+second run is recorded.
+
+| Scenario | Wall p50 / p95 | Subprocesses/poll | Log bytes/poll | Retained entries |
+| --- | --- | --- | --- | --- |
+| Steady, 20 collects, no new data | 0.1323 s / 0.1431 s | 5.0 | 0 | 400 |
+| Overlap, 5 collects, same 400 rows | 0.1495 s / 0.1502 s | 5.0 | 94 942 | 400 |
+| Default window, 3 000-row journal | 0.2033 s | 6.0 | 428 655 | 1 200 |
+| Wide window (3 000), 3 000-row journal | 0.3468 s | 6.0 | 1 440 358 | 3 000 |
+
+A6 is UI-only: keyed lists keep their `Gtk.ListBox` between renders, so an
+unchanged row is never recreated and an append creates only the new row; a
+refresh whose visible content is unchanged skips rendering entirely. The
+headless harness does not create widgets, so these numbers show no attributable
+A6 effect and differ from A3 only by run-to-run noise. The row plan is covered
+by `tests/test_reconcile.py`, where a no-change refresh reuses every row and an
+append adds exactly one. Widget updates per poll, main-thread time and the
+sandbox half remain unmeasured here; they need the local GTK loop.

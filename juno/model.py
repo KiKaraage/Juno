@@ -350,6 +350,37 @@ class Snapshot:
     def status_for(self, name: str) -> SourceStatus | None:
         return next((s for s in self.sources if s.name == name), None)
 
+    def visible_equal(self, other: "Snapshot | None", *, scope: str = "all") -> bool:
+        """Whether a refresh changed anything the active place can show.
+
+        ``taken`` and the cursor are metadata, not content, so they are
+        excluded. A narrower scope still checks the sidebar counts, which are
+        shared by every place.
+        """
+        if other is None:
+            return False
+        if self is other:
+            return True
+        counts = lambda s: (len(s.resources), len(s.units), len(s.patterns),
+                            len(s.apps), len(s.sources))
+        if counts(self) != counts(other):
+            return False
+        if scope == "all":
+            fields = ("mode", "boot_id", "identity", "health", "resources", "units",
+                      "logs", "patterns", "timeline", "apps", "connectivity",
+                      "security", "boots", "sources")
+        else:
+            fields = {
+                "overview": ("identity", "health", "resources", "units",
+                             "connectivity", "boots", "mode"),
+                "units": ("units", "health", "mode"),
+                "logs": ("logs", "patterns", "timeline", "connectivity", "security",
+                         "sources", "mode"),
+                "apps": ("apps", "logs", "mode"),
+                "sources": ("sources", "mode"),
+            }.get(scope, ())
+        return all(getattr(self, field) == getattr(other, field) for field in fields)
+
     def to_dict(self, *, redact: bool = True) -> dict[str, Any]:
         """Export as JSON-ready data.  Sensitive fields are removed by default."""
         data = asdict(self)
