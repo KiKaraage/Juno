@@ -69,17 +69,27 @@ class Collector:
         units_user = self.sources.systemctl(user=True)
         cgroups = self.sources.cgroup_resources()
         apps_live = self.sources.flatpak_apps()
-        journal = self.sources.journal(after_cursor=cursor)
+        # *.log files are the primary log source. Only fall back to a manual
+        # journalctl read when no files are readable, or on explicit request.
+        file_logs = self.sources.log_files()
+        want_journal = (not file_logs.value or
+                        os.environ.get("JUNO_USE_JOURNAL") == "1")
+        journal = (self.sources.journal(after_cursor=cursor) if want_journal
+                   else None)
+        log_results = [file_logs] + ([journal] if journal is not None else [])
+        log_statuses = ([r.status for r in log_results if self.sources.log_roots] or
+                        [r.status for r in log_results if r is journal])
 
         view = MetricView(list(report.value) + list(user_report.value))
         statuses = [r.status for r in (report, user_report, units_live,
-                                       units_user, cgroups, apps_live, journal)]
+                                       units_user, cgroups, apps_live)] + log_statuses
         taken = time.time()
         boot_id = str(view.basic("BootID", ""))
         identity = self._identity(view, boot_id)
-        health = self._health(view, journal.value, taken)
+        fresh_logs = [entry for result in log_results for entry in result.value]
+        health = self._health(view, fresh_logs, taken)
 
-        logs = list(previous.logs if previous else []) + list(journal.value)
+        logs = list(previous.logs if previous else []) + fresh_logs
         if len(logs) > 8000:
             logs = logs[-8000:]
         timeline = build_timeline(logs)

@@ -115,7 +115,9 @@ def make_sources(fake: CollectFake) -> Sources:
     (scope / "memory.peak").write_text("20000000\n")
     (scope / "io.stat").write_text("8:0 rbytes=5000000 wbytes=0 rios=100 wios=0\n")
     (scope / "cgroup.procs").write_text("1\n2\n")
-    return Sources(fake, proc_root=tmp, cgroup_root=tmp)
+    # No *.log roots here: keep the journal path under test. The file provider
+    # is covered separately in test_sources.py.
+    return Sources(fake, proc_root=tmp, cgroup_root=tmp, log_roots=[])
 
 
 class CollectorTests(unittest.TestCase):
