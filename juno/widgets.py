@@ -43,6 +43,14 @@ def row(spacing: int = 8, **props) -> Gtk.Box:
 def text(value: str, role: str = "body", *, muted: bool = False,
          wrap: bool = False, weight: int | None = None) -> TypeLabel:
     label = TypeLabel(str(value), role=role, wrap=wrap, weight=weight)
+    # A long label's minimum width is its whole string unless it can ellipsize.
+    # Without that, a long fact forces every card wider than the content clamp.
+    # Short labels (counts, statuses, captions) must keep their full text: in a
+    # tight row ellipsizing them turns "63×" into "..." while the title takes
+    # the space that should have gone to the count.
+    if not wrap and len(str(value)) > 24:
+        label.label.set_ellipsize(Pango.EllipsizeMode.END)
+        label.label.set_tooltip_text(str(value))
     if muted:
         apply_type(label.label, role, muted=True)
     return label
@@ -63,15 +71,20 @@ def card(child: Gtk.Widget, *, padded: bool = True) -> Card:
 
 
 def facts(pairs: Sequence[tuple[str, object]]) -> TwoColumnInset:
-    """A two-column fact grid; collapses to one column when narrow."""
+    """A two-column fact grid; collapses to one column when space is tight."""
     inset = TwoColumnInset()
     from .window import active_window
     owner = active_window()
-    if owner is not None and owner.phone:
+    narrow = owner is not None and owner.content_narrow
+    if narrow:
         inset.set_columns(1)
     for name, value in pairs:
-        inset.append(text(name, "label", muted=True))
-        inset.append(text(_display(value), "body"))
+        name_label = text(name, "label", muted=True)
+        name_label.label.set_size_request(112 if narrow else 132, -1)
+        inset.append(name_label)
+        # Wrapping keeps the minimum width down to the longest word; long
+        # host/OS strings then reflow instead of widening the whole island.
+        inset.append(text(_display(value), "body", wrap=True))
     return inset
 
 

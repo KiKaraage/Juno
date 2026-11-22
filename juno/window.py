@@ -109,16 +109,21 @@ class JunoWindow(AppWindow):
         self.stack.set_vexpand(True)
         self.islands: dict[str, Island] = {}
         self.scrolls: dict[str, ScrollView] = {}
+        self.clamps: dict[str, Adw.Clamp] = {}
         for page in PAGES:
             island = Island()
             island.set_hexpand(True)
             island.set_vexpand(True)
-            clamp = Adw.Clamp(maximum_size=900, tightening_threshold=900)
+            # A readable measure, not the whole window. Adw.Clamp only works
+            # when children can shrink, which text()/facts() now allow. Keep
+            # it: set_child() on the scroll would replace the clamp entirely.
+            clamp = Adw.Clamp(maximum_size=820, tightening_threshold=820)
             scroll = ScrollView(clamp)
             island.append(scroll)
             self.stack.add_named(island, page.key)
             self.islands[page.key] = island
             self.scrolls[page.key] = scroll
+            self.clamps[page.key] = clamp
         self.stack.set_visible_child_name(self.place)
 
         self.host = ToastHost(self.stack)
@@ -150,6 +155,20 @@ class JunoWindow(AppWindow):
         if self.phone or not self.sidebar_toggle.shown:
             return 0
         return self.sidebar.get_width() or 248
+
+    @property
+    def content_width(self) -> int:
+        """Width left for the island once the current chrome is paid for."""
+        width = self.get_width() or int(os.environ.get("JUNO_WIDTH", "1180"))
+        width -= self.sidebar_width
+        if self.selected and self.details_wanted and not self.phone:
+            width -= self.details.get_width() or 320
+        return max(320, width)
+
+    @property
+    def content_narrow(self) -> bool:
+        """Reflow facts and margins when the island itself is squeezed."""
+        return self.phone or self.content_width < 720
 
     def _make_foot(self) -> SidebarFoot:
         """The search/filter foot belongs to the current place."""
@@ -190,13 +209,14 @@ class JunoWindow(AppWindow):
         page = next(p for p in PAGES if p.key == self.place)
         content = page.render(self.snapshot, self.query, self.filter, self.selected)
         self._tune_margins(content)
-        self.scrolls[self.place].set_child(content)
+        self.clamps[self.place].set_child(content)
         self.stack.set_visible_child_name(self.place)
         self._details()
         self._bar()
 
     def _tune_margins(self, content: Gtk.Widget) -> None:
-        margin = 12 if self.phone else 24
+        narrow = self.content_narrow
+        margin = 12 if narrow else 24
         for prop in ("margin-start", "margin-end", "margin-top"):
             content.set_property(prop, margin)
         content.set_property("margin-bottom", 72 if self.phone else 96)
