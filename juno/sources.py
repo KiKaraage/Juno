@@ -13,6 +13,8 @@ import os
 import re
 import shutil
 import subprocess
+import time
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -20,6 +22,14 @@ from .model import (DEFAULT_LOG_WINDOW, LogEntry, ReadWindow, Resource, SourceRe
                     SourceStatus, in_window)
 
 Runner = Callable[[list[str], int], tuple[int, str, str]]
+
+
+@dataclass
+class _Cached:
+    """One last-good result for a slow-changing provider."""
+    value: Any
+    status: SourceStatus
+    at: float
 
 JOURNAL_FIELDS = (
     "MESSAGE", "PRIORITY", "_PID", "_COMM", "_SYSTEMD_UNIT",
@@ -41,6 +51,11 @@ JOURNAL_MAX_LIMIT = 8000
 # when JUNO_USE_JOURNAL=1). A tail per file keeps a refresh bounded.
 LOG_FILE_ROOTS = ("/var/log",)
 LOG_FILE_LIMIT = 300
+
+# Installed apps and unit-file enablement cannot change several times inside a
+# glance. They are read at most once per window and reused in between, with the
+# fetch time carried on the status so the UI can show the sample age.
+SLOW_PROVIDER_TTL = 180.0
 
 _LEVELS = {
     "EMERG": 0, "ALERT": 1, "CRIT": 2, "CRITICAL": 2, "ERR": 3, "ERROR": 3,
@@ -161,7 +176,8 @@ class Sources:
                  report: str | None = None, systemctl: str = "systemctl",
                  flatpak: str = "flatpak", timeout: int = 8,
                  log_roots: Sequence[str] | None = None,
-                 log_limit: int = LOG_FILE_LIMIT) -> None:
+                 log_limit: int = LOG_FILE_LIMIT,
+                 slow_ttl: float = SLOW_PROVIDER_TTL) -> None:
         self.runner = runner or system_runner
         self.proc_root = Path(proc_root)
         self.cgroup_root = Path(cgroup_root)
@@ -170,6 +186,8 @@ class Sources:
         self.systemctl_bin = systemctl
         self.flatpak_bin = flatpak
         self.timeout = timeout
+        self.slow_ttl = max(0.0, slow_ttl)
+        self._slow_cache: dict[str, _Cached] = {}
         self.cursor: str = ""
         configured = os.environ.get("JUNO_LOG_DIRS")
         roots = (configured.split(os.pathsep) if configured else None) or LOG_FILE_ROOTS
@@ -196,6 +214,28 @@ class Sources:
             reason = "ok" if ok else "no output"
         return SourceStatus(name=name, ok=ok, mode="live" if ok else "unavailable",
                             detail=reason[:240], count=count)
+
+    def _slow(self, key: str, fetch: Callable[[], SourceResult], *,
+              force: bool = False) -> SourceResult:
+        """Reuse a last-good slow result until its TTL expires or force is set.
+
+        A cache hit is a new SourceResult with a fresh status object, so the
+        cached status is never mutated and the sample age stays truthful.
+        """
+        hit = self._slow_cache.get(key)
+        now = time.time()
+        if hit and not force and now - hit.at < self.slow_ttl:
+            status = replace(hit.status, cached=True, sampled_at=hit.at,
+                             detail=(hit.status.detail + "; cached")[:240])
+            return SourceResult(hit.value, status)
+        result = fetch()
+        result.status.sampled_at = now
+        if result.status.ok:
+            # An unavailable provider must be retried, not frozen for the TTL.
+            self._slow_cache[key] = _Cached(result.value, result.status, now)
+        else:
+            self._slow_cache.pop(key, None)
+        return result
 
     # -- providers ---------------------------------------------------------
 
@@ -382,33 +422,53 @@ class Sources:
         status.bytes_read = bytes_read
         return SourceResult(entries, status)
 
-    def systemctl(self, *, user: bool = False) -> SourceResult:
-        """Live state plus enablement, returned as {name: {...}}."""
+    def _systemctl_kind(self, kind: str, *, user: bool) -> SourceResult:
+        """One systemctl listing; enablement is the caller's slow provider."""
         suffix = " --user" if user else ""
         name = "systemctl" + suffix
+        args = (["list-units", "--all", "--no-pager", "--plain", "--output=json"]
+                if kind == "units" else
+                ["list-unit-files", "--all", "--no-pager", "--plain", "--output=json"])
+        argv = [self.systemctl_bin] + args + (["--user"] if user else [])
+        try:
+            code, out, err = self._run(argv)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return SourceResult([], SourceStatus(name + " " + kind, False,
+                                                 "unavailable", str(exc)))
+        try:
+            rows = json.loads(out)
+        except (ValueError, TypeError):
+            rows = []
+        return SourceResult(rows, self._status(name + " " + kind, code, err, len(rows)))
+
+    def systemctl(self, *, user: bool = False, force: bool = False) -> SourceResult:
+        """Live state plus enablement, returned as {name: {...}}.
+
+        Only the live list-units command runs on a normal poll. Enablement
+        comes from list-unit-files, which is cached; systemctl has no single
+        command that supplies both, so the read is split by cadence rather than
+        pretending the syntax can merge them.
+        """
         result: dict[str, dict[str, Any]] = {}
         last_status: SourceStatus | None = None
-        for kind, argv_extra in (
-            ("units", ["list-units", "--all", "--no-pager", "--plain", "--output=json"]),
-            ("files", ["list-unit-files", "--all", "--no-pager", "--plain", "--output=json"]),
-        ):
-            argv = [self.systemctl_bin] + argv_extra + (["--user"] if user else [])
-            try:
-                code, out, err = self._run(argv)
-            except (OSError, subprocess.SubprocessError) as exc:
-                return SourceResult(result, SourceStatus(name, False, "unavailable", str(exc)))
-            try:
-                rows = json.loads(out)
-            except (ValueError, TypeError):
-                rows = []
-            status = self._status(name + " " + kind, code, err, len(rows))
+        enablement_at = 0.0
+        for kind in ("units", "files"):
+            if kind == "files":
+                key = "systemctl-files-user" if user else "systemctl-files"
+                rows_result = self._slow(key, lambda: self._systemctl_kind(kind, user=user),
+                                         force=force)
+                if rows_result.status.cached:
+                    enablement_at = rows_result.status.sampled_at
+            else:
+                rows_result = self._systemctl_kind(kind, user=user)
+            status = rows_result.status
             if last_status is None or not status.ok:
                 last_status = status
-            for row in rows:
-                key = row.get("unit") or row.get("unit_file")
-                if not key:
+            for row in rows_result.value:
+                key_row = row.get("unit") or row.get("unit_file")
+                if not key_row:
                     continue
-                item = result.setdefault(key, {})
+                item = result.setdefault(key_row, {})
                 if kind == "units":
                     item.update(active=row.get("active", ""), sub=row.get("sub", ""),
                                 load=row.get("load", ""),
@@ -416,7 +476,11 @@ class Sources:
                 else:
                     item.update(enabled=row.get("state", ""))
         if last_status is None:
-            last_status = SourceStatus(name, False, "unavailable", "no commands run")
+            last_status = SourceStatus("systemctl" + (" --user" if user else ""),
+                                       False, "unavailable", "no commands run")
+        if enablement_at and last_status is not None:
+            last_status = replace(last_status, cached=True, sampled_at=enablement_at,
+                                  detail=(last_status.detail + "; enablement cached")[:240])
         return SourceResult(result, last_status)
 
     def cgroup_resources(self) -> SourceResult:
@@ -472,27 +536,31 @@ class Sources:
                               "%d cgroup objects" % len(rows), len(rows))
         return SourceResult(rows, status)
 
-    def flatpak_apps(self) -> SourceResult:
+    def flatpak_apps(self, *, force: bool = False) -> SourceResult:
         name = "flatpak list"
-        argv = [self.flatpak_bin, "list", "--app",
-                "--columns=application,name,version,branch,runtime"]
-        try:
-            code, out, err = self._run(argv)
-        except (OSError, subprocess.SubprocessError) as exc:
-            return SourceResult([], SourceStatus(name, False, "unavailable", str(exc)))
-        apps = []
-        for line in (out or "").splitlines():
-            parts = line.split("\t")
-            if not parts or not parts[0]:
-                continue
-            apps.append({
-                "app_id": parts[0],
-                "name": parts[1] if len(parts) > 1 else parts[0],
-                "version": parts[2] if len(parts) > 2 else "",
-                "branch": parts[3] if len(parts) > 3 else "",
-                "runtime": parts[4] if len(parts) > 4 else "",
-            })
-        return SourceResult(apps, self._status(name, code, err, len(apps)))
+
+        def fetch() -> SourceResult:
+            argv = [self.flatpak_bin, "list", "--app",
+                    "--columns=application,name,version,branch,runtime"]
+            try:
+                code, out, err = self._run(argv)
+            except (OSError, subprocess.SubprocessError) as exc:
+                return SourceResult([], SourceStatus(name, False, "unavailable", str(exc)))
+            apps = []
+            for line in (out or "").splitlines():
+                parts = line.split("\t")
+                if not parts or not parts[0]:
+                    continue
+                apps.append({
+                    "app_id": parts[0],
+                    "name": parts[1] if len(parts) > 1 else parts[0],
+                    "version": parts[2] if len(parts) > 2 else "",
+                    "branch": parts[3] if len(parts) > 3 else "",
+                    "runtime": parts[4] if len(parts) > 4 else "",
+                })
+            return SourceResult(apps, self._status(name, code, err, len(apps)))
+
+        return self._slow("flatpak-apps", fetch, force=force)
 
     def uptime(self) -> float:
         try:

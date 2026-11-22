@@ -63,13 +63,14 @@ class Collector:
     # -- main --------------------------------------------------------------
 
     def collect(self, previous: Snapshot | None = None, *,
-                window: ReadWindow = DEFAULT_LOG_WINDOW) -> Snapshot:
+                window: ReadWindow = DEFAULT_LOG_WINDOW,
+                force: bool = False) -> Snapshot:
         report = self.sources.systemd_report()
         user_report = self.sources.systemd_report(user=True)
-        units_live = self.sources.systemctl()
-        units_user = self.sources.systemctl(user=True)
+        units_live = self.sources.systemctl(force=force)
+        units_user = self.sources.systemctl(user=True, force=force)
         cgroups = self.sources.cgroup_resources()
-        apps_live = self.sources.flatpak_apps()
+        apps_live = self.sources.flatpak_apps(force=force)
         # *.log files are the primary log source. Only fall back to a manual
         # journalctl read when no files are readable, or on explicit request.
         file_logs = self.sources.log_files(window=window)

@@ -135,6 +135,44 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(result.value["sshd.service"]["enabled"], "disabled")
         self.assertEqual(result.value["sshd.service"]["active"], "inactive")
 
+    def test_slow_providers_reuse_last_good_result(self):
+        fake = FakeRunner()
+        src = Sources(fake, log_roots=[])
+        first = src.systemctl()
+        first_apps = src.flatpak_apps()
+        self.assertEqual(len(fake.calls), 3)  # units + files, then flatpak
+        self.assertFalse(first.status.cached)
+        self.assertFalse(first_apps.status.cached)
+
+        calls_after_first = len(fake.calls)
+        second = src.systemctl()
+        second_apps = src.flatpak_apps()
+        self.assertEqual(len(fake.calls), calls_after_first + 1)  # only live units
+        self.assertTrue(second.status.cached)
+        self.assertTrue(second_apps.status.cached)
+        self.assertGreater(second.status.sampled_at, 0)
+        self.assertIn("cached", second.status.detail)
+        self.assertEqual(second.value["sshd.service"]["enabled"], "disabled")
+
+    def test_force_refetches_slow_providers(self):
+        fake = FakeRunner()
+        src = Sources(fake, log_roots=[])
+        src.systemctl()
+        src.flatpak_apps()
+        calls = len(fake.calls)
+        forced = src.systemctl(force=True)
+        forced_apps = src.flatpak_apps(force=True)
+        self.assertEqual(len(fake.calls), calls + 3)
+        self.assertFalse(forced.status.cached)
+        self.assertFalse(forced_apps.status.cached)
+
+    def test_zero_ttl_never_reuses_a_sample(self):
+        fake = FakeRunner()
+        src = Sources(fake, log_roots=[], slow_ttl=0)
+        src.flatpak_apps()
+        src.flatpak_apps()
+        self.assertEqual(len(fake.calls), 2)
+
     def test_flatpak_inventory(self):
         result = Sources(FakeRunner()).flatpak_apps()
         self.assertEqual(result.value[0]["app_id"], "org.test.App")

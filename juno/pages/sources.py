@@ -8,8 +8,8 @@ from gi.repository import Gtk  # noqa: E402
 from luma_appkit import Card  # noqa: E402
 
 from ..model import Snapshot, SourceStatus  # noqa: E402
-from ..widgets import (Item, column, facts, heading, item_row, pill,  # noqa: E402
-                       select_list, text)
+from ..widgets import (Item, column, facts, format_seconds, heading,  # noqa: E402
+                       item_row, pill, select_list, text)
 from .base import Page, matches  # noqa: E402
 
 
@@ -29,6 +29,13 @@ class SourcesPage(Page):
             return "bad"
         return "good" if status.mode == "live" else "warn"
 
+    @staticmethod
+    def _sample_age(snapshot: Snapshot, status: SourceStatus) -> str:
+        if not status.cached or not status.sampled_at:
+            return ""
+        age = max(0, (snapshot.taken or 0) - status.sampled_at)
+        return format_seconds(age)
+
     def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
         result = []
         for status in snapshot.sources:
@@ -40,8 +47,12 @@ class SourcesPage(Page):
                 continue
             if not matches(query, status.name, status.detail, status.mode):
                 continue
+            age = self._sample_age(snapshot, status)
+            meta = status.mode.title() + (" · cached" if status.cached else "")
+            if age:
+                meta += " · %s old" % age
             result.append(Item("source", status.name, status.name, status.detail,
-                               status.mode.title(), self._tone(status)))
+                               meta, self._tone(status)))
         return result
 
     def render(self, snapshot: Snapshot, query: str, filter: str,
@@ -61,6 +72,12 @@ class SourcesPage(Page):
             "Live data is used where the sandbox and the host allow it. "
             "A missing provider is labelled, never filled with invented zeros.",
             "body", muted=True, wrap=True))
+        cached = [s for s in snapshot.sources if s.cached]
+        if cached:
+            summary.append(text(
+                "%d slow provider(s) reuse their last good sample between reads. "
+                "Health, counters and logs are never cached." % len(cached),
+                "caption", muted=True, wrap=True))
         page.append(Card(child=summary))
 
         section = column(6)
@@ -102,5 +119,7 @@ class SourcesPage(Page):
             ("Snapshot mode", snapshot.mode),
             ("Sampled", "yes" if status.sampled else "no"),
             ("Bytes read", status.bytes_read),
+            ("Cached", "yes" if status.cached else "no"),
+            ("Sample age", self._sample_age(snapshot, status) or "—"),
         ])))
         return body

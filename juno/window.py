@@ -47,8 +47,8 @@ class JunoWindow(AppWindow):
     def __init__(self, application: Adw.Application) -> None:
         global _ACTIVE
         commands = CommandRegistry((CommandGroup("", (
-            Command("juno.refresh", "Refresh", self.refresh, "refresh-cw",
-                    shortcut=("Ctrl", "R")),
+            Command("juno.refresh", "Refresh", lambda: self.refresh(force=True),
+                    "refresh-cw", shortcut=("Ctrl", "R")),
             Command("juno.search", "Search", self._open_search, "search",
                     shortcut=("Ctrl", "F")),
             Command("juno.sidebar", "Show or hide sidebar",
@@ -181,7 +181,7 @@ class JunoWindow(AppWindow):
         foot = SidebarFoot(
             search="Search", on_search=self._search,
             filters=page.filters, filter=self.filter, on_filter=self._filter,
-            add=("Refresh", "refresh-cw", self.refresh),
+            add=("Refresh", "refresh-cw", lambda: self.refresh(force=True)),
         )
         foot.set_name("juno-foot")
         if self.query and foot.entry is not None:
@@ -287,12 +287,14 @@ class JunoWindow(AppWindow):
                 BarAction("download", "Export snapshot", on_activate=self.export),
             ]
             more.extend((
-                BarAction("refresh-cw", "Refresh", on_activate=self.refresh),
+                BarAction("refresh-cw", "Refresh",
+                          on_activate=lambda: self.refresh(force=True)),
                 BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
             ))
         else:
             actions = [
-                BarAction("refresh-cw", "Refresh", on_activate=self.refresh, primary=True),
+                BarAction("refresh-cw", "Refresh",
+                          on_activate=lambda: self.refresh(force=True), primary=True),
                 BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
                 BarAction("download", "Export", on_activate=self.export),
                 BarAction("copy", "Copy summary", on_activate=self.copy),
@@ -388,7 +390,7 @@ class JunoWindow(AppWindow):
         self._render()
         self._lookup_progress = Toast.progress(
             self.host, "Looking up details", count=self.selected.title)
-        self.refresh(lookup=True)
+        self.refresh(lookup=True, force=True)
 
     def retry_details(self) -> None:
         self._start_lookup()
@@ -436,13 +438,13 @@ class JunoWindow(AppWindow):
 
     # -- data --------------------------------------------------------------
 
-    def refresh(self, *, lookup: bool = False) -> None:
+    def refresh(self, *, lookup: bool = False, force: bool = False) -> None:
         self.generation += 1
         token = self.generation
         previous = self.snapshot if self.snapshot.mode == "live" else None
 
         def operation() -> Snapshot:
-            return self.collector.collect(previous=previous)
+            return self.collector.collect(previous=previous, force=force)
 
         def finish_progress() -> None:
             progress = getattr(self, "_lookup_progress", None)

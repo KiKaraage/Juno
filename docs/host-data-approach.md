@@ -108,3 +108,42 @@ at 8 per poll (A2), and the two window scenarios use 9 because a full read
 triggers one widening read. Widget updates, main-thread time and the sandbox
 half remain unmeasured. The byte budget is enforced in code, not inferred from
 the harness: an over-budget read is labelled `sampled` with its byte count.
+
+### Results: 2026-11-22 16:22 UTC (pre-Phase-1 baseline)
+
+Same harness, same four scenarios, re-run before starting A2. Exact command:
+`python3 tools/bench_refresh.py`. The numbers are close to the 16:02 run, which
+is the point: they are the comparison point for the Phase 1 changes.
+
+| Scenario | Wall p50 / p95 | Subprocesses/poll | Log bytes/poll | Retained entries |
+| --- | --- | --- | --- | --- |
+| Steady, 20 collects, no new data | 0.1414 s / 0.2039 s | 8.0 | 0 | 400 |
+| Overlap, 5 collects, same 400 rows | 0.1480 s / 0.1489 s | 8.0 | 94 942 | 400 |
+| Default window, 3 000-row journal | 0.1912 s | 9.0 | 428 655 | 1 200 |
+| Wide window (3 000), 3 000-row journal | 0.3166 s | 9.0 | 1 440 358 | 3 000 |
+
+Widget updates per poll, main-thread time and the sandbox half were not
+measured (headless, host-only harness). No code changed between the 16:02 and
+16:22 runs.
+
+### Results: 2026-11-22 16:26 UTC (after A2)
+
+Exact command unchanged: `python3 tools/bench_refresh.py`. The four scenarios
+and their inputs are identical to the 16:22 baseline.
+
+| Scenario | Wall p50 / p95 | Subprocesses/poll | Log bytes/poll | Retained entries |
+| --- | --- | --- | --- | --- |
+| Steady, 20 collects, no new data | 0.1364 s / 0.1511 s | 5.0 | 0 | 400 |
+| Overlap, 5 collects, same 400 rows | 0.1426 s / 0.1457 s | 5.0 | 94 942 | 400 |
+| Default window, 3 000-row journal | 0.1941 s | 6.0 | 428 655 | 1 200 |
+| Wide window (3 000), 3 000-row journal | 0.3242 s | 6.0 | 1 440 358 | 3 000 |
+
+A2 caches `flatpak list` and both `list-unit-files` reads for 180 s; the live
+`list-units` reads, health, counters and logs are never cached. Subprocesses per
+normal poll fell from 8 to 5, and from 9 to 6 in the full-read scenarios. The
+steady p95 fell from 0.2039 s to 0.1511 s; window wall times moved by a few
+milliseconds in either direction and are not treated as an improvement.
+Sample age and the `cached` flag are carried on `SourceStatus` and shown in the
+Sources place. A manual Refresh passes `force=True` and refetches all slow
+providers. Widget updates, main-thread time and the sandbox half remain
+unmeasured.

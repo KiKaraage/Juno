@@ -70,6 +70,8 @@ class SourceStatus:
     count: int = 0
     sampled: bool = False
     bytes_read: int = 0
+    cached: bool = False
+    sampled_at: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

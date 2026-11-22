@@ -120,6 +120,19 @@ def make_sources(fake: CollectFake) -> Sources:
     return Sources(fake, proc_root=tmp, cgroup_root=tmp, log_roots=[])
 
 
+class CountingFake(CollectFake):
+    """Canned replies plus a per-command call counter."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.counts: dict[str, int] = {}
+
+    def __call__(self, argv, timeout):
+        cmd = argv[0].rsplit("/", 1)[-1]
+        self.counts[cmd] = self.counts.get(cmd, 0) + 1
+        return super().__call__(argv, timeout)
+
+
 class RepeatingJournal(CollectFake):
     """Journal that returns the same rows for every cursor, to test overlap."""
 
@@ -252,6 +265,26 @@ class CollectorTests(unittest.TestCase):
         second = collector.collect(previous=first)
         self.assertIsNone(fake.cursor_used)
         self.assertEqual(len(second.logs), 4)
+
+    def test_slow_providers_are_cached_between_polls(self):
+        fake = CountingFake()
+        collector = Collector(make_sources(fake))
+        first = collector.collect()
+        before = dict(fake.counts)
+        second = collector.collect(previous=first)
+        self.assertTrue(any(s.cached for s in second.sources))
+        self.assertEqual(fake.counts["systemctl"], before["systemctl"] + 2)
+        self.assertEqual(fake.counts["flatpak"], before["flatpak"])
+
+    def test_force_reaches_slow_providers(self):
+        fake = CountingFake()
+        collector = Collector(make_sources(fake))
+        collector.collect()
+        before = dict(fake.counts)
+        forced = collector.collect(force=True)
+        self.assertEqual(fake.counts["flatpak"], before["flatpak"] + 1)
+        self.assertEqual(fake.counts["systemctl"], before["systemctl"] + 4)
+        self.assertFalse(any(s.cached for s in forced.sources))
 
     def test_partial_mode_when_one_source_denied(self):
         fake = CollectFake(fail="flatpak")
