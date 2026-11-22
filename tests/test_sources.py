@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from juno.model import ReadWindow  # noqa: E402
 from juno.sources import Sources, decode_unit, parse_log_line, valid_cursor  # noqa: E402
 
 
@@ -199,6 +200,48 @@ class SourceTests(unittest.TestCase):
             self.assertEqual(older.unit, "")
             self.assertEqual(older.fields["SOURCE_FILE"], "app.log")
             self.assertGreater(newest.t, older.t)
+
+    def test_log_file_byte_budget_marks_sampled(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            line = "2026-11-22T12:30:01+0000 [42] INFO " + "x" * 100
+            Path(tmp, "big.log").write_text(
+                "\n".join(line + str(i) for i in range(2000)) + "\n")
+            result = Sources(log_roots=[tmp]).log_files(
+                window=ReadWindow(limit=5000, max_bytes=2000))
+            self.assertTrue(result.status.sampled)
+            self.assertLessEqual(result.status.bytes_read, 2000)
+            self.assertIn("sampled", result.status.detail)
+            self.assertLess(len(result.value), 2000)
+
+    def test_journal_byte_budget_marks_sampled(self):
+        def big_rows(argv, timeout):
+            rows = [{"MESSAGE": "x" * 100 + str(i), "PRIORITY": "6",
+                     "__CURSOR": "c%d" % i,
+                     "__REALTIME_TIMESTAMP": str(1_795_149_000_000_000 + i)}
+                    for i in range(50)]
+            return 0, "".join(json.dumps(row) + "\n" for row in rows), ""
+
+        src = Sources(big_rows)
+        result = src.journal(window=ReadWindow(limit=5000, max_bytes=1000))
+        self.assertTrue(result.status.sampled)
+        self.assertIn("byte budget reached", result.status.detail)
+        self.assertLess(result.status.bytes_read, 2000)
+        self.assertEqual(src.cursor, "")
+
+    def test_journal_window_filters_by_time_and_boot(self):
+        def mixed_rows(argv, timeout):
+            rows = [
+                {"MESSAGE": "old", "PRIORITY": "6", "__CURSOR": "c1",
+                 "_BOOT_ID": "boot-a", "__REALTIME_TIMESTAMP": "1000000"},
+                {"MESSAGE": "new", "PRIORITY": "6", "__CURSOR": "c2",
+                 "_BOOT_ID": "boot-b", "__REALTIME_TIMESTAMP": "3000000"},
+            ]
+            return 0, "".join(json.dumps(row) + "\n" for row in rows), ""
+
+        result = Sources(mixed_rows).journal(
+            window=ReadWindow(since=2.0, boot_id="boot-b"))
+        self.assertEqual([entry.message for entry in result.value], ["new"])
 
     def test_syslog_line_and_unavailable_root(self):
         entry = parse_log_line("Nov 22 12:34:56 host sshd[123]: Failed password", source="auth.log")

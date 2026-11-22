@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from juno.collector import Collector, FixtureSnapshot, load_fixture  # noqa: E402
 from juno.derive import build_patterns, template_of  # noqa: E402
-from juno.model import LogEntry, Snapshot  # noqa: E402
+from juno.model import LogEntry, ReadWindow, Snapshot  # noqa: E402
 from juno.sources import Sources  # noqa: E402
 
 DIRS: list[str] = []
@@ -139,6 +139,27 @@ class RepeatingJournal(CollectFake):
         return super().__call__(argv, timeout)
 
 
+class BurstFake(CollectFake):
+    """Journal with a fixed, large population that honours the -n limit."""
+
+    def __init__(self, total: int = 3000) -> None:
+        super().__init__()
+        self.total = total
+
+    def __call__(self, argv, timeout):
+        if argv[0].rsplit("/", 1)[-1] == "journalctl":
+            count = min(int(argv[argv.index("-n") + 1]), self.total)
+            rows = [
+                {"MESSAGE": "Burst %d" % index, "PRIORITY": "6",
+                 "_SYSTEMD_UNIT": "burst.service", "SYSLOG_IDENTIFIER": "burst",
+                 "_BOOT_ID": "boot-a", "__CURSOR": "burst-%d" % index,
+                 "__REALTIME_TIMESTAMP": str(1_795_149_000_000_000 + index * 1000)}
+                for index in range(count)
+            ]
+            return 0, "".join(json.dumps(row) + "\n" for row in rows), ""
+        return super().__call__(argv, timeout)
+
+
 class CollectorTests(unittest.TestCase):
     def tearDown(self):
         import shutil
@@ -189,6 +210,27 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(len(second.logs), 4)
         self.assertEqual(len(third.logs), 4)
         self.assertEqual(len(third.patterns), 4)
+
+    def test_wider_window_shows_more_and_costs_more(self):
+        collector = Collector(make_sources(BurstFake()))
+        narrow = collector.collect(window=ReadWindow(limit=600, max_bytes=2_000_000))
+        self.assertLess(len(narrow.logs), 3000)
+        self.assertTrue(any(s.sampled for s in narrow.sources if s.name == "journalctl"))
+        narrow_bytes = next(s.bytes_read for s in narrow.sources if s.name == "journalctl")
+
+        wide = collector.collect(previous=narrow,
+                                 window=ReadWindow(limit=3000, max_bytes=2_000_000))
+        self.assertEqual(len(wide.logs), 3000)
+        wide_bytes = next(s.bytes_read for s in wide.sources if s.name == "journalctl")
+        self.assertGreater(wide_bytes, narrow_bytes)
+
+    def test_window_change_drops_out_of_range_history(self):
+        collector = Collector(make_sources(CollectFake()))
+        first = collector.collect()
+        self.assertEqual(len(first.logs), 1)
+        narrowed = collector.collect(previous=first,
+                                     window=ReadWindow(since=first.logs[0].t + 10))
+        self.assertEqual(narrowed.logs, [])
 
     def test_invalid_cursor_does_not_clear_history(self):
         fake = RepeatingJournal()

@@ -18,9 +18,9 @@ from typing import Any, Iterable
 
 from . import model
 from .derive import build_connectivity, build_patterns, build_security, build_timeline
-from .model import (AppFootprint, BootInfo, Health, Identity, LogEntry, Resource,
-                    SecurityEvent, Snapshot, TimelineEvent, Unit, merge_logs,
-                    timestamp_us)
+from .model import (DEFAULT_LOG_WINDOW, AppFootprint, BootInfo, Health, Identity,
+                    LogEntry, ReadWindow, Resource, SecurityEvent, Snapshot,
+                    TimelineEvent, Unit, in_window, merge_logs, timestamp_us)
 from .sources import Sources
 
 
@@ -62,7 +62,8 @@ class Collector:
 
     # -- main --------------------------------------------------------------
 
-    def collect(self, previous: Snapshot | None = None) -> Snapshot:
+    def collect(self, previous: Snapshot | None = None, *,
+                window: ReadWindow = DEFAULT_LOG_WINDOW) -> Snapshot:
         report = self.sources.systemd_report()
         user_report = self.sources.systemd_report(user=True)
         units_live = self.sources.systemctl()
@@ -71,7 +72,7 @@ class Collector:
         apps_live = self.sources.flatpak_apps()
         # *.log files are the primary log source. Only fall back to a manual
         # journalctl read when no files are readable, or on explicit request.
-        file_logs = self.sources.log_files()
+        file_logs = self.sources.log_files(window=window)
         want_journal = (not file_logs.value or
                         os.environ.get("JUNO_USE_JOURNAL") == "1")
         view = MetricView(list(report.value) + list(user_report.value))
@@ -80,8 +81,8 @@ class Collector:
         cursor = previous.cursor if previous else None
         if previous and previous.boot_id and boot_id and previous.boot_id != boot_id:
             cursor = None  # cursors are boot-scoped; a reboot makes the old one stale
-        journal = (self.sources.journal(after_cursor=cursor) if want_journal
-                   else None)
+        journal = (self.sources.journal(after_cursor=cursor, window=window)
+                   if want_journal else None)
         log_results = [file_logs] + ([journal] if journal is not None else [])
         log_statuses = ([r.status for r in log_results if self.sources.log_roots] or
                         [r.status for r in log_results if r is journal])
@@ -92,7 +93,9 @@ class Collector:
         fresh_logs = [entry for result in log_results for entry in result.value]
         health = self._health(view, fresh_logs, taken)
 
-        logs = merge_logs(previous.logs if previous else [], fresh_logs)
+        prior_logs = [entry for entry in (previous.logs if previous else [])
+                      if in_window(entry, window)]
+        logs = merge_logs(prior_logs, fresh_logs)
         timeline = build_timeline(logs)
         patterns = build_patterns(logs)
 

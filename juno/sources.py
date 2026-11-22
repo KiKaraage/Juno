@@ -13,11 +13,11 @@ import os
 import re
 import shutil
 import subprocess
-from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from .model import LogEntry, Resource, SourceResult, SourceStatus
+from .model import (DEFAULT_LOG_WINDOW, LogEntry, ReadWindow, Resource, SourceResult,
+                    SourceStatus, in_window)
 
 Runner = Callable[[list[str], int], tuple[int, str, str]]
 
@@ -216,17 +216,23 @@ class Sources:
                                                  err or "invalid JSON: %s" % exc))
         return SourceResult(metrics, self._status(name, code, err, len(metrics)))
 
-    def log_files(self) -> SourceResult:
-        """Read a bounded tail of *.log files instead of shelling out for logs.
+    def log_files(self, *, window: ReadWindow | None = None) -> SourceResult:
+        """Read a windowed tail of *.log files instead of shelling out for logs.
 
         Unreadable files are skipped and reported in the status detail; a host
         with no readable files is honestly unavailable, so the collector can
-        fall back to the journal. Returns newest entries first.
+        fall back to the journal. Returns newest entries first. A read that hit
+        its row or byte budget is labelled sampled, not presented as complete.
         """
         name = "*.log files"
+        window = window or DEFAULT_LOG_WINDOW
+        limit = max(1, self.log_limit if window is DEFAULT_LOG_WINDOW else window.limit)
+        budget = max(1, window.max_bytes)
         entries: list[LogEntry] = []
         files: list[str] = []
         unreadable: list[str] = []
+        bytes_read = 0
+        sampled = False
         for root in self.log_roots:
             folder = Path(root).expanduser()
             if not folder.is_dir():
@@ -240,15 +246,22 @@ class Sources:
             for path in paths:
                 if not path.is_file():
                     continue
+                if bytes_read >= budget:
+                    sampled = True
+                    continue
+                remaining = max(1, budget - bytes_read)
                 try:
-                    content = path.read_text(errors="replace")
+                    lines, read_bytes, partial = self._tail_lines(path, remaining)
                 except OSError:
                     unreadable.append(path.name)
                     continue
+                bytes_read += read_bytes
+                if partial or read_bytes >= remaining:
+                    sampled = True
                 before = len(entries)
-                for line in deque(content.splitlines(), maxlen=self.log_limit):
+                for line in lines[-limit:]:
                     entry = parse_log_line(line, source=path.name)
-                    if entry is not None:
+                    if entry is not None and in_window(entry, window):
                         entries.append(entry)
                 if len(entries) > before:
                     files.append(path.name)
@@ -257,18 +270,24 @@ class Sources:
             detail = "%d records from %d files" % (len(entries), len(files))
             if unreadable:
                 detail += "; %d unreadable" % len(unreadable)
-            status = SourceStatus(name, True, "live", detail[:240], len(entries))
+            if sampled:
+                detail += "; sampled at %d bytes" % bytes_read
+            status = SourceStatus(name, True, "live", detail[:240], len(entries),
+                                  sampled=sampled, bytes_read=bytes_read)
         else:
             reason = unreadable[0] if unreadable else "no *.log files found"
-            status = SourceStatus(name, False, "unavailable", reason[:240])
+            status = SourceStatus(name, False, "unavailable", reason[:240],
+                                  bytes_read=bytes_read)
         return SourceResult(entries, status)
 
     def journal(self, *, after_cursor: str | None = None, unit: str | None = None,
-                user_unit: str | None = None,
-                limit: int = JOURNAL_LIMIT) -> SourceResult:
+                user_unit: str | None = None, limit: int | None = None,
+                window: ReadWindow = DEFAULT_LOG_WINDOW) -> SourceResult:
         name = "journalctl"
         safe_cursor = after_cursor or ""
         invalid = bool(after_cursor and not valid_cursor(after_cursor))
+        requested = max(1, limit if limit is not None else window.limit)
+        budget = max(1, window.max_bytes)
 
         def read(argv_limit: int):
             argv = [self.journal_bin, "-b", "0", "-o", "json", "--no-pager",
@@ -284,15 +303,19 @@ class Sources:
             try:
                 code, out, err = self._run(argv)
             except (OSError, subprocess.SubprocessError) as exc:
-                return None, [], 0, str(exc)
+                return None, [], 0, "", 0, str(exc)
             entries: list[LogEntry] = []
             lines_seen = 0
+            bytes_seen = 0
             last = ""
             for line in (out or "").splitlines():
                 line = line.strip()
                 if not line:
                     continue
                 lines_seen += 1
+                bytes_seen += len(line.encode("utf-8", "replace")) + 1
+                if bytes_seen > budget:
+                    break
                 try:
                     item = json.loads(line)
                 except ValueError:
@@ -318,37 +341,45 @@ class Sources:
                     cursor=item.get("__CURSOR", ""),
                     fields=fields,
                 )
+                if not in_window(entry, window):
+                    continue
                 entries.append(entry)
                 if entry.cursor:
                     last = entry.cursor
-            return (code, err), entries, lines_seen, last
+            over_budget = bytes_seen > budget
+            return (code, err), entries, lines_seen, last, bytes_seen, over_budget
 
-        requested = max(1, limit)
-        call, entries, lines_seen, last = read(requested)
+        call, entries, lines_seen, last, bytes_read, over_budget = read(requested)
         if call is None:
             return SourceResult([], SourceStatus(name, False, "unavailable", last))
         code, err = call
         full = lines_seen >= requested
         widened = False
-        if full and requested < JOURNAL_MAX_LIMIT:
-            wider = min(requested * 2, JOURNAL_MAX_LIMIT)
-            retry, entries, lines_seen, last = read(wider)
+        ceiling = min(JOURNAL_MAX_LIMIT, max(requested, window.limit) * 2)
+        if full and requested < ceiling:
+            wider = min(requested * 2, ceiling)
+            retry, entries, lines_seen, last, retry_bytes, retry_budget = read(wider)
             if retry is not None:
                 widened = True
                 code, err = retry
+                bytes_read = retry_bytes
+                over_budget = retry_budget
                 full = lines_seen >= wider
         cursor = "" if invalid else safe_cursor
-        if not full:
+        if not full and not over_budget:
             cursor = last or safe_cursor
         self.cursor = cursor
         status = self._status(name, code, err, len(entries))
         if invalid:
             status.detail = ("invalid cursor ignored; " + status.detail)[:240]
+        if over_budget:
+            status.detail = ("byte budget reached; " + status.detail)[:240]
         if full:
-            status.sampled = True
             status.detail = ("read limit reached, cursor held; " + status.detail)[:240]
         elif widened:
             status.detail = ("widened read of %d rows; " % len(entries) + status.detail)[:240]
+        status.sampled = bool(full or over_budget)
+        status.bytes_read = bytes_read
         return SourceResult(entries, status)
 
     def systemctl(self, *, user: bool = False) -> SourceResult:
@@ -470,6 +501,21 @@ class Sources:
             return 0.0
 
     # -- small file helpers ------------------------------------------------
+
+    @staticmethod
+    def _tail_lines(path: Path, max_bytes: int) -> tuple[list[str], int, bool]:
+        """Read at most max_bytes from a file's end; flag a cut first line."""
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - max_bytes))
+            data = handle.read()
+        raw = data.splitlines()
+        partial = size > max_bytes
+        if partial and raw and not data.startswith((b"\n", b"\r")):
+            raw = raw[1:]
+        lines = [line.decode("utf-8", "replace").strip() for line in raw]
+        return [line for line in lines if line], len(data), partial
 
     @staticmethod
     def _read_text(path: Path) -> str:

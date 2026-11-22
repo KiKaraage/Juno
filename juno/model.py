@@ -32,6 +32,35 @@ def redact_text(text: str) -> str:
     return URL_RE.sub("<url-redacted>", text)
 
 
+@dataclass(frozen=True)
+class ReadWindow:
+    """One bounded log read; a deeper investigation asks for a wider window."""
+    limit: int = 600
+    max_bytes: int = 500_000
+    since: float = 0.0
+    until: float = 0.0
+    boot_id: str = ""
+
+    def widen(self, factor: int = 4) -> "ReadWindow":
+        return ReadWindow(limit=self.limit * factor, max_bytes=self.max_bytes * factor,
+                          since=self.since, until=self.until, boot_id=self.boot_id)
+
+
+DEFAULT_LOG_WINDOW = ReadWindow()
+RETAINED_LOG_LIMIT = 8000
+
+
+def in_window(entry: LogEntry, window: ReadWindow) -> bool:
+    """Whether a record belongs to the active time and boot window."""
+    if window.since and entry.t < window.since:
+        return False
+    if window.until and entry.t > window.until:
+        return False
+    if window.boot_id and entry.boot_id and entry.boot_id != window.boot_id:
+        return False
+    return True
+
+
 @dataclass
 class SourceStatus:
     name: str
@@ -40,6 +69,7 @@ class SourceStatus:
     detail: str = ""
     count: int = 0
     sampled: bool = False
+    bytes_read: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -200,7 +230,7 @@ def entry_identity(entry: LogEntry) -> tuple[Any, ...]:
 
 
 def merge_logs(old: Iterable[LogEntry], new: Iterable[LogEntry], *,
-               max_entries: int = 8000) -> list[LogEntry]:
+               max_entries: int = RETAINED_LOG_LIMIT) -> list[LogEntry]:
     """Merge two windows without duplicates, newest first and bounded in size."""
     seen: set[tuple[Any, ...]] = set()
     merged: list[LogEntry] = []

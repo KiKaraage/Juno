@@ -8,8 +8,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.model import (CounterSample, Health, LogEntry, Snapshot,  # noqa: E402
-                        entry_identity, merge_logs, redact_text, snapshot_from_dict)
+from juno.model import (DEFAULT_LOG_WINDOW, CounterSample, Health, LogEntry,  # noqa: E402
+                        ReadWindow, Snapshot, entry_identity, in_window, merge_logs, redact_text,
+                         snapshot_from_dict)
 
 
 class CounterTests(unittest.TestCase):
@@ -24,6 +25,21 @@ class CounterTests(unittest.TestCase):
         a = CounterSample("boot-a", 100.0, 500)
         self.assertIsNone(CounterSample("boot-a", 99.0, 600).delta_since(a))
         self.assertIsNone(CounterSample("boot-a", 101.0, 400).delta_since(a))
+
+
+class WindowTests(unittest.TestCase):
+    def test_in_window_filters_time_and_boot(self):
+        entry = LogEntry(t=100.0, unit="u", priority=6, message="m", boot_id="boot-a")
+        self.assertTrue(in_window(entry, DEFAULT_LOG_WINDOW))
+        self.assertFalse(in_window(entry, ReadWindow(since=101.0)))
+        self.assertFalse(in_window(entry, ReadWindow(until=99.0)))
+        self.assertFalse(in_window(entry, ReadWindow(boot_id="boot-b")))
+        self.assertTrue(in_window(entry, ReadWindow(boot_id="boot-a")))
+
+    def test_widen_scales_bounds(self):
+        wide = DEFAULT_LOG_WINDOW.widen(4)
+        self.assertEqual(wide.limit, DEFAULT_LOG_WINDOW.limit * 4)
+        self.assertEqual(wide.max_bytes, DEFAULT_LOG_WINDOW.max_bytes * 4)
 
 
 class MergeTests(unittest.TestCase):
