@@ -44,3 +44,36 @@ The script captures one real set of command outputs, then runs 20 alternating `C
 Criterion 1 (completeness inside the final Flatpak), the real helper's IPC cost, and criterion 6's denial/rotation cases were **not** measured. The sandbox half was deliberately not run: this session used the Flatpak runtime only for API checks, per the task instruction. These numbers are host-only.
 
 **Provisional decision:** keep A as the default. A 2.6 s worker-thread poll is fine for a glanceable dashboard, and the incremental tail is cheap. B is ~10.7x faster on the data path, so it is worth revisiting if packaging shows that the Flatpak cannot reach these providers; that decision belongs with the Flatpak work, not before it.
+
+## Refresh-budget harness (A11)
+
+A second, deterministic harness measures the refresh path itself. It injects a
+synthetic command runner, so before/after numbers are comparable on any host.
+
+Exact command (from the repo root):
+
+```sh
+python3 tools/bench_refresh.py
+```
+
+Budgets proposed in `docs/improvements.md` A11: worker p95 under 300 ms,
+main-thread work under 16 ms, 4 or fewer subprocesses per poll, under 500 kB
+parsed log bytes per default refresh, 8000 retained entries maximum, zero
+widgets rebuilt on a no-change refresh.
+
+The harness reports wall time, subprocess count, stdout and log bytes, and
+retained entries. It cannot report widget updates or main-thread work in a
+headless process; both stay explicitly unmeasured. The sandbox half is also
+unmeasured here (host-only run).
+
+### Results: 2026-11-22 15:51 UTC (baseline, before A4/A5)
+
+| Scenario | Wall p50 / p95 | Subprocesses/poll | Log bytes/poll | Retained entries |
+| --- | --- | --- | --- | --- |
+| Steady, 20 collects, no new data | 0.139 s / 0.205 s | 8.0 | 0 | 400 |
+| Overlap, 5 collects of the same 400 rows | 0.161 s / 0.162 s | 8.0 | 94 942 | 2 400 |
+
+The overlap scenario shows the A4 defect directly: five overlapping reads of
+the same 400 rows leave 2 400 retained entries instead of 400. Subprocess count
+(8) is above the proposed budget of 4; that belongs to A2 and is out of scope
+for this phase. Widget updates and main-thread time were not measured.
