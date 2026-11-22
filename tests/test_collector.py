@@ -10,7 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.collector import Collector, FixtureSnapshot, load_fixture  # noqa: E402
+from juno.collector import (Collector, FixtureSnapshot, load_fixture,  # noqa: E402
+                            wall_clock_seconds)
 from juno.derive import build_patterns, template_of  # noqa: E402
 from juno.model import LogEntry, ReadWindow, Snapshot  # noqa: E402
 from juno.sources import Sources  # noqa: E402
@@ -173,6 +174,22 @@ class BurstFake(CollectFake):
         return super().__call__(argv, timeout)
 
 
+class SessionLogFake(CollectFake):
+    """Journal with a Flatpak session end line carrying a wall-clock duration."""
+
+    def __call__(self, argv, timeout):
+        if argv[0].rsplit("/", 1)[-1] == "journalctl":
+            row = {
+                "MESSAGE": "app-flatpak-org.test.App-1.scope: Consumed 469ms CPU time "
+                           "over 19.459s wall clock time, 95.2M memory peak.",
+                "PRIORITY": "6", "_SYSTEMD_UNIT": "app-flatpak-org.test.App-1.scope",
+                "SYSLOG_IDENTIFIER": "systemd", "_BOOT_ID": "boot-a",
+                "__CURSOR": "session-1", "__REALTIME_TIMESTAMP": "1795149000000000",
+            }
+            return 0, json.dumps(row) + "\n", ""
+        return super().__call__(argv, timeout)
+
+
 class CollectorTests(unittest.TestCase):
     def tearDown(self):
         import shutil
@@ -294,6 +311,18 @@ class CollectorTests(unittest.TestCase):
         self.assertFalse(status.ok)
         self.assertEqual(status.detail, "permission denied")
         self.assertEqual(snap.units[0].name, "app-flatpak-org.test.App-1.scope")
+
+    def test_wall_clock_seconds_parses_units(self):
+        self.assertEqual(wall_clock_seconds("over 19.459s wall clock time"), 19.459)
+        self.assertEqual(wall_clock_seconds("over 500ms wall clock time"), 0.5)
+        self.assertEqual(wall_clock_seconds("over 2 min wall clock time"), 120.0)
+        self.assertIsNone(wall_clock_seconds("Started a service."))
+
+    def test_session_wall_time_is_a_duration_not_a_timestamp(self):
+        snap = Collector(make_sources(SessionLogFake())).collect()
+        app = next(a for a in snap.apps if a.app_id == "org.test.App")
+        self.assertEqual(app.wall_seconds, 19.459)
+        self.assertLess(app.wall_seconds, 3600)
 
     def test_template_and_patterns(self):
         self.assertEqual(template_of("Failed at 12:34 with id 42 on /tmp/x"),

@@ -23,6 +23,18 @@ from .model import (DEFAULT_LOG_WINDOW, AppFootprint, BootInfo, Health, Identity
                     TimelineEvent, Unit, in_window, merge_logs, timestamp_us)
 from .sources import Sources
 
+_WALL_CLOCK_RE = re.compile(
+    r"\bover\s+(\d+(?:\.\d+)?)\s*(ms|s|min|h)?\s+wall clock time\b", re.IGNORECASE)
+_WALL_UNITS = {"ms": 0.001, "s": 1.0, "min": 60.0, "h": 3600.0}
+
+
+def wall_clock_seconds(message: str) -> float | None:
+    """Elapsed time from a systemd 'Consumed ... wall clock time' line."""
+    match = _WALL_CLOCK_RE.search(message or "")
+    if not match:
+        return None
+    return float(match.group(1)) * _WALL_UNITS.get((match.group(2) or "s").lower(), 1.0)
+
 
 class MetricView:
     """One indexed view over system + user systemd-report metrics."""
@@ -285,7 +297,9 @@ class Collector:
                                       int(entry.fields.get("MEMORY_PEAK", 0) or 0))
             except (TypeError, ValueError):
                 pass
-            app.wall_seconds = max(app.wall_seconds, entry.t)
+            seconds = wall_clock_seconds(entry.message)
+            if seconds is not None:
+                app.wall_seconds = max(app.wall_seconds, seconds)
             if entry.error:
                 app.errors += 1
         return sorted(result.values(), key=lambda a: (not a.running, -a.memory_peak))
