@@ -2,6 +2,8 @@
 
 Copy the "Next session prompt" below into a fresh OpenCode session opened at
 `/var/home/ki/repo/juno`. Work stopped here deliberately after milestone 3.
+**Stop point for the next session: after milestone 7** — no Flatpak build until
+a later session.
 
 ## Status
 
@@ -73,19 +75,20 @@ runs may render a little wider than requested (360 → ~416, 1024 → ~1171).
 > git identity; commit completed milestones; never commit PLAN.md and never
 > fake verification evidence.
 >
-> Milestones 1–3 are committed at `90829a8`. Finish milestones 4–8 in order:
+> Milestones 1–3 are committed (HEAD `c4467a6` includes the handoff). Finish
+> milestones 4–7 in order, then **stop after milestone 7**:
 > 4. visually review and polish Overview + Units;
 > 5. review Logs + Apps + Sources;
 > 6. verify live refresh and the source-status panel, then run the direct-vs-
-> helper comparison in `docs/host-data-approach.md`;
+>    helper comparison in `docs/host-data-approach.md`;
 > 7. run `luma lint/inspect/test` (install `org.projectluma.Sdk//44` if needed,
 >    otherwise report honestly), the unittest suite, and launch at 360/500/
 >    1024/1280 in light and dark with a selection; screenshot and review each
->    against the guide's checklist;
-> 8. only then build the Flatpak against `org.projectluma.Platform//44`,
->    verify the imports under the runtime, smoke-test outside Luma, fix API
->    gaps, and redact before export.
+>    against the guide's checklist.
+>
+> **Do not start milestone 8 (the Flatpak build) in this session.** Stop after
+> milestone 7, commit it, update this handoff with the new HEAD and what was
+> checked, and leave milestone 8 for a later session.
 >
 > Iterate locally with `./run-app`; use the Flatpak runtime only for API checks
-> and the final build. Report exactly what was checked. When a milestone is
-> done, commit it and stop with an updated handoff.
+> and the final build. Report exactly what was checked.
