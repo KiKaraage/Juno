@@ -11,12 +11,13 @@ from luma_appkit import Card, CountBadge, Inset, ListEmptyState  # noqa: E402
 from ..model import LogEntry, LogPattern, Snapshot  # noqa: E402
 from ..widgets import (Item, column, fact_line, facts, format_time, heading,  # noqa: E402
                        item_row, pill, row, select_list, text)
+from ..states import pattern_caption  # noqa: E402
 from .base import Page, busy, matches, note  # noqa: E402
 
 
 class LogsPage(Page):
     key = "logs"
-    title = "Logs"
+    title = "Logs Analysis"
     icon = "file-text"
     filters = (("all", "Everything", "list"),
                ("errors", "Errors", "triangle-alert"),
@@ -76,21 +77,24 @@ class LogsPage(Page):
         page.set_margin_top(24)
         page.set_margin_bottom(96)
 
-        section = column(6)
-        section.append(heading("Message patterns", len(snapshot.patterns)))
-        # The hint sits on its own line: in the heading row it competes with
-        # the title and count and gets ellipsized in a narrow island.
-        section.append(text("Repeated templates become cards.", "caption", muted=True))
         items = self.items(snapshot, query, filter)
+        entries = [e for e in snapshot.logs
+                   if not query or matches(query, e.message, e.unit, e.identifier)]
+        if filter == "errors":
+            entries = [e for e in entries if e.error]
+        top = max((int(item.meta[:-1]) for item in items
+                   if item.meta.endswith("×")), default=0)
+
+        section = column(6)
+        section.append(heading("Message patterns", len(items)))
+        caption = pattern_caption(len(items), len(entries), top)
+        if caption:
+            section.append(text(caption, "caption", muted=True))
         section.append(select_list(items, self._pick, selected, item_row,
                                    label="Log patterns", key="logs-patterns",
                                    empty_text=note("patterns", snapshot)))
         page.append(Card(child=section))
 
-        entries = [e for e in snapshot.logs
-                   if not query or matches(query, e.message, e.unit, e.identifier)]
-        if filter == "errors":
-            entries = [e for e in entries if e.error]
         live = column(6)
         entries_heading = heading("Log entries", len(entries))
         if busy():

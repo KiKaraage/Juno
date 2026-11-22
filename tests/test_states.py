@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import Snapshot, SourceStatus  # noqa: E402
-from juno.states import empty_text, log_unavailable  # noqa: E402
+from juno.states import empty_text, log_unavailable, pattern_caption  # noqa: E402
 
 
 class StateTests(unittest.TestCase):
@@ -29,6 +29,11 @@ class StateTests(unittest.TestCase):
         for kind in ("entries", "patterns", "timeline", "list", "unknown"):
             self.assertTrue(empty_text(kind))
             self.assertTrue(empty_text(kind, unavailable=True))
+
+    def test_pattern_caption_counts_only_visible_data(self):
+        self.assertEqual(pattern_caption(8, 961, 412),
+                         "8 groups · 961 records · top group 412×")
+        self.assertEqual(pattern_caption(0, 961, 0), "")
 
     def test_log_unavailable_needs_a_log_provider(self):
         self.assertFalse(log_unavailable(Snapshot()))
