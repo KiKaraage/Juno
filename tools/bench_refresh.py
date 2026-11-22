@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.collector import Collector  # noqa: E402
+from juno.model import ReadWindow  # noqa: E402
 from juno.sources import Sources  # noqa: E402
 
 BURST = 400
@@ -47,8 +48,9 @@ def _journal_row(index: int) -> dict[str, str]:
 class SyntheticHost:
     """Deterministic command runner with a fixed, bounded journal."""
 
-    def __init__(self, *, overlap: bool = False) -> None:
+    def __init__(self, *, overlap: bool = False, burst: int = BURST) -> None:
         self.overlap = overlap
+        self.burst = burst
         self.calls = 0
         self.stdout_bytes = 0
         self.log_bytes = 0
@@ -92,20 +94,26 @@ class SyntheticHost:
                     first = int(after.rsplit("-", 1)[1]) + 1
                 except ValueError:
                     first = 1
+        count = int(argv[argv.index("-n") + 1]) if "-n" in argv else self.burst
         return "".join(json.dumps(_journal_row(i)) + "\n"
-                       for i in range(first, BURST + 1))
+                       for i in range(first, min(first + count, self.burst + 1)))
 
 
-def measure(*, overlap: bool, samples: int) -> dict:
-    host = SyntheticHost(overlap=overlap)
+def measure(*, overlap: bool, samples: int, burst: int = BURST,
+            window: ReadWindow | None = None, reuse_previous: bool = True) -> dict:
+    host = SyntheticHost(overlap=overlap, burst=burst)
     sources = Sources(host, log_roots=[])
     collector = Collector(sources)
-    snapshot = collector.collect()  # warm-up; also seeds the first cursor
+    if window is not None:
+        collect = lambda previous: collector.collect(previous=previous, window=window)
+    else:
+        collect = lambda previous: collector.collect(previous=previous)
+    snapshot = collect(None)  # warm-up; also seeds the first cursor
     start_calls, start_bytes, start_log_bytes = host.calls, host.stdout_bytes, host.log_bytes
     durations: list[float] = []
     for _ in range(samples):
         started = time.perf_counter()
-        snapshot = collector.collect(previous=snapshot)
+        snapshot = collect(snapshot if reuse_previous else None)
         durations.append(time.perf_counter() - started)
     durations.sort()
     return {
@@ -143,6 +151,14 @@ def main() -> None:
     overlap = measure(overlap=True, samples=OVERLAP_SAMPLES)
     print("steady (20 collects, no new data): %s" % _fmt(steady))
     print("overlap (5 collects, same 400 rows): %s" % _fmt(overlap))
+    default = ReadWindow(limit=600, max_bytes=2_000_000)
+    wide = ReadWindow(limit=3000, max_bytes=2_000_000)
+    narrow_result = measure(overlap=False, samples=1, burst=3000, window=default,
+                            reuse_previous=False)
+    wide_result = measure(overlap=False, samples=1, burst=3000, window=wide,
+                          reuse_previous=False)
+    print("default window, 3000-row journal: %s" % _fmt(narrow_result))
+    print("wide window, 3000-row journal:    %s" % _fmt(wide_result))
     print("widget updates per poll: not measured (headless harness)")
     print("sandbox half: not measured (host-only run)")
 
