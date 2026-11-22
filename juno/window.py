@@ -26,6 +26,7 @@ from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
 from .model import Snapshot  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
+from .refresh import RefreshGate  # noqa: E402
 from .pages.apps import AppsPage  # noqa: E402
 from .pages.base import Page  # noqa: E402
 from .pages.logs import LogsPage  # noqa: E402
@@ -74,7 +75,9 @@ class JunoWindow(AppWindow):
         # Dev-only screenshot hook: pin the bundled fixture so a selection
         # survives the capture. Normal launches always refresh live sources.
         self.no_refresh = os.environ.get("JUNO_NO_REFRESH") == "1"
-        self.generation = 0
+        self.gate = RefreshGate()
+        self._refresh_progress = None
+        self._current_future = None
         self.poll = PollScheduler()
         self._poll_source: int | None = None
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="juno-io")
@@ -339,6 +342,7 @@ class JunoWindow(AppWindow):
         changed = key != self.place
         self.place = key
         self.selected = None
+        self._cancel_refresh()
         self._clear_lookup()
         self._balance_chrome()
         if changed:
@@ -437,6 +441,8 @@ class JunoWindow(AppWindow):
 
     def _toggle_pause(self) -> None:
         self.poll.set_paused(not self.poll.paused)
+        if self.poll.paused:
+            self._cancel_refresh()
         self._schedule_poll()
         self._bar()
         state = "Polling paused" if self.poll.paused else "Live polling resumed"
@@ -486,59 +492,90 @@ class JunoWindow(AppWindow):
     def refresh(self, *, lookup: bool = False, force: bool = False) -> None:
         if lookup or force:
             self._note_activity()
-        self.generation += 1
-        token = self.generation
+        token = self.gate.request()
+        if token is not None:
+            self._launch(token, lookup=lookup, force=force)
+
+    def _launch(self, token: int, *, lookup: bool, force: bool) -> None:
         previous = self.snapshot if self.snapshot.mode == "live" else None
 
         def operation() -> Snapshot:
             return self.collector.collect(previous=previous, force=force)
 
-        def finish_progress() -> None:
-            progress = getattr(self, "_lookup_progress", None)
-            if progress is not None:
-                progress.finish()
-                self._lookup_progress = None
+        if not lookup and self._refresh_progress is None:
+            self._refresh_progress = Toast.progress(
+                self.host, "Refreshing", count="live sources")
+        self._current_future = self.executor.submit(operation)
+        self._current_future.add_done_callback(
+            lambda future: GLib.idle_add(self._finish, future, token, lookup, force))
 
-        def done(future) -> bool:
-            if self.closed:
-                return GLib.SOURCE_REMOVE
-            try:
-                result = future.result()
-            except Exception as error:  # noqa: BLE001 - report, never crash the UI
+    def _finish(self, future, token: int, lookup: bool, force: bool) -> bool:
+        if self.closed:
+            return GLib.SOURCE_REMOVE
+        current, fresh = self.gate.resolve(token)
+        self._hide_busy()
+        try:
+            result = future.result()
+        except Exception as error:  # noqa: BLE001 - report, never crash the UI
+            if current:
                 if lookup:
                     self.detail_lookup = "error"
                     self.detail_error = str(error) or "The lookup timed out."
-                    finish_progress()
+                    self._finish_lookup_progress()
                     self._render()
                 else:
                     Toast.show(self.host, "Refresh failed: %s" % error, kind="error")
-                return GLib.SOURCE_REMOVE
-            if token != self.generation:
-                return GLib.SOURCE_REMOVE  # a newer sample is already in flight
-            before = self.snapshot
-            self.snapshot = result
-            if lookup:
-                if self.selected is not None:
-                    if self._item_resolvable(self.selected):
-                        self.detail_lookup = "idle"
-                        self.detail_error = ""
-                    else:
-                        self.detail_lookup = "error"
-                        self.detail_error = "No matching record in the available sources."
-                finish_progress()
-            elif self.selected and not self._still_present():
-                self.selected = None
-            changed = not before.visible_equal(result, scope=self.place)
-            self.poll.record(changed)
-            self._render(refresh=True)
-            self._schedule_poll()
-            if changed and not lookup:
-                Toast.show(self.host, "Updated from live sources" if result.mode == "live"
-                           else "Updated from available sources", kind="done")
+            if fresh is not None:
+                self._launch(fresh, lookup=lookup, force=force)
             return GLib.SOURCE_REMOVE
+        if current:
+            self._apply(result, lookup=lookup)
+        if fresh is not None:
+            self._launch(fresh, lookup=lookup, force=force)
+        return GLib.SOURCE_REMOVE
 
-        self.executor.submit(operation).add_done_callback(
-            lambda future: GLib.idle_add(done, future))
+    def _apply(self, result: Snapshot, *, lookup: bool) -> None:
+        before = self.snapshot
+        self.snapshot = result
+        if lookup:
+            if self.selected is not None:
+                if self._item_resolvable(self.selected):
+                    self.detail_lookup = "idle"
+                    self.detail_error = ""
+                else:
+                    self.detail_lookup = "error"
+                    self.detail_error = "No matching record in the available sources."
+            self._finish_lookup_progress()
+        elif self.selected and not self._still_present():
+            self.selected = None
+        changed = not before.visible_equal(result, scope=self.place)
+        self.poll.record(changed)
+        self._render(refresh=True)
+        self._schedule_poll()
+        if changed and not lookup:
+            Toast.show(self.host, "Updated from live sources" if result.mode == "live"
+                       else "Updated from available sources", kind="done")
+        self.gate.applied += 1
+
+    def _finish_lookup_progress(self) -> None:
+        progress = getattr(self, "_lookup_progress", None)
+        if progress is not None:
+            progress.finish()
+            self._lookup_progress = None
+
+    def _hide_busy(self) -> None:
+        if self._refresh_progress is not None:
+            self._refresh_progress.finish()
+            self._refresh_progress = None
+
+    def _cancel_refresh(self) -> None:
+        """Make every outstanding sample stale on close, place change or pause."""
+        self.gate.cancel()
+        self.gate.discarded += 1
+        if self._current_future is not None:
+            self._current_future.cancel()
+            self._current_future = None
+        self._hide_busy()
 
     def _still_present(self) -> bool:
         page = next(p for p in PAGES if p.key == self.place)
@@ -579,6 +616,7 @@ class JunoWindow(AppWindow):
 
     def _close(self, *_args) -> bool:
         self.closed = True
+        self._cancel_refresh()
         if self._poll_source is not None:
             GLib.source_remove(self._poll_source)
             self._poll_source = None

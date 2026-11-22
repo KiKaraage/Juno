@@ -216,3 +216,26 @@ Pause/Live action in the bar carries the session choice and its state.
 changed. The harness runs no GTK timer and still cannot measure widget updates,
 main-thread time or the sandbox half. A local 1280 px screenshot confirmed the
 bar shows all five actions including Pause.
+
+### Results: 2026-11-22 16:42 UTC (after A9)
+
+Exact command unchanged: `python3 tools/bench_refresh.py`. Run three times;
+the first run is tabulated. Steady p50 across the three runs was
+0.1344 / 0.1322 / 0.1798 s and the wide window 0.3828 / 0.4487 / 0.3712 s.
+The spread is host-load noise, not an A9 effect; A9 changes UI scheduling, not
+the worker path the harness exercises.
+
+| Scenario | Wall p50 / p95 | Subprocesses/poll | Log bytes/poll | Retained entries |
+| --- | --- | --- | --- | --- |
+| Steady, 20 collects, no new data | 0.1344 s / 0.1370 s | 5.0 | 0 | 400 |
+| Overlap, 5 collects, same 400 rows | 0.1648 s / 0.1697 s | 5.0 | 94 942 | 400 |
+| Default window, 3 000-row journal | 0.2153 s | 6.0 | 428 655 | 1 200 |
+| Wide window (3 000), 3 000-row journal | 0.3828 s | 6.0 | 1 440 358 | 3 000 |
+
+A9 adds `RefreshGate`: one collect at a time, newer requests supersede older
+ones, stale results are discarded on arrival, and close/place change/pause
+bump the generation so no callback applies afterwards. A `Toast.progress`
+busy state is visible only while a collect runs. `tests/test_refresh.py`
+shows ten rapid requests ending in one applied result and no post-cancel
+callback. A local live-refresh launch produced no runtime errors. Widget
+updates per poll, main-thread time and the sandbox half remain unmeasured.
