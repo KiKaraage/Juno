@@ -17,6 +17,10 @@ if [ -f "$app_dir/src/main.py" ]; then
     PYTHONPATH="$luma_src:$app_dir/src${PYTHONPATH:+:$PYTHONPATH}"
     LUMA_FONT_DIRS="$luma_src/fonts${LUMA_FONT_DIRS:+:$LUMA_FONT_DIRS}"
     LUMA_FONT_NAME=${LUMA_FONT_NAME:-"Figtree 11"}
+    if [ "${JUNO_THEME:-}" = "dark" ]; then
+        LUMA_APPKIT_FIXED_DARK=1
+        export LUMA_APPKIT_FIXED_DARK
+    fi
     export LD_LIBRARY_PATH GI_TYPELIB_PATH PYTHONPATH LUMA_FONT_DIRS LUMA_FONT_NAME
     exec python3 -m juno "$@"
 fi

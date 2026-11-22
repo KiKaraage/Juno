@@ -1,63 +1,347 @@
-"""Window shell for Juno.
-
-Milestone 1 scaffold: the LumaUI frame, one island and a resting action bar.
-Milestone 3 grows this into the five-place shell.
-"""
+"""Juno's window shell: five places, one island each, a bar and a details pane."""
 from __future__ import annotations
+
+import json
+import os
+import weakref
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import gi
 
 gi.require_version("Adw", "1")
+gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Adw, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 from luma_appkit import (  # noqa: E402
-    ActionCenter,
-    AppWindow,
-    BarAction,
-    Command,
-    CommandGroup,
-    CommandRegistry,
-    Island,
-    ToastHost,
-    TypeLabel,
-    add_style_sheet,
+    ActionCenter, AppWindow, BarAction, BarChip, Command, CommandGroup,
+    CommandRegistry, DetailsPane, Island, NavigationSidebar, PanelRow, RowLead,
+    ScrollView, SidebarFoot, SidebarRow, SidebarToggle, Toast, ToastHost,
+    TypeLabel, add_style_sheet, panel_list,
 )
 
 from . import APP_ID  # noqa: E402
+from .collector import Collector, load_fixture  # noqa: E402
+from .model import Snapshot  # noqa: E402
+from .pages.apps import AppsPage  # noqa: E402
+from .pages.base import FILTERS, Page  # noqa: E402
+from .pages.logs import LogsPage  # noqa: E402
+from .pages.overview import OverviewPage  # noqa: E402
+from .pages.sources import SourcesPage  # noqa: E402
+from .pages.units import UnitsPage  # noqa: E402
+from .widgets import Item  # noqa: E402
+
+PAGES: tuple[Page, ...] = (OverviewPage(), UnitsPage(), LogsPage(),
+                           AppsPage(), SourcesPage())
+POLL_SECONDS = 20
+_ACTIVE: weakref.ReferenceType[JunoWindow] | None = None
+
+
+def active_window() -> JunoWindow | None:
+    return _ACTIVE() if _ACTIVE is not None else None
 
 
 class JunoWindow(AppWindow):
     def __init__(self, application: Adw.Application) -> None:
+        global _ACTIVE
         commands = CommandRegistry((CommandGroup("", (
-            Command("juno.refresh", "Refresh", self.refresh, "refresh-cw", shortcut=("Ctrl", "R")),
-            Command("juno.sidebar", "Show or hide sidebar", lambda: None, "panel-left", shortcut=("F9",)),
-            Command("juno.quit", "Quit Juno", self.close, "log-out", shortcut=("Ctrl", "Q")),
+            Command("juno.refresh", "Refresh", self.refresh, "refresh-cw",
+                    shortcut=("Ctrl", "R")),
+            Command("juno.search", "Search", self._open_search, "search",
+                    shortcut=("Ctrl", "F")),
+            Command("juno.sidebar", "Show or hide sidebar",
+                    lambda: self.sidebar_toggle.toggle(), "panel-left",
+                    shortcut=("F9",)),
+            Command("juno.export", "Export redacted snapshot", self.export,
+                    "download", shortcut=("Ctrl", "E")),
+            Command("juno.copy", "Copy summary", self.copy, "copy",
+                    shortcut=("Ctrl", "C")),
+            Command("juno.quit", "Quit Juno", self.close, "log-out",
+                    shortcut=("Ctrl", "Q")),
         )),))
+        default_width = int(os.environ.get("JUNO_WIDTH", "1180"))
+        default_height = int(os.environ.get("JUNO_HEIGHT", "780"))
         super().__init__(application=application, app_id=APP_ID, title="Juno",
                          icon_name=APP_ID, commands=commands,
-                         default_width=1180, default_height=780,
+                         default_width=default_width, default_height=default_height,
                          minimum_width=360, minimum_height=294)
         add_style_sheet(self._style_path())
+        _ACTIVE = weakref.ref(self)
 
-        self.island = Island()
-        self.island.set_hexpand(True)
-        self.island.append(TypeLabel("Loading Juno…", role="lead"))
-        self.host = ToastHost(self.island)
-        self.set_body(self.host)
+        self.closed = False
+        self.generation = 0
+        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="juno-io")
+        self.collector = Collector()
+        self.snapshot: Snapshot = load_fixture()
+        self.place = PAGES[0].key
+        self.selected: Item | None = None
+        self.query = ""
+        self.filter = "all"
+        self.details_wanted = True
+        self._mapped = False
+        self._drawn_tier = self.tier
+
+        self._build_shell()
+        self._render()
+        self.connect("map", self._mapped_changed(True))
+        self.connect("unmap", self._mapped_changed(False))
+        self.connect("close-request", self._close)
+        self.tier_watch.connect("tier-changed", self._tier_changed)
+        GLib.timeout_add_seconds(POLL_SECONDS, self._poll)
+
+    # -- construction ------------------------------------------------------
+
+    def _build_shell(self) -> None:
+        self.sidebar = NavigationSidebar(variant="resources")
+        self.sidebar.set_name("juno-sidebar")
+        self.sidebar.list.connect("row-activated", self._place_activated)
+        self.foot = SidebarFoot(
+            search="Search", on_search=self._search,
+            filters=FILTERS, filter=self.filter, on_filter=self._filter,
+            add=("Refresh", "refresh-cw", self.refresh),
+        )
+        self.foot.set_name("juno-foot")
+        self.sidebar.append_footer(self.foot)
+
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.stack.set_hexpand(True)
+        self.stack.set_vexpand(True)
+        self.islands: dict[str, Island] = {}
+        self.scrolls: dict[str, ScrollView] = {}
+        for page in PAGES:
+            island = Island()
+            island.set_hexpand(True)
+            island.set_vexpand(True)
+            clamp = Adw.Clamp(maximum_size=900, tightening_threshold=900)
+            scroll = ScrollView(clamp)
+            island.append(scroll)
+            self.stack.add_named(island, page.key)
+            self.islands[page.key] = island
+            self.scrolls[page.key] = scroll
+        self.stack.set_visible_child_name(self.place)
+
+        self.host = ToastHost(self.stack)
+        self.host.set_hexpand(True)
+        self.host.set_vexpand(True)
         self.center = ActionCenter().attach(self.host)
-        self.refresh()
+        self.details = DetailsPane("Details", on_close=self._details_closed)
+        self.details.set_name("juno-details")
+        self.details.set_size_request(320, -1)
+
+        main = Gtk.Box(hexpand=True, vexpand=True)
+        main.append(self.host)
+        main.append(self.details)
+        body = Gtk.Box(hexpand=True, vexpand=True)
+        body.append(self.sidebar)
+        body.append(main)
+        self.sidebar_toggle = SidebarToggle(self.sidebar, drawer_below=901)
+        self.sidebar_toggle.set_control_visible(False)
+        self.set_leading(self.sidebar_toggle)
+        self.set_body(body)
+
+    @property
+    def phone(self) -> bool:
+        return self._drawn_tier == "phone"
 
     @staticmethod
     def _style_path() -> str:
-        import os
         here = os.path.dirname(os.path.abspath(__file__))
         local = os.path.join(os.path.dirname(here), "data", "juno.css")
-        if os.path.exists(local):
-            return local
-        return "/app/share/io.github.kikaraage.Juno/juno.css"
+        return local if os.path.exists(local) else "/app/share/io.github.kikaraage.Juno/juno.css"
+
+    # -- rendering ---------------------------------------------------------
+
+    def _render(self) -> None:
+        # Before the window is mapped, self.tier may still be the opening tier.
+        # Use the allocated (or declared) width so the first paint is right.
+        width = self.get_width() or int(os.environ.get("JUNO_WIDTH", "1180"))
+        self._drawn_tier = ("phone" if width < 560 else
+                            "compact" if width < 901 else "regular")
+        self._sidebar()
+        page = next(p for p in PAGES if p.key == self.place)
+        content = page.render(self.snapshot, self.query, self.filter, self.selected)
+        self._tune_margins(content)
+        self.scrolls[self.place].set_child(content)
+        self.stack.set_visible_child_name(self.place)
+        self._details()
+        self._bar()
+
+    def _tune_margins(self, content: Gtk.Widget) -> None:
+        margin = 12 if self.phone else 24
+        for prop in ("margin-start", "margin-end", "margin-top"):
+            content.set_property(prop, margin)
+        content.set_property("margin-bottom", 72 if self.phone else 96)
+
+    def _sidebar(self) -> None:
+        self.sidebar.clear()
+        counts = {
+            "overview": len(self.snapshot.resources),
+            "units": len(self.snapshot.units),
+            "logs": len(self.snapshot.patterns),
+            "apps": len(self.snapshot.apps),
+            "sources": len(self.snapshot.sources),
+        }
+        for item in PAGES:
+            row = SidebarRow(item.title, lead=RowLead.icon(item.icon),
+                             trail=counts.get(item.key, 0))
+            row.place_key = item.key
+            if item.key == self.place:
+                self.sidebar.list.select_row(row)
+            self.sidebar.append_row(row)
+        if self.foot.entry is not None and self.foot.entry.get_text() != self.query:
+            self.foot.entry.set_text(self.query)
+
+    def _details(self) -> None:
+        page = next(p for p in PAGES if p.key == self.place)
+        holder = self.details.body
+        while (child := holder.get_first_child()) is not None:
+            holder.remove(child)
+        if self.selected is None or not self.details_wanted:
+            holder.append(TypeLabel("Nothing selected", role="body"))
+            self.details.show(open=False, subject=None)
+        else:
+            holder.append(page.details(self.snapshot, self.selected))
+            self.details.show(open=True, subject=(self.selected.kind, self.selected.key))
+        self.details.set_visible(bool(self.selected) and not self.phone)
+
+    def _bar(self) -> None:
+        actions = []
+        if self.selected is not None:
+            actions.append(BarChip(self.selected.title[:48], on_dismiss=self.deselect))
+        refresh = BarAction("refresh-cw", "Refresh", on_activate=self.refresh, primary=True)
+        actions.extend((
+            refresh,
+            BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
+            BarAction("download", "Export", on_activate=self.export),
+            BarAction("copy", "Copy summary", on_activate=self.copy),
+        ))
+        self.center.show_bar(actions, more=(
+            BarAction("search", "Search", on_activate=self._open_search),
+            BarAction("panel-left", "Show or hide sidebar",
+                      on_activate=lambda: self.sidebar_toggle.toggle()),
+        ) if self.phone else ())
+
+    def _filter_panel(self) -> Gtk.Widget:
+        rows = []
+        for key, label, glyph in FILTERS:
+            rows.append(PanelRow(label, icon=glyph, current=self.filter == key,
+                                 on_activate=lambda k=key: self._filter(k)))
+        return panel_list(rows, label="Filter")
+
+    # -- actions -----------------------------------------------------------
+
+    def _place_activated(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
+        if hasattr(row, "place_key"):
+            self.place = row.place_key
+            self.selected = None
+            self._render()
+
+    def show_place(self, key: str) -> None:
+        if key not in {p.key for p in PAGES}:
+            return
+        self.place = key
+        self.selected = None
+        self._render()
+
+    def select(self, item: Item) -> None:
+        self.selected = item
+        self._render()
+
+    def deselect(self) -> None:
+        self.selected = None
+        self._render()
+
+    def _details_closed(self) -> None:
+        self.details_wanted = False
+        self.deselect()
+
+    def _search(self, value: str) -> None:
+        self.query = value or ""
+        self._render()
+
+    def _filter(self, key: str) -> None:
+        self.filter = key or "all"
+        self._render()
+
+    def _open_search(self) -> None:
+        self.sidebar_toggle.reveal() if hasattr(self.sidebar_toggle, "reveal") else None
+        if self.foot.entry is not None:
+            self.foot.entry.grab_focus()
+
+    def _tier_changed(self, *_args) -> None:
+        self._render()
+
+    def _mapped_changed(self, mapped: bool):
+        def handler(*_args):
+            self._mapped = mapped
+            if mapped:
+                self.refresh()
+        return handler
+
+    def _poll(self) -> bool:
+        if self.closed:
+            return GLib.SOURCE_REMOVE
+        if self._mapped:
+            self.refresh()
+        return GLib.SOURCE_CONTINUE
+
+    # -- data --------------------------------------------------------------
 
     def refresh(self) -> None:
-        self.center.show_bar([
-            BarAction("refresh-cw", "Refresh", on_activate=self.refresh, primary=True),
-        ])
+        self.generation += 1
+        token = self.generation
+        previous = self.snapshot if self.snapshot.mode == "live" else None
+
+        def operation() -> Snapshot:
+            return self.collector.collect(previous=previous)
+
+        def done(future) -> bool:
+            if self.closed:
+                return GLib.SOURCE_REMOVE
+            try:
+                result = future.result()
+            except Exception as error:  # noqa: BLE001 - report, never crash the UI
+                Toast.show(self.host, "Refresh failed: %s" % error, kind="error")
+                return GLib.SOURCE_REMOVE
+            if token != self.generation:
+                return GLib.SOURCE_REMOVE  # a newer sample is already in flight
+            self.snapshot = result
+            if self.selected and not self._still_present():
+                self.selected = None
+            self._render()
+            Toast.show(self.host, "Updated from live sources" if result.mode == "live"
+                       else "Updated from available sources", kind="done")
+            return GLib.SOURCE_REMOVE
+
+        self.executor.submit(operation).add_done_callback(
+            lambda future: GLib.idle_add(done, future))
+
+    def _still_present(self) -> bool:
+        page = next(p for p in PAGES if p.key == self.place)
+        return any(item.key == self.selected.key for item in
+                   page.items(self.snapshot))
+
+    def export(self) -> None:
+        path = Path(GLib.get_user_data_dir()) / "juno" / "snapshot.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self.snapshot.to_dict(redact=True), indent=2))
+        Toast.show(self.host, "Redacted snapshot exported", kind="saved")
+
+    def copy(self) -> None:
+        health = self.snapshot.health
+        summary = ("%s — %s: %d units, %d failed, %d restarts" %
+                   (self.snapshot.identity.hostname or "Juno", health.label,
+                    health.units_total, health.units_failed, health.restarts))
+        display = Gdk.Display.get_default()
+        if display is not None:
+            display.get_clipboard().set_text(summary)
+        Toast.show(self.host, "Summary copied", kind="copied")
+
+    def _close(self, *_args) -> bool:
+        self.closed = True
+        self.executor.shutdown(wait=False, cancel_futures=True)
+        global _ACTIVE
+        _ACTIVE = None
+        return False

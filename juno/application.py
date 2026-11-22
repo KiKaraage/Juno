@@ -16,7 +16,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, GLib, Graphene, Gtk  # noqa: E402
 
 from . import APP_ID  # noqa: E402
-from .window import JunoWindow  # noqa: E402
+from .window import PAGES, JunoWindow  # noqa: E402
 
 
 class JunoApp(Adw.Application):
@@ -27,8 +27,18 @@ class JunoApp(Adw.Application):
     def do_activate(self) -> None:
         if self.window is None:
             self.window = JunoWindow(self)
+        size_from_env(self.window)
         self.window.present()
         maybe_screenshot(self.window)
+
+
+def size_from_env(window: Gtk.Window) -> None:
+    """Pin the window size for reproducible local screenshots."""
+    width = os.environ.get("JUNO_WIDTH")
+    height = os.environ.get("JUNO_HEIGHT")
+    if width and height:
+        window.set_size_request(int(width), int(height))
+        window.set_default_size(int(width), int(height))
 
 
 def screenshot(window: Gtk.Window, path: str) -> None:
@@ -36,19 +46,30 @@ def screenshot(window: Gtk.Window, path: str) -> None:
     width, height = window.get_width(), window.get_height()
     snapshot = Gtk.Snapshot()
     Gtk.WidgetPaintable.new(window).snapshot(snapshot, width, height)
+    node = snapshot.to_node()
+    if node is None:
+        return False
     texture = window.get_renderer().render_texture(
-        snapshot.to_node(), Graphene.Rect().init(0, 0, width, height)
+        node, Graphene.Rect().init(0, 0, width, height)
     )
     texture.save_to_png(path)
+    return True
 
 
 def maybe_screenshot(window: JunoWindow) -> None:
     path = os.environ.get("JUNO_SHOT")
     if not path:
         return
-    width = int(os.environ.get("JUNO_WIDTH", "1024"))
-    height = int(os.environ.get("JUNO_HEIGHT", "760"))
-    window.set_default_size(width, height)
+    place = os.environ.get("JUNO_PLACE")
+    if place:
+        window.show_place(place)
+    wanted = os.environ.get("JUNO_SELECT")
+    if wanted:
+        page = next(p for p in PAGES if p.key == window.place)
+        for item in page.items(window.snapshot):
+            if wanted in (item.key, item.title):
+                window.select(item)
+                break
 
     def capture():
         screenshot(window, path)

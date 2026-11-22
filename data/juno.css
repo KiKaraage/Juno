@@ -27,6 +27,9 @@
   border-radius: 999px;
   background: @luma_accent;
 }
+.juno-leader-fill.good { background: @luma_good; }
+.juno-leader-fill.warn { background: @luma_mark_yellow; }
+.juno-leader-fill.bad { background: @luma_mark_red; }
 .juno-leader-value { font-variant-numeric: tabular-nums; }
 
 /* A small bar drawn as Juno content (no chart part exists in runtime 44). */

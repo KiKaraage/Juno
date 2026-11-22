@@ -1,0 +1,121 @@
+"""Apps: installed Flatpaks, live scopes and session footprints."""
+from __future__ import annotations
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk  # noqa: E402
+from luma_appkit import Card, CountBadge  # noqa: E402
+
+from ..model import AppFootprint, Snapshot  # noqa: E402
+from ..widgets import (Item, column, facts, format_bytes, format_ns,  # noqa: E402
+                       format_seconds, format_time, heading, item_row,
+                       leader, pill, row, select_list, text)
+from .base import Page, matches  # noqa: E402
+
+
+class AppsPage(Page):
+    key = "apps"
+    title = "Apps"
+    icon = "grid-2x2"
+
+    @staticmethod
+    def _tone(app: AppFootprint) -> str:
+        if app.errors:
+            return "bad"
+        if app.running:
+            return "good"
+        return "off"
+
+    def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
+        result = []
+        for app in snapshot.apps:
+            if filter == "running" and not app.running:
+                continue
+            if filter == "errors" and not app.errors:
+                continue
+            if filter == "attention" and not (app.running or app.errors):
+                continue
+            if not matches(query, app.app_id, app.name, app.scope):
+                continue
+            result.append(Item("app", app.app_id, app.name or app.app_id, app.app_id,
+                               format_bytes(app.memory_peak) if app.memory_peak else "—",
+                               self._tone(app)))
+        return result
+
+    def render(self, snapshot: Snapshot, query: str, filter: str,
+               selected: Item | None) -> Gtk.Widget:
+        page = column(14)
+        page.set_margin_start(24)
+        page.set_margin_end(24)
+        page.set_margin_top(24)
+        page.set_margin_bottom(96)
+
+        running = [a for a in snapshot.apps if a.running and a.memory_peak]
+        if running:
+            top = sorted(running, key=lambda a: a.memory_peak, reverse=True)[:6]
+            peak = max(a.memory_peak for a in top) or 1
+            section = column(6)
+            section.append(heading("Running footprints", len(top)))
+            values = {a.app_id: a.memory_peak for a in top}
+            section.append(select_list(
+                [Item("app", a.app_id, a.name or a.app_id, a.app_id,
+                      format_bytes(values[a.app_id])) for a in top],
+                self._pick, selected,
+                lambda item: leader(item.title, item.meta,
+                                    values.get(item.key, 0) / peak, tone="good")))
+            page.append(Card(child=section))
+
+        sessions = [a for a in snapshot.apps if a.wall_seconds]
+        if sessions:
+            section = column(6)
+            section.append(heading("Recent sessions", len(sessions)))
+            for app in sorted(sessions, key=lambda a: -a.wall_seconds)[:6]:
+                line = row(10)
+                line.append(text(app.name or app.app_id, "row-title"))
+                line.set_hexpand(True)
+                line.append(text(format_seconds(app.wall_seconds), "caption", muted=True))
+                line.append(CountBadge(app.errors, attention=bool(app.errors)))
+                section.append(line)
+            page.append(Card(child=section))
+
+        items = self.items(snapshot, query, filter)
+        section = column(6)
+        section.append(heading("Installed apps", len(items)))
+        section.append(select_list(items, self._pick, selected, item_row, label="Apps"))
+        page.append(Card(child=section))
+        return page
+
+    @staticmethod
+    def _pick(item: Item) -> None:
+        from ..window import active_window
+        window = active_window()
+        if window:
+            window.select(item)
+
+    def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
+        body = column(10)
+        if selected is None or selected.kind != "app":
+            body.append(text("Select an app to see its footprint.", "body", muted=True))
+            return body
+        app = next((a for a in snapshot.apps if a.app_id == selected.key), None)
+        body.append(text(selected.title, "title-2", wrap=True))
+        if app is None:
+            return body
+        state = pill("Running" if app.running else "Not running",
+                     "good" if app.running else "off")
+        body.append(state)
+        body.append(Card(child=facts([
+            ("Application ID", app.app_id),
+            ("Scope", app.scope or "—"),
+            ("CPU since boot", format_ns(app.cpu_ns)),
+            ("CPU peak session", format_ns(app.cpu_peak_ns)),
+            ("Memory current", format_bytes(app.memory_current)),
+            ("Memory peak", format_bytes(app.memory_peak)),
+            ("IO read", format_bytes(app.io_read_bytes)),
+            ("Tasks", app.tasks),
+            ("Started", format_time(app.started)),
+            ("Last session", format_seconds(app.wall_seconds) if app.wall_seconds else "—"),
+            ("Log errors", app.errors),
+        ])))
+        return body

@@ -1,0 +1,221 @@
+"""Juno's own content widgets.
+
+Only content is drawn here: cards, rows and small charts. Surfaces that are
+LumaUI parts (buttons, bars, insets, badges, pills, toasts, panes) are used
+directly by the pages and the window shell.
+"""
+from __future__ import annotations
+
+import datetime
+from dataclasses import dataclass
+from typing import Callable, Iterable, Sequence
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Pango", "1.0")
+from gi.repository import Gtk, Pango  # noqa: E402
+from luma_appkit import (  # noqa: E402
+    Card, CountBadge, Selection, StatusPill, TwoColumnInset, TypeLabel,
+    apply_type, lumaui_icon,
+)
+
+
+@dataclass(frozen=True)
+class Item:
+    """A selectable thing shown in a page and described in the details pane."""
+    kind: str
+    key: str
+    title: str
+    subtitle: str = ""
+    meta: str = ""
+    status: str = ""
+
+
+def column(spacing: int = 10, **props) -> Gtk.Box:
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing, **props)
+
+
+def row(spacing: int = 8, **props) -> Gtk.Box:
+    return Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing, **props)
+
+
+def text(value: str, role: str = "body", *, muted: bool = False,
+         wrap: bool = False, weight: int | None = None) -> TypeLabel:
+    label = TypeLabel(str(value), role=role, wrap=wrap, weight=weight)
+    if muted:
+        apply_type(label.label, role, muted=True)
+    return label
+
+
+def heading(value: str, count: int | None = None) -> Gtk.Box:
+    line = row(8)
+    line.append(text(value, "title-2"))
+    if count is not None:
+        badge = CountBadge(count)
+        badge.set_valign(Gtk.Align.CENTER)
+        line.append(badge)
+    return line
+
+
+def card(child: Gtk.Widget, *, padded: bool = True) -> Card:
+    return Card(child=child, padded=padded)
+
+
+def facts(pairs: Sequence[tuple[str, object]]) -> TwoColumnInset:
+    """A two-column fact grid; collapses to one column when narrow."""
+    inset = TwoColumnInset()
+    from .window import active_window
+    owner = active_window()
+    if owner is not None and owner.phone:
+        inset.set_columns(1)
+    for name, value in pairs:
+        inset.append(text(name, "label", muted=True))
+        inset.append(text(_display(value), "body"))
+    return inset
+
+
+def _display(value: object) -> str:
+    if value is None or value == "":
+        return "—"
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    return str(value)
+
+
+def fact_line(name: str, value: object, *, wide: bool = False) -> Gtk.Box:
+    line = row(10)
+    name_label = text(name, "label", muted=True)
+    name_label.set_size_request(116 if not wide else 0, -1)
+    line.append(name_label)
+    value_label = text(_display(value), "body")
+    value_label.set_hexpand(True)
+    line.append(value_label)
+    line.add_css_class("juno-fact-row")
+    return line
+
+
+def leader(name: str, value: str, fraction: float, *, tone: str = "accent",
+           key: str = "") -> Gtk.Box:
+    """One resource leaderboard row: label, track, number."""
+    line = row(10)
+    line.add_css_class("juno-leader")
+    title = text(name, "row-title")
+    title.set_hexpand(True)
+    title.label.set_ellipsize(Pango.EllipsizeMode.END)
+    line.append(title)
+    track = Gtk.Box(css_classes=["juno-leader-track"], hexpand=True)
+    fill = Gtk.Box(css_classes=["juno-leader-fill"])
+    fill.set_size_request(max(2, int(120 * min(1.0, max(0.0, fraction)))), -1)
+    if tone in ("good", "warn", "bad"):
+        fill.add_css_class(tone)
+    track.append(fill)
+    line.append(track)
+    line.append(text(value, "caption"))
+    line.set_name(key)
+    return line
+
+
+def spark(values: Sequence[float], *, tone: str = "") -> Gtk.Box:
+    """A tiny bar chart drawn as content: runtime 44 has no Sparkline part."""
+    strip = row(3)
+    strip.add_css_class("juno-bars")
+    strip.set_size_request(-1, 26)
+    strip.set_valign(Gtk.Align.END)
+    peak = max((abs(v) for v in values), default=0) or 1
+    for value in values[-28:]:
+        bar = Gtk.Box(css_classes=["juno-bar"])
+        if tone in ("good", "warn", "bad"):
+            bar.add_css_class(tone)
+        height = max(2, int(26 * abs(value) / peak))
+        bar.set_size_request(4, height)
+        bar.set_valign(Gtk.Align.END)
+        strip.append(bar)
+    return strip
+
+
+def pill(label: str, tone: str = "") -> StatusPill:
+    kind = {"good": "online", "warn": "syncing", "bad": "error",
+            "off": "offline", "busy": "syncing"}.get(tone, "offline")
+    return StatusPill(kind, label)
+
+
+def dot(tone: str = "") -> Gtk.Box:
+    item = Gtk.Box(css_classes=["juno-dot"])
+    if tone:
+        item.add_css_class(tone)
+    item.set_valign(Gtk.Align.CENTER)
+    return item
+
+
+def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
+                selected: Item | None, render: Callable[[Item], Gtk.Widget],
+                *, label: str = "Results") -> Gtk.Widget:
+    """A LumaUI-styled selection list of our own rows."""
+    listing = Selection.apply(Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE))
+    listing.set_name(label)
+    chosen = None
+    for item in items:
+        row_widget = Gtk.ListBoxRow(child=render(item))
+        row_widget.item = item
+        if selected and (selected.kind, selected.key) == (item.kind, item.key):
+            chosen = row_widget
+        listing.append(row_widget)
+    if chosen is not None:
+        listing.select_row(chosen)
+    listing.connect("row-activated", lambda _list, r: on_activate(r.item))
+    if not listing.get_first_child():
+        return text("Nothing here.", "body", muted=True)
+    return listing
+
+
+def item_row(item: Item) -> Gtk.Box:
+    line = row(10)
+    line.add_css_class("juno-row-card")
+    line.append(dot(item.status))
+    words = column(2)
+    words.append(text(item.title, "row-title"))
+    if item.subtitle:
+        words.append(text(item.subtitle, "row-subtitle", muted=True, wrap=True))
+    words.set_hexpand(True)
+    line.append(words)
+    if item.meta:
+        line.append(text(item.meta, "caption", muted=True))
+    return line
+
+
+def icon(name: str) -> Gtk.Image:
+    image = Gtk.Image.new_from_icon_name(lumaui_icon(name))
+    image.set_valign(Gtk.Align.CENTER)
+    return image
+
+
+def format_bytes(value: int | float) -> str:
+    number = float(value or 0)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if abs(number) < 1024 or unit == "TiB":
+            return "%d %s" % (number, unit) if unit == "B" else "%.1f %s" % (number, unit)
+        number /= 1024
+    return "0 B"
+
+
+def format_ns(nanoseconds: int | float) -> str:
+    seconds = float(nanoseconds or 0) / 1_000_000_000
+    return format_seconds(seconds)
+
+
+def format_seconds(seconds: float) -> str:
+    value = float(seconds or 0)
+    if value < 1:
+        return "%d ms" % int(value * 1000)
+    if value < 60:
+        return "%.1f s" % value
+    if value < 3600:
+        return "%d:%02d" % (int(value // 60), int(value % 60))
+    return "%dh %dmin" % (int(value // 3600), int((value % 3600) // 60))
+
+
+def format_time(timestamp: float) -> str:
+    if not timestamp:
+        return "—"
+    return datetime.datetime.fromtimestamp(timestamp).strftime("%H:%M:%S")
