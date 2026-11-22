@@ -190,8 +190,10 @@ refresh whose visible content is unchanged skips rendering entirely. The
 headless harness does not create widgets, so these numbers show no attributable
 A6 effect and differ from A3 only by run-to-run noise. The row plan is covered
 by `tests/test_reconcile.py`, where a no-change refresh reuses every row and an
-append adds exactly one. Widget updates per poll, main-thread time and the
-sandbox half remain unmeasured here; they need the local GTK loop.
+append adds exactly one. Reused rows are reordered by a rank key and
+`invalidate_sort()`, so a leaderboard can change order without recreating its
+rows. Widget updates per poll, main-thread time and the sandbox half remain
+unmeasured here; they need the local GTK loop.
 
 ### Results: 2026-11-22 16:39 UTC (after A8)
 

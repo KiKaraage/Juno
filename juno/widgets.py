@@ -166,6 +166,11 @@ def dot(tone: str = "") -> Gtk.Box:
 _LISTINGS: dict[str, Gtk.ListBox] = {}
 
 
+def _rank_sort(a: Gtk.ListBoxRow, b: Gtk.ListBoxRow) -> int:
+    left, right = getattr(a, "rank", 0), getattr(b, "rank", 0)
+    return (left > right) - (left < right)
+
+
 def _walk_rows(listing: Gtk.ListBox):
     child = listing.get_first_child()
     while child is not None:
@@ -197,11 +202,15 @@ def _reconcile_listing(listing: Gtk.ListBox, items: Iterable[Item],
         if row_widget is None:
             row_widget = Gtk.ListBoxRow(child=render(item))
             row_widget.item = item
-            listing.insert(row_widget, position)
+            row_widget.rank = position
+            listing.append(row_widget)
         elif row_widget.item != item:
             row_widget.set_child(render(item))
             row_widget.item = item
+        row_widget.rank = position
         position += 1
+    # Reordering is a rank change, not a new row: no widget is recreated.
+    listing.invalidate_sort()
 
 
 def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
@@ -221,9 +230,11 @@ def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
     if listing is None:
         listing = Selection.apply(Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE))
         listing.set_name(label)
-        for item in items:
+        listing.set_sort_func(_rank_sort)
+        for position, item in enumerate(items):
             row_widget = Gtk.ListBoxRow(child=render(item))
             row_widget.item = item
+            row_widget.rank = position
             listing.append(row_widget)
         listing.connect("row-activated", lambda _list, r: on_activate(r.item))
         if key:
