@@ -4,10 +4,11 @@ from __future__ import annotations
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk  # noqa: E402
-from luma_appkit import Card, CountBadge  # noqa: E402
+gi.require_version("Pango", "1.0")
+from gi.repository import Gtk, Pango  # noqa: E402
+from luma_appkit import Card, CountBadge, Inset  # noqa: E402
 
-from ..model import LogPattern, Snapshot  # noqa: E402
+from ..model import LogEntry, LogPattern, Snapshot  # noqa: E402
 from ..widgets import (Item, column, fact_line, facts, format_time, heading,  # noqa: E402
                        item_row, pill, row, select_list, text)
 from .base import Page, matches  # noqa: E402
@@ -44,6 +45,29 @@ class LogsPage(Page):
                                pattern.unit, "%d×" % pattern.count, self._tone(pattern)))
         return result
 
+    @staticmethod
+    def _entry_row(entry: LogEntry) -> Gtk.Widget:
+        """One line of the log-entry timeline: time, level, unit, message."""
+        line = row(10)
+        line.add_css_class("juno-log-entry")
+        line.append(text(format_time(entry.t), "caption", muted=True))
+        level = "ERROR" if entry.priority <= 3 else "WARN" if entry.priority <= 4 else "INFO"
+        tone = "bad" if entry.priority <= 3 else "warn" if entry.priority <= 4 else "good"
+        flag = text(level, "label", muted=(entry.priority > 4))
+        flag.label.set_size_request(40, -1)
+        flag.add_css_class("juno-log-level")
+        flag.add_css_class(tone)
+        line.append(flag)
+        unit = text(entry.unit or entry.identifier or "system", "caption", muted=True)
+        unit.label.set_size_request(120, -1)
+        line.append(unit)
+        message = text(entry.message, "body")
+        message.set_hexpand(True)
+        message.label.set_ellipsize(Pango.EllipsizeMode.END)
+        message.label.set_tooltip_text(entry.message)
+        line.append(message)
+        return line
+
     def render(self, snapshot: Snapshot, query: str, filter: str,
                selected: Item | None) -> Gtk.Widget:
         page = column(14)
@@ -53,16 +77,33 @@ class LogsPage(Page):
         page.set_margin_bottom(96)
 
         section = column(6)
-        label = heading("Log noise", len(snapshot.patterns))
-        label.append(text("Repeated templates become cards.", "caption", muted=True))
-        section.append(label)
+        section.append(heading("Message patterns", len(snapshot.patterns)))
+        # The hint sits on its own line: in the heading row it competes with
+        # the title and count and gets ellipsized in a narrow island.
+        section.append(text("Repeated templates become cards.", "caption", muted=True))
         items = self.items(snapshot, query, filter)
         section.append(select_list(items, self._pick, selected, item_row,
                                    label="Log patterns"))
         page.append(Card(child=section))
 
+        entries = [e for e in snapshot.logs
+                   if not query or matches(query, e.message, e.unit, e.identifier)]
+        if filter == "errors":
+            entries = [e for e in entries if e.error]
+        live = column(6)
+        live.append(heading("Log entries", len(entries)))
+        live.append(text("Newest first, as the log sources deliver them.",
+                         "caption", muted=True))
+        well = Inset(padding="list")
+        for entry in entries[:24]:
+            well.append(self._entry_row(entry))
+        if not entries:
+            well.append(text("No log entries in this snapshot.", "body", muted=True))
+        live.append(well)
+        page.append(Card(child=live))
+
         timeline = column(6)
-        timeline.append(heading("Event timeline", len(snapshot.timeline)))
+        timeline.append(heading("Event highlights", len(snapshot.timeline)))
         events = column(6)
         for event in snapshot.timeline[:16]:
             if query and not matches(query, event.label, event.unit, event.detail):

@@ -33,6 +33,11 @@
 .juno-bar.warn { background: @luma_mark_yellow; }
 .juno-bar.bad { background: @luma_mark_red; }
 
+/* Log-entry timeline: columns inside a LumaUI list inset. */
+.juno-log-entry { padding: 5px 8px; }
+.juno-log-level.bad { color: @luma_mark_red; }
+.juno-log-level.warn { color: @luma_mark_yellow; }
+
 /* Status hints on our own rows. */
 .juno-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background: @luma_muted; }
 .juno-dot.good { background: @luma_good; }
