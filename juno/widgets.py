@@ -134,7 +134,12 @@ def stat_cell(name: str, value: object, *, role: str = "numeric") -> Gtk.Box:
     label.label.set_ellipsize(Pango.EllipsizeMode.END)
     label.label.set_tooltip_text(name)
     cell.append(label)
-    cell.append(text(_display(value), role))
+    shown = _display(value)
+    body = text(shown, "body" if is_narrow() and role == "numeric" else role)
+    if is_narrow():
+        body.label.set_ellipsize(Pango.EllipsizeMode.END)
+        body.label.set_tooltip_text(shown)
+    cell.append(body)
     return cell
 
 
@@ -507,6 +512,18 @@ def format_bytes(value: int | float) -> str:
 def format_ns(nanoseconds: int | float) -> str:
     seconds = float(nanoseconds or 0) / 1_000_000_000
     return format_seconds(seconds)
+
+
+def format_duration(seconds: float) -> str:
+    """A measured duration with explicit units, unlike a clock time."""
+    value = float(seconds or 0)
+    if value < 60:
+        return "%d s" % int(value)
+    minutes = int(value // 60)
+    rest = int(value % 60)
+    if minutes < 60:
+        return "%d min %d s" % (minutes, rest)
+    return "%d h %d min" % (minutes // 60, minutes % 60)
 
 
 def format_seconds(seconds: float) -> str:

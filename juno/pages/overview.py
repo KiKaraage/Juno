@@ -272,11 +272,16 @@ class OverviewPage(Page):
         for info in snapshot.boots[:2]:
             duration = info.time_to_graphical
             cells.append(stat_cell("Time to graphical",
-                                   format_seconds(duration) if duration else "—"))
+                                   format_duration(duration) if duration else "—"))
             for name, when in info.slowest[:4]:
                 cells.append(stat_cell(name, "at " + format_time(when)))
         if cells:
-            section.append(card_grid(cells))
+            if is_narrow():
+                section.append(OverviewPage._boot_rows(snapshot))
+            else:
+                section.append(card_grid(cells[:1]))
+                section.append(text("Slowest units, time of day", "caption", muted=True))
+                section.append(card_grid(cells[1:]))
         else:
             section.append(text("No boot metrics in this snapshot.", "body", muted=True))
         if any(info.clock_stepped and info.time_to_graphical is None
@@ -284,6 +289,30 @@ class OverviewPage(Page):
             section.append(text("Clock changed during boot; boot timing unavailable.",
                                 "body", muted=True))
         return Card(child=section)
+
+    @staticmethod
+    def _boot_rows(snapshot: Snapshot) -> Gtk.Widget:
+        box = column(2)
+        for info in snapshot.boots[:2]:
+            duration = info.time_to_graphical
+            line = row(8)
+            label = text("Time to graphical", "label", muted=True)
+            label.set_hexpand(True)
+            line.append(label)
+            line.append(text(format_duration(duration) if duration else "—", "body"))
+            line.add_css_class("juno-fact-row")
+            box.append(line)
+            gap = Gtk.Box(height_request=10)
+            box.append(gap)
+            for name, when in info.slowest[:4]:
+                line = row(8)
+                label = text(name, "label", muted=True)
+                label.set_hexpand(True)
+                line.append(label)
+                line.append(text(format_time(when), "body"))
+                line.add_css_class("juno-fact-row")
+                box.append(line)
+        return box
 
     def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
         body = column(10)
