@@ -7,6 +7,8 @@ description: Turn a selectable list row into aligned table columns in a LumaUI I
 
 **Trigger:** A page's selectable rows need several numeric and text columns, the rendered cells stay stale after a refresh, or a table fits the desktop island but clips at 360 px.
 
+Pair this with `juno-widget-logic-check`. That skill sets up the one-off `run-app` environment needed to import `luma_appkit` and construct `JunoWindow`; the checks below assume it.
+
 ## Lesson
 
 Build one cell line and use it twice. A static table (`juno/widgets.py:table_rows`) and a row inside `select_list()` must share the same builder, here `table_line()`. Otherwise header alignment and body alignment drift as soon as one changes.
@@ -21,7 +23,7 @@ Do not invent rows for a fixture. When the model stores bounded references to re
 
 ## Verify
 
-- Functional check under the `run-app` environment (see `juno-widget-logic-check`): assert one header plus N keyed rows, and that every body row has identical `get_size_request()` widths.
+- Run the functional check with the `juno-widget-logic-check` harness: assert one header plus N keyed rows, and that every body row has identical `get_size_request()` widths.
 - `TypeLabel` has no `get_width_request()`; use `cell.get_size_request()[0]`.
 - For a `Gtk.ListBox`, walk direct children with `get_first_child()` / `get_next_sibling()`. `descendants()` returns cells too and breaks row counts.
 - Re-render after setting the phone tier and clearing the listing cache, then assert the smaller column set.
