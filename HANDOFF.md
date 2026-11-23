@@ -56,6 +56,7 @@ Copy the "Next session prompt" below into a fresh OpenCode session opened at `/v
 - Privacy is folded into the Data sources card; no standalone Privacy card remains.
 - H14 remains a labelled best-effort desktop-file provider with a visible match method; it never replaces the Flatpak scope mapping.
 - Loop decision: waves 0 to 3 run locally, milestone 8 comes after them, then wave 4 (H14 mapping and H16 sandbox measurement).
+- Three local skills were updated or added for gotchas found in this milestone: `screenshot-capture` (measured 8 s place-change delay, grown panels absent from offscreen PNGs), `juno-widget-logic-check` (verify widget state outside the headless unit suite), and `process-kill-safe-match` (avoid `pkill -f` killing the invoking shell).
 
 ## Local dev loop
 
