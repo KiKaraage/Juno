@@ -26,6 +26,19 @@ class StatusNounTests(unittest.TestCase):
         self.assertEqual(SourceStatus("x", True).noun, "records")
 
 
+class JournalStatusTests(unittest.TestCase):
+    def test_empty_journal_is_not_reported_live(self):
+        result = Sources(FakeRunner({"journalctl": (0, "", "")})).journal()
+        self.assertFalse(result.status.ok)
+        self.assertEqual(result.status.mode, "unavailable")
+        self.assertIn("no journal entries", result.status.detail)
+
+    def test_empty_incremental_read_stays_live(self):
+        result = Sources(FakeRunner({"journalctl": (0, "", "")})).journal(
+            after_cursor="cursor-1")
+        self.assertTrue(result.status.ok)
+
+
 class FakeRunner:
     def __init__(self, replies: dict[str, tuple[int, str, str]] | None = None) -> None:
         self.replies = replies or {}

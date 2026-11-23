@@ -410,6 +410,9 @@ class Sources:
             cursor = last or safe_cursor
         self.cursor = cursor
         status = self._status(name, code, err, len(entries))
+        if code == 0 and not lines_seen and not after_cursor:
+            status = replace(status, ok=False, mode="unavailable",
+                             detail="no journal entries available")
         if invalid:
             status.detail = "invalid cursor ignored; " + status.detail
         if over_budget:
