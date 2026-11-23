@@ -83,6 +83,14 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn('"Top %d of %d states"', source)
         self.assertNotIn("CountBadge(count)", source)
 
+    def test_flapping_tracker_uses_aligned_columns(self):
+        source = (ROOT / "juno/pages/units.py").read_text()
+        self.assertIn('("Unit", 240, "row-title")', source)
+        self.assertIn('("Changes/h", 80, "numeric")', source)
+        self.assertIn("def _flapping_compact", source)
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("def table_rows", widgets)
+
 
 if __name__ == "__main__":
     unittest.main()
