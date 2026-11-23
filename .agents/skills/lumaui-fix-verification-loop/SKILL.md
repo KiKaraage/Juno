@@ -12,7 +12,7 @@ description: Verify visual UI fixes with env-driven screenshots at multiple widt
 1. Capture the failure geometry. The max-width bug appeared only at a wide window; a clipped first row appeared in the phone drawer and at desktop; a hidden details state needed a forced error. Capture smallest width, largest width and the specific toggled or forced state.
 2. Force states that are hard to reach. For loading, error and selection layouts, a tiny debug subclass that sets the state and calls `_render()` before capture is faster than clicking through a live app.
 3. Read the image. Confirm the change landed. A clamp fix looked correct in code but a later `set_child()` had replaced it, and only a screenshot exposed it.
-4. Run the contract checks. For Luma apps: `luma lint`, `luma inspect` with `errors: []`, `luma test`, plus the unit suite. Static contracts do not catch visual clipping and screenshots do not catch semantic regressions.
+4. Run the contract checks. For Luma apps: `luma lint`, `luma inspect` with `errors: []`, `luma test`, plus the unit suite. Static contracts do not catch visual clipping and screenshots do not catch semantic regressions. On this host, `flatpak run --command=luma --filesystem=home org.projectluma.Sdk//44 lint` can fail before any check with `bwrap: Can't find source path /run/user/1000/doc/by-app/org.projectluma.Sdk`. Create that directory once with `mkdir -p /run/user/1000/doc/by-app/org.projectluma.Sdk` and rerun; it is runtime setup, not an app defect.
 
 ## Delegate to the specific skills
 
