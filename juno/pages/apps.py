@@ -5,12 +5,13 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
-from luma_appkit import Card, CountBadge  # noqa: E402
+from luma_appkit import Card, CountBadge, ListEmptyState  # noqa: E402
 
+from ..derive import started_in_boot  # noqa: E402
 from ..model import AppFootprint, Snapshot  # noqa: E402
-from ..widgets import (Item, column, facts, format_bytes, format_ns,  # noqa: E402
-                       format_seconds, format_time, heading, item_row,
-                       leader, pill, row, select_list, text)
+from ..widgets import (Item, collapsible_section, column, facts, format_bytes,  # noqa: E402
+                       format_ns, format_seconds, format_time, heading,
+                       item_row, leader, pill, row, select_list, text)
 from .base import Page, matches, note  # noqa: E402
 
 
@@ -21,6 +22,9 @@ class AppsPage(Page):
     filters = (("all", "Everything", "list"),
                ("running", "Running", "check"),
                ("errors", "With errors", "triangle-alert"))
+
+    def __init__(self) -> None:
+        self._installed_open = False
 
     @staticmethod
     def _tone(app: AppFootprint) -> str:
@@ -54,12 +58,15 @@ class AppsPage(Page):
         page.set_margin_top(24)
         page.set_margin_bottom(96)
 
-        running = [a for a in snapshot.apps if a.running and a.memory_peak]
-        if running:
-            top = sorted(running, key=lambda a: a.memory_peak, reverse=True)[:6]
+        active = [a for a in snapshot.apps if a.running]
+        top = sorted(active, key=lambda a: a.memory_peak, reverse=True)[:6]
+        section = column(6)
+        section.append(heading("Active apps", len(active)))
+        if len(active) > len(top):
+            section.append(text("Showing top %d by memory" % len(top),
+                                "caption", muted=True))
+        if top:
             peak = max(a.memory_peak for a in top) or 1
-            section = column(6)
-            section.append(heading("Running footprints", len(top)))
             values = {a.app_id: a.memory_peak for a in top}
             section.append(select_list(
                 [Item("app", a.app_id, a.name or a.app_id, a.app_id,
@@ -67,29 +74,45 @@ class AppsPage(Page):
                 self._pick, selected,
                 lambda item: leader(item.title, item.meta,
                                     values.get(item.key, 0) / peak, tone="good"),
-                key="apps-footprints", empty_text=note("list", snapshot)))
-            page.append(Card(child=section))
+                key="apps-active", empty_text=note("list", snapshot)))
+        else:
+            section.append(ListEmptyState("No active apps in this snapshot."))
+        page.append(Card(child=section))
 
-        sessions = [a for a in snapshot.apps if a.wall_seconds]
-        if sessions:
-            section = column(6)
-            section.append(heading("Recent sessions", len(sessions)))
-            for app in sorted(sessions, key=lambda a: -a.wall_seconds)[:6]:
+        opened = started_in_boot(snapshot.apps, snapshot.boots, snapshot.boot_id)
+        section = column(6)
+        section.append(heading("Opened during this boot", len(opened)))
+        recent = sorted(opened, key=lambda a: -a.started)[:6]
+        if recent:
+            for app in recent:
                 line = row(10)
+                line.append(text(format_time(app.started), "caption", muted=True))
                 line.append(text(app.name or app.app_id, "row-title"))
                 line.set_hexpand(True)
-                line.append(text(format_seconds(app.wall_seconds), "caption", muted=True))
+                if app.wall_seconds:
+                    line.append(text(format_seconds(app.wall_seconds), "caption", muted=True))
                 line.append(CountBadge(app.errors, attention=bool(app.errors)))
                 section.append(line)
-            page.append(Card(child=section))
+        else:
+            boot = next((b for b in snapshot.boots if b.boot_id == snapshot.boot_id), None)
+            section.append(ListEmptyState(
+                "No app starts recorded in this boot." if boot and boot.kernel_start
+                else "Boot times are unavailable in this snapshot."))
+        page.append(Card(child=section))
 
         items = self.items(snapshot, query, filter)
         section = column(6)
-        section.append(heading("Installed apps", len(items)))
-        section.append(select_list(items, self._pick, selected, item_row, label="Apps",
-                                   key="apps-installed", empty_text=note("list", snapshot)))
+        section.append(collapsible_section(
+            "Installed Flatpak apps",
+            select_list(items, self._pick, selected, item_row, label="Apps",
+                        key="apps-installed", empty_text=note("list", snapshot)),
+            open=self._installed_open, count=len(items),
+            on_toggle=self._set_installed_open))
         page.append(Card(child=section))
         return page
+
+    def _set_installed_open(self, opened: bool) -> None:
+        self._installed_open = opened
 
     @staticmethod
     def _pick(item: Item) -> None:

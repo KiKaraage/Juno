@@ -10,8 +10,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, build_connectivity,  # noqa: E402
                          build_patterns, build_security, build_timeline,
-                         classify_units, lifecycle_bucket)
-from juno.model import LogEntry, Unit, merge_logs  # noqa: E402
+                         classify_units, lifecycle_bucket, started_in_boot)
+from juno.model import AppFootprint, BootInfo, LogEntry, Unit, merge_logs  # noqa: E402
 
 
 def entry(index: int, *, unit: str = "unit.service", message: str = "") -> LogEntry:
@@ -76,6 +76,28 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual([u.name for u in grouped["not-active"]], ["inactive.service"])
         self.assertEqual([u.name for u in grouped["inactive"]], ["masked.service"])
         self.assertEqual(sum(len(v) for v in grouped.values()), len(units))
+
+
+class BootScopeTests(unittest.TestCase):
+    boots = [BootInfo("boot-a", kernel_start=100.0, graphical=150.0)]
+
+    def test_only_starts_after_kernel_are_kept(self):
+        apps = [
+            AppFootprint("new", started=120.0),
+            AppFootprint("old", started=90.0),
+            AppFootprint("unknown", started=0.0),
+        ]
+        self.assertEqual([a.app_id for a in started_in_boot(apps, self.boots, "boot-a")],
+                         ["new"])
+
+    def test_other_boots_are_not_scoped(self):
+        apps = [AppFootprint("new", started=120.0)]
+        self.assertEqual(started_in_boot(apps, self.boots, "boot-b"), [])
+
+    def test_missing_or_incomplete_boot_window_is_empty(self):
+        apps = [AppFootprint("new", started=120.0)]
+        self.assertEqual(started_in_boot(apps, [], "boot-a"), [])
+        self.assertEqual(started_in_boot(apps, [BootInfo("boot-a")], "boot-a"), [])
 
 
 class DerivedViewTests(unittest.TestCase):

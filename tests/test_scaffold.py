@@ -110,6 +110,15 @@ class ScaffoldTests(unittest.TestCase):
         widgets = (ROOT / "juno/widgets.py").read_text()
         self.assertIn("def collapsible_section", widgets)
 
+    def test_apps_sections_separate_active_boot_and_installed(self):
+        source = (ROOT / "juno/pages/apps.py").read_text()
+        self.assertIn('heading("Active apps", len(active))', source)
+        self.assertIn('heading("Opened during this boot", len(opened))', source)
+        self.assertIn('"Installed Flatpak apps"', source)
+        self.assertIn("started_in_boot(", source)
+        self.assertNotIn("Running footprints", source)
+        self.assertNotIn("Recent sessions", source)
+
 
 if __name__ == "__main__":
     unittest.main()

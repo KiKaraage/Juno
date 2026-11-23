@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 from typing import Iterable
 
 from . import model
-from .model import (Connectivity, LogEntry, LogPattern, SecurityEvent,
-                    TimelineEvent, Unit, entry_identity)
+from .model import (AppFootprint, BootInfo, Connectivity, LogEntry, LogPattern,
+                    SecurityEvent, TimelineEvent, Unit, entry_identity)
 
 LIFECYCLE_BUCKETS = (
     ("active", "Active"),
@@ -38,6 +38,15 @@ def classify_units(units: Iterable[Unit]) -> dict[str, list[Unit]]:
     for unit in units:
         buckets[lifecycle_bucket(unit)].append(unit)
     return buckets
+
+
+def started_in_boot(apps: Iterable[AppFootprint], boots: Iterable[BootInfo],
+                    boot_id: str) -> list[AppFootprint]:
+    """Apps whose recorded start falls inside the current boot's window."""
+    boot = next((b for b in boots if b.boot_id == boot_id), None)
+    if boot is None or not boot.kernel_start:
+        return []
+    return [app for app in apps if app.started and app.started >= boot.kernel_start]
 
 
 _TEMPLATE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
