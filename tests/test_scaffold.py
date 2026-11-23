@@ -141,6 +141,16 @@ class ScaffoldTests(unittest.TestCase):
         self.assertNotIn("Running footprints", source)
         self.assertNotIn("Recent sessions", source)
 
+    def test_phone_detail_page_uses_the_trail(self):
+        shell = (ROOT / "juno/window.py").read_text()
+        overview = (ROOT / "juno/pages/overview.py").read_text()
+        self.assertIn("self.detail_page", shell)
+        self.assertIn('Place("detail", item.title, (item.kind, item.key))', shell)
+        self.assertIn("def detail_body", shell)
+        self.assertIn("if self.detail_page is not None and self.trail.back():", shell)
+        self.assertIn("def _detail_page", overview)
+        self.assertIn("window.detail_body(self)", overview)
+
 
 if __name__ == "__main__":
     unittest.main()

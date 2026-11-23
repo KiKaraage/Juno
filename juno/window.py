@@ -96,6 +96,7 @@ class JunoWindow(AppWindow):
         self.filter = "all"
         self.range = "all"
         self.metric_page: str | None = None
+        self.detail_page: tuple[str, str] | None = None
         self.redaction = Redaction()
         self.details_wanted = True
         self.detail_lookup = "idle"          # idle | loading | error
@@ -237,7 +238,7 @@ class JunoWindow(AppWindow):
 
     def _render(self, *, refresh: bool = False) -> None:
         key = (self.place, self.query, self.filter, self.range, self._drawn_tier,
-               self.metric_page,
+               self.metric_page, self.detail_page,
                (self.selected.kind, self.selected.key) if self.selected else None)
         if (refresh and key == self._render_key and
                 self.snapshot.visible_equal(self._rendered_snapshot, scope=self.place)):
@@ -289,28 +290,29 @@ class JunoWindow(AppWindow):
         if self.foot.entry is not None and self.foot.entry.get_text() != self.query:
             self.foot.entry.set_text(self.query)
 
+    def detail_body(self, page: Page) -> Gtk.Widget:
+        """Facts or an honest state for the selection, shared by the pane and phone page."""
+        if self.selected is None or not self.details_wanted:
+            return TypeLabel("Nothing selected", role="body")
+        if self.detail_lookup == "loading":
+            return ListEmptyState("Looking up details…")
+        if self.detail_lookup == "error":
+            return EmptyState(
+                "Couldn't load details",
+                self.detail_error or "The source did not answer in time.",
+                lumaui_icon("circle-alert"),
+                primary=("Retry", self.retry_details), compact=True)
+        return page.details(self.snapshot, self.selected)
+
     def _details(self) -> None:
         page = next(p for p in PAGES if p.key == self.place)
         holder = self.details.body
         while (child := holder.get_first_child()) is not None:
             holder.remove(child)
+        holder.append(self.detail_body(page))
         if self.selected is None or not self.details_wanted:
-            holder.append(TypeLabel("Nothing selected", role="body"))
             self.details.show(open=False, subject=None)
-        elif self.detail_lookup == "loading":
-            holder.append(ListEmptyState("Looking up details…"))
-            self.details.show(open=True, subject=(self.selected.kind, self.selected.key))
-        elif self.detail_lookup == "error":
-            holder.append(EmptyState(
-                "Couldn't load details",
-                self.detail_error or "The source did not answer in time.",
-                lumaui_icon("circle-alert"),
-                primary=("Retry", self.retry_details), compact=True))
-            self.details.show(open=True, subject=(self.selected.kind, self.selected.key))
         else:
-            holder.append(page.details(self.snapshot, self.selected))
-            if holder.get_first_child() is None:
-                holder.append(ListEmptyState("No details available."))
             self.details.show(open=True, subject=(self.selected.kind, self.selected.key))
         self.details.set_visible(bool(self.selected) and not self.phone)
 
@@ -392,6 +394,7 @@ class JunoWindow(AppWindow):
 
     def _trail_changed(self, place: Place, _direction: str) -> None:
         self.metric_page = place.subject if place.view == "metric" else None
+        self.detail_page = place.subject if place.view == "detail" else None
         self._render()
 
     def open_metric_page(self, key: str) -> None:
@@ -438,6 +441,7 @@ class JunoWindow(AppWindow):
         changed = key != self.place
         self.place = key
         self.metric_page = None
+        self.detail_page = None
         self.trail.start(Place(key, next(p.title for p in PAGES if p.key == key)))
         self.selected = None
         self._cancel_refresh()
@@ -498,6 +502,8 @@ class JunoWindow(AppWindow):
         self.details_wanted = True
         self._clear_lookup()
         self._balance_chrome()
+        if self.phone and self.place == "overview":
+            self.trail.open(Place("detail", item.title, (item.kind, item.key)))
         if self._item_resolvable(item):
             self._render()
         else:
@@ -521,6 +527,8 @@ class JunoWindow(AppWindow):
         self.selected = None
         self._clear_lookup()
         self._balance_chrome()
+        if self.detail_page is not None and self.trail.back():
+            return
         self._render()
 
     def _details_closed(self) -> None:
@@ -648,6 +656,8 @@ class JunoWindow(AppWindow):
             self._finish_lookup_progress()
         elif self.selected and not self._still_present():
             self.selected = None
+            if self.detail_page is not None:
+                self.trail.back()
         changed = not before.visible_equal(result, scope=self.place)
         self.poll.record(changed)
         self._render(refresh=True)

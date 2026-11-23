@@ -73,6 +73,8 @@ class OverviewPage(Page):
                selected: Item | None) -> Gtk.Widget:
         from ..window import active_window
         window = active_window()
+        if window is not None and window.detail_page:
+            return self._detail_page(snapshot, selected)
         metric_key = window.metric_page if window is not None else None
         if metric_key:
             return self._table_page(snapshot, query, metric_key, selected)
@@ -142,6 +144,22 @@ class OverviewPage(Page):
         window = active_window()
         if window is not None:
             window.open_metric_page(key)
+
+    def _detail_page(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
+        """The phone detail view: the same facts and header as the other subpages."""
+        from ..window import active_window
+        window = active_window()
+        page = column(14)
+        page.set_margin_start(24)
+        page.set_margin_end(24)
+        page.set_margin_top(24)
+        page.set_margin_bottom(96)
+        if window is None:
+            page.append(self.details(snapshot, selected))
+            return page
+        page.append(PageHeader(window.trail))
+        page.append(window.detail_body(self))
+        return page
 
     @classmethod
     def _table_page(cls, snapshot: Snapshot, query: str, key: str,
