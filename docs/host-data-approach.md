@@ -311,3 +311,35 @@ Not measured here: a real D-Bus helper's IPC cost, journal rotation and
 boot-ID change in the sandbox, host log access through a portal, and scroll or
 widget cost inside the Flatpak (the H16 sandbox half). The host numbers above
 still stand; no benchmark was re-run for milestone 8.
+
+## Helper decision: 2026-11-23 23:07 UTC
+
+The sandbox measurement above resolved the open decision in favour of path B
+(the narrow host helper), not new filesystem or system-bus permissions. The
+app keeps one permission, `--talk-name=io.github.kikaraage.JunoHost1`; the
+helper runs Juno's own `Collector` on the host and returns one bounded JSON
+snapshot over the session bus. This matches luma-monitor's pattern: its Flatpak
+also grants only a `--talk-name=` for `org.projectluma.MonitorHost1` plus base
+finish-args, with a resource-limited user service on the host.
+
+Measured after implementation:
+
+- An unsigned native caller is refused with
+  `io.github.kikaraage.JunoHost1.Refused`.
+- The installed Juno Flatpak calling `Collect` receives `mode=live`, 7 live
+  source statuses, 258 log entries, 1299 units and 137 resources.
+- The app itself, captured at 500 px with the helper active, shows every
+  provider `Live` plus a `host helper / snapshot via session bus` status.
+  All six places rendered with no Python error.
+- With the D-Bus activation file removed, the app falls back to the fixture:
+  mode `Demo`, the helper status reads `Unavailable` with the D-Bus reason,
+  and no refresh-failure toast appears. An earlier false `journalctl / Live`
+  in that state was fixed: an empty journal with no cursor is now
+  `Unavailable / no journal entries available`.
+
+Commands and scripts: `./host/juno-host --install`,
+`python3 tests/host_helper_runtime.py` natively and from the Flatpak with
+`--talk-name=io.github.kikaraage.JunoHost1`, plus the app's screenshot hook.
+Still not measured: helper IPC p95 versus the direct path, concurrent callers
+beyond the single-flight guard, deployment signature verification, and
+journal rotation or boot-ID change during a helper sample.
