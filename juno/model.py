@@ -28,6 +28,7 @@ SECRET_RE = re.compile(
     r"(?i)\b(tskey-[a-z0-9_-]+|sha256~[a-z0-9_-]+|[a-f0-9]{32,})\b"
 )
 URL_RE = re.compile(r"(?i)\bhttps?://[^\s\"'<>]+")
+MAX_BOOT_SECONDS = 24 * 3600
 
 
 @dataclass
@@ -378,11 +379,20 @@ class BootInfo:
     kernel_start: float = 0.0
     graphical: float = 0.0
     slowest: list[tuple[str, float]] = field(default_factory=list)
+    finish_monotonic: float = 0.0
+    clock_stepped: bool = False
 
     @property
     def time_to_graphical(self) -> float | None:
-        if self.kernel_start and self.graphical and self.graphical >= self.kernel_start:
-            return self.graphical - self.kernel_start
+        if self.finish_monotonic > 0:
+            return self.finish_monotonic / 1_000_000.0
+        if self.clock_stepped:
+            return None
+        if not self.kernel_start or not self.graphical:
+            return None
+        elapsed = self.graphical - self.kernel_start
+        if 0 < elapsed <= MAX_BOOT_SECONDS:
+            return elapsed
         return None
 
 

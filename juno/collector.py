@@ -26,6 +26,7 @@ from .sources import Sources
 _WALL_CLOCK_RE = re.compile(
     r"\bover\s+(\d+(?:\.\d+)?)\s*(ms|s|min|h)?\s+wall clock time\b", re.IGNORECASE)
 _WALL_UNITS = {"ms": 0.001, "s": 1.0, "min": 60.0, "h": 3600.0}
+_BOOT_CLOCK_SLACK = 30.0
 
 
 def wall_clock_seconds(message: str) -> float | None:
@@ -123,7 +124,7 @@ class Collector:
         apps = self._apps(view, apps_live.value, cgroups.value, logs)
         connectivity = self.derived.connectivity
         security = self.derived.security
-        boots = self._boots(view, logs, boot_id)
+        boots = self._boots(view, logs, boot_id, taken, identity.uptime_seconds)
 
         ok = [s for s in statuses if s.ok]
         mode = "demo" if not ok else ("live" if all(s.ok for s in statuses) else "partial")
@@ -305,8 +306,18 @@ class Collector:
         return sorted(result.values(), key=lambda a: (not a.running, -a.memory_peak))
 
     @staticmethod
-    def _boots(view: MetricView, logs: list[LogEntry], boot_id: str) -> list[BootInfo]:
+    def _in_boot_window(stamp: float, boot_realtime: float, taken: float) -> bool:
+        return bool(stamp) and (boot_realtime - _BOOT_CLOCK_SLACK <= stamp <=
+                                taken + _BOOT_CLOCK_SLACK)
+
+    @staticmethod
+    def _boots(view: MetricView, logs: list[LogEntry], boot_id: str,
+               taken: float, uptime_seconds: int) -> list[BootInfo]:
         boot = BootInfo(boot_id=boot_id)
+        finish = MetricView.as_int(
+            view.first("io.systemd.Manager.FinishTimestamp.Monotonic", 0))
+        if finish > 0:
+            boot.finish_monotonic = float(finish)
         for obj, fields, value in view.values("io.systemd.Manager.ActiveTimestamp"):
             if obj == "graphical.target" and fields.get("event") == "enter":
                 boot.graphical = timestamp_us(value)
@@ -318,6 +329,15 @@ class Collector:
                             if fields.get("event") == "enter" and timestamp_us(value)]
             boot.slowest.sort(key=lambda pair: pair[1])
             boot.slowest = boot.slowest[-5:]
+        if uptime_seconds:
+            boot_realtime = taken - uptime_seconds
+            stamps = [boot.kernel_start, boot.graphical] + [t for _n, t in boot.slowest]
+            boot.clock_stepped = any(
+                stamp and not Collector._in_boot_window(stamp, boot_realtime, taken)
+                for stamp in stamps)
+            if boot.clock_stepped:
+                boot.slowest = [(name, stamp) for name, stamp in boot.slowest
+                                if Collector._in_boot_window(stamp, boot_realtime, taken)]
         return [boot]
 
 
