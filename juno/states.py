@@ -9,6 +9,14 @@ from __future__ import annotations
 LOG_SOURCE_NAMES = frozenset({"journalctl", "*.log files"})
 
 
+def health_progress_tone(level: str) -> str:
+    """Map a Health level to a ProgressLine tone accepted by runtime 44.
+
+    The source-tree kit adds a ``warning`` tone that the installed runtime lacks.
+    """
+    return {"good": "good", "warn": "accent", "bad": "danger"}.get(level, "neutral")
+
+
 def log_unavailable(snapshot) -> bool:
     """True only when there were log providers and none could be read."""
     sources = [s for s in snapshot.sources if s.name in LOG_SOURCE_NAMES]

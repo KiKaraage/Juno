@@ -9,6 +9,7 @@ from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, ProgressLine  # noqa: E402
 
 from ..model import Resource, Snapshot  # noqa: E402
+from ..states import health_progress_tone  # noqa: E402
 from ..widgets import (Item, card_grid, column, fact_line, fact_table, facts,  # noqa: E402
                        format_bytes, format_duration, format_ns, format_seconds,
                        format_time,
@@ -237,10 +238,9 @@ class OverviewPage(Page):
         caption.append(text(ratio + " · %d%%" % round(100 * health.units_active / total),
                             "body" if is_narrow() else "numeric"))
         section.append(caption)
-        tone = {"good": "good", "warn": "warning", "bad": "danger"}.get(
-            health.level, "neutral")
         bar = ProgressLine(health.units_active / total,
-                           label="Active units " + ratio, tone=tone)
+                           label="Active units " + ratio,
+                           tone=health_progress_tone(health.level))
         section.append(bar)
         return Card(child=section)
 

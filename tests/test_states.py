@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import Snapshot, SourceStatus  # noqa: E402
-from juno.states import (cap_note, empty_text, log_unavailable, pattern_caption,  # noqa: E402
-                         redaction_note)
+from juno.states import (cap_note, empty_text, health_progress_tone,  # noqa: E402
+                         log_unavailable, pattern_caption, redaction_note)
 
 
 class StateTests(unittest.TestCase):
@@ -49,6 +49,15 @@ class StateTests(unittest.TestCase):
         self.assertEqual(pattern_caption(8, 961, 412),
                          "8 groups · 961 occurrences · top group 412×")
         self.assertEqual(pattern_caption(0, 961, 0), "")
+
+    def test_health_tone_stays_inside_runtime_44(self):
+        valid = {"accent", "good", "neutral", "danger", "chart"}
+        for level in ("good", "warn", "bad", "unknown", ""):
+            self.assertIn(health_progress_tone(level), valid)
+        self.assertEqual(health_progress_tone("good"), "good")
+        self.assertEqual(health_progress_tone("warn"), "accent")
+        self.assertEqual(health_progress_tone("bad"), "danger")
+        self.assertEqual(health_progress_tone("unknown"), "neutral")
 
     def test_log_unavailable_needs_a_log_provider(self):
         self.assertFalse(log_unavailable(Snapshot()))
