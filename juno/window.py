@@ -26,6 +26,7 @@ from luma_appkit import (  # noqa: E402
 
 from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
+from .host_client import collect_via_helper, with_helper_status  # noqa: E402
 from .model import (RANGE_PRESETS, Redaction, Snapshot, entry_copy_text,  # noqa: E402
                     find_entry, range_window)
 from .paths import data_path, icon_path  # noqa: E402
@@ -612,9 +613,14 @@ class JunoWindow(AppWindow):
         previous = self.snapshot if self.snapshot.mode == "live" else None
 
         def operation() -> Snapshot:
-            return self.collector.collect(
-                previous=previous, window=range_window(self.range, time.time()),
-                force=force)
+            # Call directly so D-Bus can activate the helper on first use.
+            try:
+                return collect_via_helper()
+            except Exception as error:  # noqa: BLE001 - fall back honestly
+                fallback = self.collector.collect(
+                    previous=previous,
+                    window=range_window(self.range, time.time()), force=force)
+                return with_helper_status(fallback, ok=False, detail=str(error))
 
         if not lookup and self._refresh_progress is None:
             self._refresh_progress = Toast.progress(

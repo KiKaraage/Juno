@@ -8,6 +8,7 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
+  - --talk-name=io.github.kikaraage.JunoHost1
 modules:
   - name: juno
     buildsystem: simple

@@ -27,6 +27,7 @@ class ScaffoldTests(unittest.TestCase):
         self.assertEqual(manifest["sdk"], "org.projectluma.Sdk")
         self.assertEqual(set(manifest["finish-args"]), {
             "--share=ipc", "--socket=wayland", "--socket=fallback-x11", "--device=dri",
+            "--talk-name=io.github.kikaraage.JunoHost1",
         })
 
     def test_evidence_is_unfaked(self):
