@@ -1030,6 +1030,7 @@
       "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
       "kernel_start": 1795127300.0,
       "graphical": 1795128050.0,
+      "finish_monotonic": 750000000.0,
       "slowest": [
         [
           "systemd-udevd.service",
