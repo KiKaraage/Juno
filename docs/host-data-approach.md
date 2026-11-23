@@ -277,3 +277,37 @@ based row reordering). Exact command: `python3 tools/bench_refresh.py`.
 These follow-ups change no worker code; the numbers match the earlier range.
 Widget updates per poll, main-thread time and the sandbox half were not
 measured (headless, host-only harness).
+
+## Sandbox reach: 2026-11-23 22:41 UTC (milestone 8, installed Flatpak)
+
+Measured inside `flatpak run --command=sh io.github.kikaraage.Juno -c '...'`
+after `flatpak run org.flatpak.Builder --user --install --force-clean
+/tmp/opencode/juno-flatpak/build flatpak/io.github.kikaraage.Juno.json`.
+The manifest's only source is a local `dir` path, so there were no remote
+sources to pin. It declares no portals and no `--filesystem=host`, so this is
+the stock, least-privilege result.
+
+| Probe | Result in the sandbox |
+| --- | --- |
+| `command -v journalctl` | `/usr/bin/journalctl` (runtime copy), but `journalctl -b 0 -n 2` returns `No journal files were found. -- No entries --` |
+| `command -v systemctl` | `/usr/bin/systemctl`, but list-units fails: PID 1 is not systemd, no system bus |
+| `command -v flatpak` | missing |
+| `command -v systemd-report`, `/usr/lib/systemd/systemd-report` | missing, so the live report path cannot run |
+| `/usr/share/applications` | 5 entries, all from the runtime (for example Yelp), none from the host |
+| `/proc/1/cmdline` | the sandbox's own `bwrap` process, not a host process |
+| `/sys/fs/cgroup` | empty; no host cgroup counters |
+| `/run/dbus/system_bus_socket` | missing |
+| host log directories under `~/.local` | not mounted |
+
+Consequence: with no helper and no extra permissions, every live provider is
+unavailable and Juno runs in `demo`/`partial` mode from the bundled fixture.
+That is the honest-gap case, not a defect. It also fixes the scope of H14: a
+desktop-file provider in the sandbox can only ever see runtime desktop files,
+so it must stay a labelled best-effort match and must not claim host apps.
+Keeping the current permissions is the right call; adding a host helper or a
+blanket host filesystem would be a new decision, not an automatic next step.
+
+Not measured here: a real D-Bus helper's IPC cost, journal rotation and
+boot-ID change in the sandbox, host log access through a portal, and scroll or
+widget cost inside the Flatpak (the H16 sandbox half). The host numbers above
+still stand; no benchmark was re-run for milestone 8.
