@@ -59,19 +59,22 @@ Each entry gives a plain meaning and, where useful, the file where the term is d
 | `Selection` | Applies LumaUI's selection look to a `Gtk.ListBox`. Never draw a selection colour by hand. |
 | `CountBadge`, `StatusPill` | A count and a status word with a tone. |
 | `ProgressLine` | The single progress look. Its `label=` is accessibility text, not visible text. |
+| `Disclosure` | A summary button with a rotating chevron, in `line` or `card` form. Holds `expanded` and reports `connect_toggled`. Import verified in runtime 44; it folds a section, it is not a count-based Show more control. |
+| `NavigationTrail`, `PageHeader` | The kit's navigation model and header. `PageHeader(trail)` draws an inline back chevron, the current title and optional meta; never a framed Back button. Import verified in runtime 44. |
 | `TypeLabel` | Text in a type role, for example `TypeLabel("Healthy", role="body")`. |
+| Section action button | A quiet `Gtk.Button` on a section heading's right edge (`View all`, `See all`) or a plain `Gtk.Button` below a bounded list (`Show N more`). LumaUI has no dedicated Show more part. |
 | `ScrollView` | LumaUI's scrolled window. It applies a fade mask on scroll, which is relevant to scroll-cost work. |
 | `ModeSwitch` | A small mode picker, verified present in runtime 44. |
 
 ### 2.2 Verified boundary
 
-Parts listed as verified present in runtime 44 in `PLAN.md`: `AppWindow`, `Island`, `NavigationSidebar`, `SidebarFoot`, `SidebarToggle`, `ToastHost`, `ActionCenter`, `BarAction`, `BarChip`, `DetailsPane`, `Inset`, `Card`, `TwoColumnInset`, `ProgressLine`, `TypeLabel`, `CountBadge`, `StatusPill`, `EmptyState`, `ListEmptyState`, `ModeSwitch`.
+Parts listed as verified present in runtime 44 in `PLAN.md`: `AppWindow`, `Island`, `NavigationSidebar`, `SidebarFoot`, `SidebarToggle`, `ToastHost`, `ActionCenter`, `BarAction`, `BarChip`, `DetailsPane`, `Inset`, `Card`, `TwoColumnInset`, `ProgressLine`, `TypeLabel`, `CountBadge`, `StatusPill`, `EmptyState`, `ListEmptyState`, `ModeSwitch`, `Disclosure`, `PageHeader`, `NavigationTrailBar` (imports checked on 2026-11-23; visual parity not checked).
 
 Parts Juno uses locally but not explicitly on that verified list: `ScrollView`, `Selection`, `PanelRow`, `panel_list`. They work with the source-tree kit. Confirm them under runtime 44 during milestone 8.
 
 Verified absent or unusable in runtime 44: `Sparkline`, `NavigationList`, `DetailsPane(raised=)`, `BarChip(detail=)`.
 
-Present in the newer source tree or online guide but **not verified** in runtime 44: `CornerPill`, `Disclosure`, `NavigationTrailBar`, `PageHeader`, `TitleIsland`, `ListFirst`, `EdgeFadeScroller`, `Column` and `TableHeader`. Do not import these for Juno until checked with:
+Present in the newer source tree or online guide but **not verified** in runtime 44: `CornerPill`, `TitleIsland`, `ListFirst`, `EdgeFadeScroller`, `Column` and `TableHeader`. Do not import these for Juno until checked with:
 
 ```sh
 flatpak run --command=python3 org.projectluma.Platform//44

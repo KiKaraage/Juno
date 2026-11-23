@@ -82,8 +82,24 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("def _health_signals", source)
         self.assertIn('stat_cell("Failed units"', source)
         self.assertIn('stat_cell("Recent error rate"', source)
-        self.assertIn("card_grid(cells)", source)
+        self.assertIn("card_grid(cells[:1])", source)
         self.assertNotIn('("Restarts since boot", health.restarts)', source)
+
+    def test_overview_leaders_have_named_columns_and_a_show_more_control(self):
+        source = (ROOT / "juno/pages/overview.py").read_text()
+        self.assertIn("heading(title, len(matching), action=action)", source)
+        self.assertIn("leader_header(widths)", source)
+        self.assertIn('show_more("Show %d more" % remaining', source)
+        self.assertIn("def _table_page", source)
+        self.assertIn("PageHeader(window.trail)", source)
+        self.assertIn("Process Name", (ROOT / "juno/widgets.py").read_text())
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("def leader_widths", widgets)
+        self.assertIn("def format_duration", widgets)
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn("self.metric_page", shell)
+        self.assertIn("def open_metric_page", shell)
+        self.assertIn("def close_metric_page", shell)
 
     def test_overview_leads_with_boot_and_ends_with_identity(self):
         source = (ROOT / "juno/pages/overview.py").read_text()
