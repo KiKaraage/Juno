@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Juno host helper: a bounded, read-only snapshot on the session bus."""
+from __future__ import annotations
+
+import argparse
+import configparser
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gio", "2.0")
+gi.require_version("GLib", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+
+from juno.collector import Collector  # noqa: E402
+from juno.sources import Sources  # noqa: E402
+from juno.host_protocol import APP_ID, BUS, OBJECT, encode  # noqa: E402
+
+XML = (
+    '<node><interface name="' + BUS + '">'
+    '<method name="Collect"><arg type="s" direction="out"/></method>'
+    '</interface></node>'
+)
+REUSE = 2.0
+IDLE_SECONDS = 60
+INFO_LIMIT = 65536
+
+
+def credential(connection, sender, method: str) -> int:
+    value = connection.call_sync(
+        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+        method, GLib.Variant("(s)", (sender,)), GLib.VariantType.new("(u)"),
+        Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+    return int(value)
+
+
+def authenticate(connection, sender) -> str:
+    """Accept only a current Flatpak instance of Juno owned by this user.
+
+    This checks the app id and live instance identity. It does not verify the
+    deployment signature; that stronger check belongs to a platform service.
+    """
+    uid = credential(connection, sender, "GetConnectionUnixUser")
+    pid = credential(connection, sender, "GetConnectionUnixProcessID")
+    if uid == 0 or uid != os.getuid():
+        raise ValueError("The caller is not running as this user.")
+    with Path(f"/proc/{pid}/root/.flatpak-info").open(errors="replace") as stream:
+        text = stream.read(INFO_LIMIT + 1)
+    if len(text) > INFO_LIMIT:
+        raise ValueError("The sandbox identity is invalid.")
+    info = configparser.ConfigParser(interpolation=None, strict=True)
+    info.read_string(text)
+    app = info.get("Application", "name", fallback="")
+    instance = info.get("Instance", "instance-id", fallback="")
+    if app != APP_ID or not instance.isdecimal():
+        raise ValueError("No approved Juno service identity.")
+    runtime_info = Path(f"/run/user/{uid}/.flatpak/{instance}/info")
+    if runtime_info.is_symlink() or runtime_info.read_text(errors="replace") != text:
+        raise ValueError("The caller is not a current Flatpak instance.")
+    return app
+
+
+class Broker:
+    def __init__(self) -> None:
+        self.loop = GLib.MainLoop()
+        self.callers: dict[str, str] = {}
+        self.cached: str | None = None
+        self.last_sample = 0.0
+        self.busy = False
+        self.last_used = time.monotonic()
+        Gio.bus_own_name(
+            Gio.BusType.SESSION, BUS, Gio.BusNameOwnerFlags.NONE,
+            self._acquired, None, lambda *_: self.loop.quit())
+        GLib.timeout_add_seconds(15, self._idle)
+
+    def run(self) -> None:
+        self.loop.run()
+
+    def _idle(self) -> bool:
+        if not self.busy and time.monotonic() - self.last_used > IDLE_SECONDS:
+            self.loop.quit()
+            return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+
+    def _acquired(self, connection, *_) -> None:
+        connection.signal_subscribe(
+            "org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+            "/org/freedesktop/DBus", None, Gio.DBusSignalFlags.NONE, self._name_changed)
+        node = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
+        connection.register_object(OBJECT, node, self._call, None, None)
+
+    def _name_changed(self, _connection, _sender, _path, _interface,
+                      _signal, parameters) -> None:
+        name, _old, new = parameters.unpack()
+        if not new:
+            self.callers.pop(name, None)
+
+    def _call(self, connection, sender, _path, _interface, method,
+              args, invocation) -> None:
+        self.last_used = time.monotonic()
+        if method != "Collect":
+            invocation.return_dbus_error(BUS + ".Refused", "Unknown method.")
+            return
+        if self.callers.get(sender) == APP_ID:
+            self._serve(invocation)
+            return
+
+        def verify() -> None:
+            try:
+                app, error = authenticate(connection, sender), None
+            except Exception as failure:  # noqa: BLE001 - reported to the caller
+                app, error = None, str(failure)
+            GLib.idle_add(verified, app, error)
+
+        def verified(app, error) -> bool:
+            if error is None and app != APP_ID:
+                error = "Only the installed Juno app can read host data."
+            if error is not None:
+                invocation.return_dbus_error(BUS + ".Refused", error)
+            else:
+                if len(self.callers) >= 64:
+                    self.callers.clear()
+                self.callers[sender] = app
+                self._serve(invocation)
+            return GLib.SOURCE_REMOVE
+
+        threading.Thread(target=verify, name="juno-host-verify", daemon=True).start()
+
+    def _serve(self, invocation) -> None:
+        self.last_used = time.monotonic()
+        if self.busy:
+            invocation.return_dbus_error(BUS + ".Busy", "A host sample is running.")
+            return
+        if self.cached is not None and time.monotonic() - self.last_sample < REUSE:
+            invocation.return_value(GLib.Variant("(s)", (self.cached,)))
+            return
+        self.busy = True
+
+        def work() -> None:
+            payload, error = None, None
+            try:
+                payload = encode(Collector(Sources()).collect(force=True))
+            except Exception as failure:  # noqa: BLE001 - reported to the caller
+                error = str(failure)
+            GLib.idle_add(finish, payload, error)
+
+        def finish(payload, error) -> bool:
+            self.busy = False
+            if error:
+                invocation.return_dbus_error(BUS + ".Refused", error)
+            else:
+                self.cached = payload
+                self.last_sample = time.monotonic()
+                invocation.return_value(GLib.Variant("(s)", (payload,)))
+            return GLib.SOURCE_REMOVE
+
+        threading.Thread(target=work, name="juno-host-sample", daemon=False).start()
+
+
+def install() -> Path:
+    root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    target = root / "dbus-1" / "services" / (BUS + ".service")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("[D-BUS Service]\nName=%s\nExec=%s\n" % (BUS, HERE / "juno-host"))
+    return target
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--install", action="store_true",
+                        help="install the D-Bus activation file")
+    args = parser.parse_args()
+    if args.install:
+        print(install())
+        return 0
+    Broker().run()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
