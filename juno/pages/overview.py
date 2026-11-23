@@ -190,11 +190,15 @@ class OverviewPage(Page):
             cells.append(stat_cell("Time to graphical",
                                    format_seconds(duration) if duration else "—"))
             for name, when in info.slowest[:4]:
-                cells.append(stat_cell(name, format_time(when)))
+                cells.append(stat_cell(name, "at " + format_time(when)))
         if cells:
             section.append(card_grid(cells))
         else:
             section.append(text("No boot metrics in this snapshot.", "body", muted=True))
+        if any(info.clock_stepped and info.time_to_graphical is None
+               for info in snapshot.boots[:2]):
+            section.append(text("Clock changed during boot; boot timing unavailable.",
+                                "body", muted=True))
         return Card(child=section)
 
     def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
