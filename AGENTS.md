@@ -9,6 +9,7 @@
 
 ## code
 - if a function/utility can be used in multiple occasions, extract it
+- browse temporary captures with `tools/screenshot_feed.py`; see the `screenshot-feed` skill
 - avoid code comments
   - when finding potential repeatable symptoms, write a skill for it instead
   - in this dir, /.agents/skills/<action-name>/SKILL.md
