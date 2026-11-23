@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import (DEFAULT_LOG_WINDOW, CounterSample, Health, LogEntry,  # noqa: E402
-                        ReadWindow, Redaction, Snapshot, Unit, entry_copy_text,
+                        LogPattern, ReadWindow, Redaction, Snapshot, Unit, entry_copy_text,
                         entry_identity, find_entry, format_full_time, in_window,
                         merge_logs, range_window, redact_text, snapshot_from_dict)
 
@@ -103,6 +103,7 @@ class VisibleEqualTests(unittest.TestCase):
         a = Snapshot(logs=[LogEntry(t=1, unit="u", priority=6, message="a")])
         b = Snapshot(logs=[LogEntry(t=2, unit="u", priority=6, message="b")])
         self.assertFalse(a.visible_equal(b, scope="logs"))
+        self.assertFalse(a.visible_equal(b, scope="logs-timeline"))
         self.assertTrue(a.visible_equal(b, scope="sources"))
 
     def test_shared_counts_are_checked_in_every_scope(self):
@@ -253,6 +254,14 @@ class RedactionTests(unittest.TestCase):
         self.assertIn("tskey-", data["logs"][0]["message"])
         self.assertIn("https://", data["logs"][0]["message"])
         self.assertEqual(data["logs"][0]["cursor"], "secret-cursor")
+
+    def test_export_does_not_carry_internal_member_references(self):
+        snapshot = self.sample_snapshot()
+        snapshot.patterns = [LogPattern(template="t", unit="u", count=1,
+                                        member_keys=("('cursor', 'secret-cursor')",))]
+        data = snapshot.to_dict()
+        self.assertEqual(data["patterns"][0]["member_keys"], [])
+        self.assertNotIn("secret-cursor", str(data["patterns"]))
 
     def test_export_without_redaction_keeps_everything(self):
         data = self.sample_snapshot().to_dict(redact=False)

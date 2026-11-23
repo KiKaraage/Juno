@@ -12,8 +12,9 @@ from dataclasses import dataclass, field
 from typing import Iterable
 
 from . import model
-from .model import (AppFootprint, BootInfo, Connectivity, LogEntry, LogPattern,
-                    SecurityEvent, TimelineEvent, Unit, entry_identity)
+from .model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, Connectivity,
+                    LogEntry, LogPattern, SecurityEvent, TimelineEvent, Unit,
+                    entry_identity)
 
 LIFECYCLE_BUCKETS = (
     ("active", "Active"),
@@ -77,6 +78,16 @@ def _pattern_sort(pattern: LogPattern):
     return (-pattern.count, pattern.unit, pattern.template)
 
 
+def _entry_order(entry: LogEntry):
+    return (-entry.t, repr(entry_identity(entry)))
+
+
+def _member_keys(entries: Iterable[LogEntry]) -> tuple[str, ...]:
+    """Newest-first bounded references, shared by the full and folded paths."""
+    ordered = sorted(entries, key=_entry_order)[:PATTERN_MEMBER_LIMIT]
+    return tuple(repr(entry_identity(entry)) for entry in ordered)
+
+
 def build_patterns(logs: Iterable[LogEntry]) -> list[LogPattern]:
     groups: dict[tuple[str, str], list[LogEntry]] = {}
     for entry in logs:
@@ -87,9 +98,27 @@ def build_patterns(logs: Iterable[LogEntry]) -> list[LogPattern]:
             errors=sum(1 for e in items if e.error),
             first_seen=min(e.t for e in items), last_seen=max(e.t for e in items),
             sample=max(items, key=lambda e: len(e.message)).message,
+            member_keys=_member_keys(items),
         ) for (unit, template), items in groups.items()),
         key=_pattern_sort,
     )
+
+
+def pattern_occurrences(pattern: LogPattern,
+                        logs: Iterable[LogEntry]) -> tuple[list[LogEntry], int]:
+    """Resolve a pattern's bounded membership against the current read window.
+
+    Stored references win when present. Fixtures and older snapshots have none,
+    so they fall back to the same unit and template key the builders use. The
+    returned count is the pattern's full occurrence count, of which the shown
+    list is a bounded sample.
+    """
+    if pattern.member_keys:
+        by_key = {repr(entry_identity(entry)): entry for entry in logs}
+        shown = [by_key[key] for key in pattern.member_keys if key in by_key]
+        return shown, pattern.count
+    matched = [entry for entry in logs if _pattern_key(entry) == (pattern.unit, pattern.template)]
+    return sorted(matched, key=_entry_order)[:PATTERN_MEMBER_LIMIT], pattern.count
 
 
 def timeline_for_entry(entry: LogEntry) -> list[TimelineEvent]:
@@ -345,11 +374,16 @@ class DerivedViews:
         return self._result("patterns", self._build_patterns)  # type: ignore[return-value]
 
     def _build_patterns(self) -> list[LogPattern]:
-        return sorted((LogPattern(template=template, unit=unit, count=group.count,
-                                  errors=group.errors, first_seen=group.first,
-                                  last_seen=group.last, sample=group.sample)
-                       for (unit, template), group in self._groups.items()),
-                      key=_pattern_sort)
+        result = []
+        for (unit, template), group in self._groups.items():
+            ordered = sorted(group.members.items(),
+                             key=lambda pair: (-pair[1][0], repr(pair[0])))
+            keys = tuple(repr(ident) for ident, _ in ordered[:PATTERN_MEMBER_LIMIT])
+            result.append(LogPattern(template=template, unit=unit, count=group.count,
+                                     errors=group.errors, first_seen=group.first,
+                                     last_seen=group.last, sample=group.sample,
+                                     member_keys=keys))
+        return sorted(result, key=_pattern_sort)
 
     @property
     def timeline(self) -> list[TimelineEvent]:

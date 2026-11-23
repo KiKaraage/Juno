@@ -69,6 +69,7 @@ class ReadWindow:
 
 DEFAULT_LOG_WINDOW = ReadWindow()
 RETAINED_LOG_LIMIT = 8000
+PATTERN_MEMBER_LIMIT = 24
 RANGE_PRESETS = (
     ("all", "All records", "list"),
     ("15m", "Past 15 minutes", "clock"),
@@ -348,7 +349,13 @@ def merge_logs(old: Iterable[LogEntry], new: Iterable[LogEntry], *,
 
 @dataclass
 class LogPattern:
-    """A repeated message template — a card, not N scrollable rows."""
+    """A repeated message template, shown as one table row with a count.
+
+    ``member_keys`` are bounded references to the newest matching entries.
+    They let the details view show real occurrences without retaining another
+    copy of each record; the full and folded derive paths build them the same
+    way. Fixtures without references fall back to a key match over the logs.
+    """
     template: str
     unit: str
     count: int
@@ -356,6 +363,7 @@ class LogPattern:
     first_seen: float = 0.0
     last_seen: float = 0.0
     sample: str = ""
+    member_keys: tuple[str, ...] = ()
 
     @property
     def ratio(self) -> float:
@@ -485,6 +493,7 @@ class Snapshot:
                 "units": ("units", "health", "mode"),
                 "logs": ("logs", "patterns", "timeline", "connectivity", "security",
                          "sources", "mode"),
+                "logs-timeline": ("logs", "sources", "mode"),
                 "apps": ("apps", "logs", "mode"),
                 "sources": ("sources", "mode"),
             }.get(scope, ())
@@ -520,6 +529,8 @@ class Snapshot:
         for pat in (data.get("patterns") or []):
             pat["template"] = scrub(pat.get("template", ""))
             pat["sample"] = scrub(pat.get("sample", ""))
+            # Member keys are internal record references, not export data.
+            pat["member_keys"] = []
         for event in (data.get("timeline") or []):
             event["detail"] = scrub(event.get("detail", ""))
             event["label"] = scrub(event.get("label", ""))
@@ -575,6 +586,9 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
                        if k in {f.name for f in fields(Health)}})
     conn = Connectivity(**{k: v for k, v in (data.get("connectivity") or {}).items()
                            if k in {f.name for f in fields(Connectivity)}})
+    patterns = _decode_list(data.get("patterns"), LogPattern)
+    for pattern in patterns:
+        pattern.member_keys = tuple(pattern.member_keys)
     boots = []
     for item in data.get("boots") or []:
         item = dict(item)
@@ -590,7 +604,7 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
         resources=_decode_list(data.get("resources"), Resource),
         units=_decode_list(data.get("units"), Unit),
         logs=_decode_list(data.get("logs"), LogEntry),
-        patterns=_decode_list(data.get("patterns"), LogPattern),
+        patterns=patterns,
         timeline=_decode_list(data.get("timeline"), TimelineEvent),
         apps=_decode_list(data.get("apps"), AppFootprint),
         connectivity=conn,

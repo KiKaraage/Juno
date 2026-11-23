@@ -11,8 +11,9 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, build_connectivity,  # noqa: E402
                          build_patterns, build_security, build_timeline,
                          classify_units, extract_after, lifecycle_bucket,
-                         started_in_boot, template_of)
-from juno.model import AppFootprint, BootInfo, LogEntry, Unit, merge_logs  # noqa: E402
+                         pattern_occurrences, started_in_boot, template_of)
+from juno.model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, LogEntry,  # noqa: E402
+                        LogPattern, Unit, entry_identity, find_entry, merge_logs)
 
 
 def entry(index: int, *, unit: str = "unit.service", message: str = "") -> LogEntry:
@@ -159,6 +160,53 @@ class DerivedViewTests(unittest.TestCase):
         views = DerivedViews()
         views.update(canonical)
         assert_views_equal(self, views, canonical)
+
+
+class PatternMembershipTests(unittest.TestCase):
+    def test_membership_is_newest_first_and_bounded(self):
+        logs = [entry(i) for i in range(1, PATTERN_MEMBER_LIMIT + 7)]
+        pattern = build_patterns(logs)[0]
+        self.assertEqual(len(pattern.member_keys), PATTERN_MEMBER_LIMIT)
+        expected = [repr(entry_identity(entry(i)))
+                    for i in range(PATTERN_MEMBER_LIMIT + 6, 6, -1)]
+        self.assertEqual(list(pattern.member_keys), expected)
+        resolved = [find_entry(logs, key) for key in pattern.member_keys]
+        self.assertTrue(all(item is not None for item in resolved))
+        self.assertEqual([item.t for item in resolved], sorted(
+            (item.t for item in resolved), reverse=True))
+
+    def test_eviction_updates_membership_and_matches_full_rebuild(self):
+        logs = [entry(i) for i in range(1, PATTERN_MEMBER_LIMIT + 7)]
+        views = DerivedViews()
+        views.update(logs)
+        evicted = merge_logs(logs, [], max_entries=PATTERN_MEMBER_LIMIT + 2)
+        views.update(evicted)
+        self.assertEqual(views.patterns, build_patterns(evicted))
+        self.assertEqual(len(views.patterns[0].member_keys), PATTERN_MEMBER_LIMIT)
+
+    def test_occurrences_resolve_stored_keys_in_order(self):
+        logs = [entry(i) for i in range(1, PATTERN_MEMBER_LIMIT + 7)]
+        pattern = build_patterns(logs)[0]
+        shown, total = pattern_occurrences(pattern, logs)
+        self.assertEqual([item.t for item in shown],
+                         [float(i) for i in range(PATTERN_MEMBER_LIMIT + 6, 6, -1)])
+        self.assertEqual(total, pattern.count)
+
+    def test_occurrences_fall_back_to_the_unit_and_template_key(self):
+        logs = [entry(i) for i in range(1, 6)]
+        pattern = build_patterns(logs)[0]
+        fixture_style = LogPattern(template=pattern.template, unit=pattern.unit,
+                                   count=pattern.count)
+        shown, total = pattern_occurrences(fixture_style, logs)
+        self.assertEqual([item.t for item in shown], [5.0, 4.0, 3.0, 2.0, 1.0])
+        self.assertEqual(total, 5)
+
+    def test_occurrences_skip_keys_evicted_from_the_window(self):
+        logs = [entry(i) for i in range(1, 10)]
+        pattern = build_patterns(logs)[0]
+        shown, total = pattern_occurrences(pattern, logs[:3])
+        self.assertEqual(len(shown), 3)
+        self.assertEqual(total, 9)
 
 
 class FullValueTests(unittest.TestCase):
