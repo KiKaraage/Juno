@@ -20,4 +20,10 @@ LUMA_FONT_NAME="Figtree 11" python3 /tmp/opencode/check_widget.py
 
 Construct `Adw.Application(application_id="io.github.kikaraage.Juno.check")` and `JunoWindow(app)` directly. GTK prints `GApplication::startup` and menubar CRITICALs in this harness; they are harness noise, not app defects. Walk children with `get_first_child()` / `get_next_sibling()`, since GTK4 has no `get_n_children()`.
 
+Harness details that cost time to rediscover:
+
+- To count `Gtk.ListBox` rows, walk direct children. `descendants()` also yields every cell and breaks the count.
+- A `TypeLabel` has `get_size_request()`, not `get_width_request()`; index the returned tuple for the width request.
+- To simulate a tier change, set `window._drawn_tier = "phone"` and call `clear_list_cache()`. The window does both in `_render()` when `content_narrow` flips; a harness that skips the clear keeps wide cached rows.
+
 Assert the concrete facts: number of `Gtk.CheckButton`s, their labels and active states, toggling updates the backing dataclass, and `ActionCenter.grown` is a property, not a method. Report this as a functional check, not a screenshot check. See `screenshot-capture` for why grown panels are absent from offscreen PNGs.
