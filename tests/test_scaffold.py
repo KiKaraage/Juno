@@ -77,6 +77,12 @@ class ScaffoldTests(unittest.TestCase):
         self.assertLess(boot, connectivity)
         self.assertLess(connectivity, identity)
 
+    def test_state_matrix_is_a_numeric_grid(self):
+        source = (ROOT / "juno/pages/units.py").read_text()
+        self.assertIn("stat_cell(state, count)", source)
+        self.assertIn('"Top %d of %d states"', source)
+        self.assertNotIn("CountBadge(count)", source)
+
 
 if __name__ == "__main__":
     unittest.main()

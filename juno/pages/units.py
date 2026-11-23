@@ -7,11 +7,11 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
-from luma_appkit import Card, CountBadge, ListEmptyState  # noqa: E402
+from luma_appkit import Card, ListEmptyState  # noqa: E402
 
 from ..model import Snapshot, Unit  # noqa: E402
-from ..widgets import (Item, column, fact_line, facts, format_time, heading,  # noqa: E402
-                       item_row, pill, row, select_list, text)
+from ..widgets import (Item, card_grid, column, fact_line, facts, format_time,  # noqa: E402
+                       heading, item_row, pill, row, select_list, stat_cell, text)
 from .base import Page, matches, note  # noqa: E402
 
 
@@ -65,16 +65,15 @@ class UnitsPage(Page):
         page.set_margin_bottom(96)
 
         counts = Counter(u.active_state or "unknown" for u in snapshot.units)
-        matrix = column(6)
+        top = counts.most_common(8)
+        matrix = column(10)
         matrix.append(heading("State matrix", len(snapshot.units)))
-        states = row(6)
-        for state, count in counts.most_common(8):
-            chip = row(6)
-            chip.append(text(state, "label", muted=True))
-            chip.append(CountBadge(count))
-            states.append(chip)
-        matrix.append(states)
-        if not counts:
+        if len(counts) > len(top):
+            matrix.append(text("Top %d of %d states" % (len(top), len(counts)),
+                               "caption", muted=True))
+        if top:
+            matrix.append(card_grid([stat_cell(state, count) for state, count in top]))
+        else:
             matrix.append(ListEmptyState("No units reported by this host."))
         page.append(Card(child=matrix))
 
