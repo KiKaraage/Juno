@@ -7,11 +7,30 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 from luma_appkit import Card, ListEmptyState  # noqa: E402
 
+from ..derive import pattern_occurrences  # noqa: E402
 from ..model import LogPattern, Snapshot  # noqa: E402
-from ..widgets import (Item, column, fact_line, facts, format_time, heading,  # noqa: E402
-                       item_row, pill, row, select_list, text)
-from ..states import pattern_caption  # noqa: E402
+from ..widgets import (Item, column, facts, format_time, heading, is_narrow,  # noqa: E402
+                       pill, row, select_list, table_line, table_rows, text)
+from ..states import cap_note, pattern_caption  # noqa: E402
 from .base import Page, busy, matches, note  # noqa: E402
+
+
+def _pattern_columns() -> list[tuple[str, int, str]]:
+    """Pattern table columns; time columns move to details on a narrow island."""
+    if is_narrow():
+        return [("Message pattern", 130, "row-title"), ("Count", 48, "numeric"),
+                ("Errors", 48, "numeric"), ("Ratio", 48, "numeric")]
+    return [("Message pattern", 260, "row-title"), ("Count", 56, "numeric"),
+            ("Errors", 56, "numeric"), ("Ratio", 56, "numeric"),
+            ("First", 72, "caption"), ("Last", 72, "caption")]
+
+
+def _occurrence_columns() -> list[tuple[str, int, str]]:
+    if is_narrow():
+        return [("Time", 64, "caption"), ("Level", 48, "caption"),
+                ("Unit", 84, "row-title"), ("Message", 120, "row-title")]
+    return [("Time", 80, "caption"), ("Level", 56, "caption"),
+            ("Unit", 160, "row-title"), ("Message", 240, "row-title")]
 
 
 class LogsPage(Page):
@@ -42,8 +61,20 @@ class LogsPage(Page):
             if not matches(query, pattern.template, pattern.unit):
                 continue
             result.append(Item("pattern", pattern.template, pattern.template,
-                               pattern.unit, "%d×" % pattern.count, self._tone(pattern)))
+                               pattern.unit, "%d×" % pattern.count,
+                               self._tone(pattern), data=pattern))
         return result
+
+    @staticmethod
+    def _pattern_row(pattern: LogPattern) -> Gtk.Widget:
+        line = table_line(_pattern_columns(),
+                          [pattern.template, pattern.count, pattern.errors,
+                           "%.0f%%" % (pattern.ratio * 100),
+                           format_time(pattern.first_seen), format_time(pattern.last_seen)])
+        title = line.get_first_child()
+        if title is not None:
+            title.set_tooltip_text(pattern.unit + "\n" + pattern.template)
+        return line
 
     def render(self, snapshot: Snapshot, query: str, filter: str,
                selected: Item | None) -> Gtk.Widget:
@@ -54,19 +85,26 @@ class LogsPage(Page):
         page.set_margin_bottom(96)
 
         items = self.items(snapshot, query, filter)
-        occurrences = sum(int(item.meta[:-1]) for item in items
-                          if item.meta.endswith("×"))
-        top = max((int(item.meta[:-1]) for item in items
-                   if item.meta.endswith("×")), default=0)
+        patterns = [item.data for item in items if isinstance(item.data, LogPattern)]
+        occurrences = sum(pattern.count for pattern in patterns)
+        top = max((pattern.count for pattern in patterns), default=0)
+
+        def render_item(item: Item) -> Gtk.Widget:
+            if isinstance(item.data, LogPattern):
+                return self._pattern_row(item.data)
+            return text(item.title, "body")
 
         section = column(6)
         section.append(heading("Message patterns", len(items)))
         caption = pattern_caption(len(items), occurrences, top)
         if caption:
             section.append(text(caption, "caption", muted=True))
-        section.append(select_list(items, self._pick, selected, item_row,
-                                   label="Log patterns", key="logs-patterns",
-                                   empty_text=note("patterns", snapshot)))
+        section.append(select_list(
+            items, self._pick, selected, render_item, label="Log patterns",
+            key="logs-patterns",
+            header=table_line(_pattern_columns(),
+                              ("",) * len(_pattern_columns()), head=True),
+            empty_text=note("patterns", snapshot)))
         page.append(Card(child=section))
 
         timeline = column(6)
@@ -108,7 +146,8 @@ class LogsPage(Page):
         if selected is None or selected.kind != "pattern":
             body.append(text("Select a repeated message to see its shape.", "body", muted=True))
             return body
-        pattern = next((p for p in snapshot.patterns if p.template == selected.key), None)
+        pattern = (selected.data if isinstance(selected.data, LogPattern) else
+                   next((p for p in snapshot.patterns if p.template == selected.key), None))
         body.append(text(selected.title, "title-2", wrap=True))
         if pattern is None:
             return body
@@ -120,8 +159,18 @@ class LogsPage(Page):
             ("First seen", format_time(pattern.first_seen)),
             ("Last seen", format_time(pattern.last_seen)),
         ])))
-        sample = column(4)
-        sample.append(text("Sample", "label", muted=True))
-        sample.append(text(pattern.sample, "caption", wrap=True))
-        body.append(Card(child=sample))
+        shown, total = pattern_occurrences(pattern, snapshot.logs)
+        section = column(6)
+        section.append(heading("Occurrences in this window", total))
+        if shown:
+            section.append(table_rows(_occurrence_columns(), [
+                [format_time(entry.t), entry.level, entry.unit, entry.message]
+                for entry in shown]))
+        else:
+            section.append(text("No occurrences in the current read window.",
+                                "body", muted=True))
+        cap = cap_note(len(shown), total, "occurrences")
+        if cap:
+            section.append(text(cap, "caption", muted=True))
+        body.append(Card(child=section))
         return body

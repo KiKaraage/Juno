@@ -25,13 +25,19 @@ from .reconcile import reconcile_plan
 
 @dataclass(frozen=True)
 class Item:
-    """A selectable thing shown in a page and described in the details pane."""
+    """A selectable thing shown in a page and described in the details pane.
+
+    ``data`` carries the typed record behind an item so a row can render table
+    cells that are not part of the title, subtitle and meta summary. It also
+    makes a change to that record refresh the reconciled row.
+    """
     kind: str
     key: str
     title: str
     subtitle: str = ""
     meta: str = ""
     status: str = ""
+    data: object = None
 
 
 def column(spacing: int = 10, **props) -> Gtk.Box:
@@ -337,39 +343,40 @@ def spark(values: Sequence[float], *, tone: str = "") -> Gtk.Box:
     return strip
 
 
-def table_rows(columns: Sequence[tuple[str, int, str]],
-               rows: Sequence[Sequence[object]], *, header: bool = True) -> Gtk.Box:
-    """Aligned columns with per-column pixel requests and ellipsized text cells.
+def table_line(columns: Sequence[tuple[str, int, str]],
+               values: Sequence[object], *, head: bool = False) -> Gtk.Box:
+    """One aligned row of a table, also usable as a selectable list item.
 
     Each column is ``(title, width, role)``. Numeric columns keep their full
-    text and align right; text columns ellipsize against their request and keep
-    the full value in a tooltip.
+    text and align right; ``row-title`` cells ellipsize against their request
+    and keep the full value in a tooltip. Short captions stay whole.
     """
+    line = row(8)
+    line.add_css_class("juno-table-head" if head else "juno-table-row")
+    for (title, width, role), value in zip(columns, values):
+        shown = title if head else _display(value)
+        label = text(shown, "caption" if head else role, muted=head)
+        label.set_size_request(width, -1)
+        numeric = role == "numeric"
+        if numeric:
+            label.label.set_hexpand(True)
+        label.label.set_xalign(1.0 if numeric else 0.0)
+        if not head and role == "row-title":
+            label.label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.label.set_tooltip_text(shown)
+        line.append(label)
+    return line
+
+
+def table_rows(columns: Sequence[tuple[str, int, str]],
+               rows: Sequence[Sequence[object]], *, header: bool = True) -> Gtk.Box:
+    """A header and aligned rows, built from the same line as selectable rows."""
     box = column(4)
     box.add_css_class("juno-table")
-
-    def cells(values: Sequence[tuple[str, int, str, object]], *, head: bool) -> Gtk.Box:
-        line = row(8)
-        line.add_css_class("juno-table-head" if head else "juno-table-row")
-        for title, width, role, value in values:
-            shown = title if head else _display(value)
-            label = text(shown, "caption" if head else role, muted=head)
-            label.set_size_request(width, -1)
-            numeric = role == "numeric"
-            if numeric:
-                label.label.set_hexpand(True)
-            label.label.set_xalign(1.0 if numeric else 0.0)
-            if not head and role == "row-title":
-                label.label.set_ellipsize(Pango.EllipsizeMode.END)
-                label.label.set_tooltip_text(shown)
-            line.append(label)
-        return line
-
     if header:
-        box.append(cells([(t, w, r, "") for t, w, r in columns], head=True))
+        box.append(table_line(columns, ("",) * len(columns), head=True))
     for values in rows:
-        box.append(cells([(t, w, r, v) for (t, w, r), v in zip(columns, values)],
-                         head=False))
+        box.append(table_line(columns, values))
     return box
 
 
