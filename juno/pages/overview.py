@@ -8,9 +8,10 @@ from gi.repository import Gtk  # noqa: E402
 from luma_appkit import Card, ProgressLine  # noqa: E402
 
 from ..model import Resource, Snapshot  # noqa: E402
-from ..widgets import (Item, column, fact_line, facts, format_bytes,  # noqa: E402
-                       format_ns, format_seconds, format_time, heading,
-                       leader, pill, row, select_list, spark, text)
+from ..widgets import (Item, card_grid, column, fact_line, facts,  # noqa: E402
+                       format_bytes, format_ns, format_seconds, format_time,
+                       heading, leader, pill, row, select_list, spark,
+                       stat_cell, text)
 from .base import Page, matches, note  # noqa: E402
 
 
@@ -61,7 +62,9 @@ class OverviewPage(Page):
         page.set_margin_bottom(96)
 
         page.append(self._identity(snapshot))
+        page.append(self._boot(snapshot))
         page.append(self._health(snapshot))
+        page.append(self._health_signals(snapshot))
 
         for title, metric, label in (
             ("CPU since boot", lambda r: r.cpu_total_ns, format_ns),
@@ -87,7 +90,6 @@ class OverviewPage(Page):
             page.append(Card(child=section))
 
         page.append(self._connectivity(snapshot))
-        page.append(self._boot(snapshot))
         return page
 
     @staticmethod
@@ -144,15 +146,19 @@ class OverviewPage(Page):
         # ProgressLine's label is accessibility-only; show the number too.
         section.append(text("%d active of %d" % (health.units_active,
                                                  health.units_total), "caption", muted=True))
-        section.append(facts([
-            ("Failed units", health.units_failed),
-            ("Jobs queued", health.jobs_queued),
-            ("Manager reloads", health.reloads),
-            ("Restarts since boot", health.restarts),
-            ("Units with errno", health.status_errno_units),
-            ("Recent error rate", "%.1f/min" % health.error_log_rate),
-        ]))
         return Card(child=section)
+
+    @staticmethod
+    def _health_signals(snapshot: Snapshot) -> Gtk.Widget:
+        health = snapshot.health
+        return card_grid([
+            stat_cell("Failed units", health.units_failed),
+            stat_cell("Jobs queued", health.jobs_queued),
+            stat_cell("Manager reloads", health.reloads),
+            stat_cell("Restarts", health.restarts),
+            stat_cell("Units with errno", health.status_errno_units),
+            stat_cell("Recent error rate", "%.1f/min" % health.error_log_rate),
+        ])
 
     @staticmethod
     def _connectivity(snapshot: Snapshot) -> Gtk.Widget:
@@ -176,15 +182,18 @@ class OverviewPage(Page):
 
     @staticmethod
     def _boot(snapshot: Snapshot) -> Gtk.Widget:
-        section = column(6)
+        section = column(10)
         section.append(heading("Boot performance"))
+        cells = []
         for info in snapshot.boots[:2]:
             duration = info.time_to_graphical
-            section.append(fact_line("Time to graphical",
-                                     format_seconds(duration) if duration else "—"))
+            cells.append(stat_cell("Time to graphical",
+                                   format_seconds(duration) if duration else "—"))
             for name, when in info.slowest[:4]:
-                section.append(fact_line(name, format_time(when)))
-        if not snapshot.boots:
+                cells.append(stat_cell(name, format_time(when)))
+        if cells:
+            section.append(card_grid(cells))
+        else:
             section.append(text("No boot metrics in this snapshot.", "body", muted=True))
         return Card(child=section)
 

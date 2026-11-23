@@ -72,12 +72,28 @@ def card(child: Gtk.Widget, *, padded: bool = True) -> Card:
     return Card(child=child, padded=padded)
 
 
+def is_narrow() -> bool:
+    """Whether the island is squeezed enough to reflow grids and tables."""
+    from .window import active_window
+    owner = active_window()
+    return owner is not None and owner.content_narrow
+
+
+def card_grid(bodies: Sequence[Gtk.Widget], *, columns: int | None = None) -> Gtk.Grid:
+    """Small cards in a grid that reflows with the island's available width."""
+    count = columns or (2 if is_narrow() else 3)
+    grid = Gtk.Grid(column_spacing=8, row_spacing=8, hexpand=True)
+    for index, body in enumerate(bodies):
+        cell = body if isinstance(body, Card) else Card(child=body)
+        cell.set_hexpand(True)
+        grid.attach(cell, index % count, index // count, 1, 1)
+    return grid
+
+
 def facts(pairs: Sequence[tuple[str, object]]) -> TwoColumnInset:
     """A two-column fact grid; collapses to one column when space is tight."""
     inset = TwoColumnInset()
-    from .window import active_window
-    owner = active_window()
-    narrow = owner is not None and owner.content_narrow
+    narrow = is_narrow()
     if narrow:
         inset.set_columns(1)
     for name, value in pairs:
@@ -96,6 +112,17 @@ def _display(value: object) -> str:
     if isinstance(value, bool):
         return "Yes" if value else "No"
     return str(value)
+
+
+def stat_cell(name: str, value: object, *, role: str = "numeric") -> Gtk.Box:
+    """The body of one stat card: a muted heading over a tabular value."""
+    cell = column(4)
+    label = text(name, "label", muted=True)
+    label.label.set_ellipsize(Pango.EllipsizeMode.END)
+    label.label.set_tooltip_text(name)
+    cell.append(label)
+    cell.append(text(_display(value), role))
+    return cell
 
 
 def fact_line(name: str, value: object, *, wide: bool = False) -> Gtk.Box:

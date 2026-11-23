@@ -61,6 +61,14 @@ class ScaffoldTests(unittest.TestCase):
             self.assertNotIn('[:27] + "…"', source)
             self.assertNotIn('[:8] + "…"', source)
 
+    def test_overview_cards_for_boot_and_health_signals(self):
+        source = (ROOT / "juno/pages/overview.py").read_text()
+        self.assertIn("def _health_signals", source)
+        self.assertIn('stat_cell("Failed units"', source)
+        self.assertIn('stat_cell("Recent error rate"', source)
+        self.assertIn("card_grid(cells)", source)
+        self.assertNotIn('("Restarts since boot", health.restarts)', source)
+
 
 if __name__ == "__main__":
     unittest.main()
