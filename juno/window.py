@@ -18,7 +18,8 @@ from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 from luma_appkit import (  # noqa: E402
     ActionCenter, AppWindow, BarAction, BarChip, Command, CommandGroup,
     CommandRegistry, DetailsPane, EmptyState, Island, ListEmptyState,
-    NavigationSidebar, PanelRow, RowLead, ScrollView, SidebarFoot, SidebarRow,
+    NavigationSidebar, NavigationTrail, PanelRow, Place, RowLead, ScrollView,
+    SidebarFoot, SidebarRow,
     SidebarToggle, Toast, ToastHost, TypeLabel, add_style_sheet, lumaui_icon,
     panel_list,
 )
@@ -88,10 +89,13 @@ class JunoWindow(AppWindow):
         self.collector = Collector()
         self.snapshot: Snapshot = load_fixture()
         self.place = PAGES[0].key
+        self.trail = NavigationTrail(
+            Place(self.place, PAGES[0].title), on_change=self._trail_changed)
         self.selected: Item | None = None
         self.query = ""
         self.filter = "all"
         self.range = "all"
+        self.metric_page: str | None = None
         self.redaction = Redaction()
         self.details_wanted = True
         self.detail_lookup = "idle"          # idle | loading | error
@@ -233,6 +237,7 @@ class JunoWindow(AppWindow):
 
     def _render(self, *, refresh: bool = False) -> None:
         key = (self.place, self.query, self.filter, self.range, self._drawn_tier,
+               self.metric_page,
                (self.selected.kind, self.selected.key) if self.selected else None)
         if (refresh and key == self._render_key and
                 self.snapshot.visible_equal(self._rendered_snapshot, scope=self.place)):
@@ -385,6 +390,18 @@ class JunoWindow(AppWindow):
         self._render()
         self._note_activity()
 
+    def _trail_changed(self, place: Place, _direction: str) -> None:
+        self.metric_page = place.subject if place.view == "metric" else None
+        self._render()
+
+    def open_metric_page(self, key: str) -> None:
+        from .pages.overview import LEADER_METRICS
+        title = next((m[1] for m in LEADER_METRICS if m[0] == key), "Table")
+        self.trail.open(Place("metric", title, key))
+
+    def close_metric_page(self) -> None:
+        self.trail.back()
+
     def _export_panel(self) -> Gtk.Widget:
         panel = column(10)
         panel.append(text("Redact on export", "caption", muted=True))
@@ -420,6 +437,8 @@ class JunoWindow(AppWindow):
             return
         changed = key != self.place
         self.place = key
+        self.metric_page = None
+        self.trail.start(Place(key, next(p.title for p in PAGES if p.key == key)))
         self.selected = None
         self._cancel_refresh()
         self._clear_lookup()

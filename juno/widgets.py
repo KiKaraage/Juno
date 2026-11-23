@@ -58,13 +58,26 @@ def text(value: str, role: str = "body", *, muted: bool = False,
     return label
 
 
-def heading(value: str, count: int | None = None) -> Gtk.Box:
+def aligned_caption(value: str, *, muted: bool = False) -> TypeLabel:
+    """A caption whose text sits against the right edge of its column."""
+    label = text(value, "caption", muted=muted)
+    label.set_hexpand(True)
+    label.label.set_hexpand(True)
+    label.label.set_xalign(1.0)
+    return label
+
+
+def heading(value: str, count: int | None = None, *,
+            action: Gtk.Widget | None = None) -> Gtk.Box:
     line = row(8)
     line.append(text(value, "title-2"))
     if count is not None:
         badge = CountBadge(count)
         badge.set_valign(Gtk.Align.CENTER)
         line.append(badge)
+    if action is not None:
+        line.append(Gtk.Box(hexpand=True))
+        line.append(action)
     return line
 
 
@@ -137,25 +150,115 @@ def fact_line(name: str, value: object, *, wide: bool = False) -> Gtk.Box:
     return line
 
 
-def leader(name: str, value: str, fraction: float, *, tone: str = "accent",
-           key: str = "") -> Gtk.Box:
-    """One resource leaderboard row: label, track, number."""
-    line = row(10)
+_MEASURE_LABEL = Gtk.Label()
+
+
+def text_width(value: object) -> int:
+    """Pixel width of one short cell, used to size an adaptive column."""
+    _MEASURE_LABEL.set_label(str(value))
+    return _MEASURE_LABEL.get_layout().get_pixel_size()[0] + 8
+
+
+def leader_widths(names: Sequence[str], values: Sequence[str],
+                  peaks: Sequence[str]) -> tuple[int, int, int]:
+    """Title, value and peak column widths for one bounded leader list."""
+    narrow = is_narrow()
+    title_cap = 64 if narrow else 400
+    value_cap = 72 if narrow else 400
+    title = min(max((text_width(name) for name in names), default=0), title_cap)
+    value = min(max(text_width("Current"),
+                    max((text_width(v) for v in values), default=0)), value_cap)
+    peak = min(max(text_width("Peak"),
+                   max((text_width(p) for p in peaks), default=0)), value_cap)
+    return (max(title, 48), value, peak)
+
+
+def _leader_track_width() -> int:
+    return 44 if is_narrow() else 120
+
+
+def _leader_spacing() -> int:
+    return 6 if is_narrow() else 10
+
+
+def leader(name: str, value: str, fraction: float, *, peak: str = "",
+           tone: str = "accent", key: str = "",
+           widths: tuple[int, int, int] | None = None) -> Gtk.Box:
+    """One leader row: label, relative bar, current value and peak value.
+
+    The full track is the card's peak, so the fill reaches the end only for
+    the largest row. The two numbers name what the bar compares: the grey
+    remainder is a difference, not missing progress toward a goal.
+    """
+    narrow = is_narrow()
+    line = row(_leader_spacing())
     line.add_css_class("juno-leader")
     title = text(name, "row-title")
-    title.set_hexpand(True)
     title.label.set_ellipsize(Pango.EllipsizeMode.END)
-    line.append(title)
-    track = Gtk.Box(css_classes=["juno-leader-track"], hexpand=True)
+    width = _leader_track_width()
+    track = Gtk.Box(css_classes=["juno-leader-track"])
+    track.set_size_request(width, -1)
     fill = Gtk.Box(css_classes=["juno-leader-fill"])
-    fill.set_size_request(max(2, int(120 * min(1.0, max(0.0, fraction)))), -1)
+    fill.set_size_request(max(3, int(width * min(1.0, max(0.0, fraction)))), -1)
     if tone in ("good", "warn", "bad"):
         fill.add_css_class(tone)
     track.append(fill)
     line.append(track)
-    line.append(text(value, "caption"))
+    line.append(Gtk.Box(hexpand=True))
+    value_label = aligned_caption(value)
+    peak_label = aligned_caption(peak, muted=True) if peak else None
+    if widths is not None:
+        value_label.set_size_request(widths[1], -1)
+        if peak_label is not None:
+            peak_label.set_size_request(widths[2], -1)
+    line.append(value_label)
+    if peak_label is not None:
+        line.append(peak_label)
+    if narrow:
+        title.set_hexpand(True)
+        body = column(2)
+        body.add_css_class("juno-leader")
+        body.append(title)
+        body.append(line)
+        body.set_name(key)
+        return body
+    if widths is not None:
+        title.set_size_request(widths[0], -1)
+        title.label.set_max_width_chars(max(6, widths[0] // 9))
+    line.prepend(title)
     line.set_name(key)
     return line
+
+
+def leader_header(widths: tuple[int, int, int]) -> Gtk.Widget:
+    """Column titles aligned with a leader list's value and peak columns."""
+    line = row(_leader_spacing())
+    line.add_css_class("juno-leader")
+    line.add_css_class("juno-row-card")
+    title_label = text("Process Name", "caption", muted=True)
+    title_label.set_size_request(widths[0], -1)
+    line.append(title_label)
+    track_spacer = Gtk.Box()
+    track_spacer.set_size_request(_leader_track_width(), -1)
+    line.append(track_spacer)
+    line.append(Gtk.Box(hexpand=True))
+    current = aligned_caption("Current", muted=True)
+    current.set_size_request(widths[1], -1)
+    line.append(current)
+    peak = aligned_caption("Peak", muted=True)
+    peak.set_size_request(widths[2], -1)
+    line.append(peak)
+    return line
+
+
+def show_more(label: str, on_click: Callable[[], None], *,
+              at_end: bool = False) -> Gtk.Button:
+    """A plain button for widening a bounded list, as luma-monitor uses."""
+    button = Gtk.Button(label=label, height_request=30,
+                        halign=Gtk.Align.END if at_end else Gtk.Align.START,
+                        margin_top=0 if at_end else 6)
+    button.connect("clicked", lambda _button: on_click())
+    return button
 
 
 def spark(values: Sequence[float], *, tone: str = "") -> Gtk.Box:
@@ -195,6 +298,8 @@ def table_rows(columns: Sequence[tuple[str, int, str]],
             label = text(shown, "caption" if head else role, muted=head)
             label.set_size_request(width, -1)
             numeric = role == "numeric"
+            if numeric:
+                label.label.set_hexpand(True)
             label.label.set_xalign(1.0 if numeric else 0.0)
             if not head and role == "row-title":
                 label.label.set_ellipsize(Pango.EllipsizeMode.END)
@@ -313,7 +418,8 @@ def _reconcile_listing(listing: Gtk.ListBox, items: Iterable[Item],
 def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
                 selected: Item | None, render: Callable[[Item], Gtk.Widget],
                 *, label: str = "Results", key: str = "",
-                empty_text: str = "Nothing here.") -> Gtk.Widget:
+                empty_text: str = "Nothing here.",
+                header: Gtk.Widget | None = None) -> Gtk.Widget:
     """Rows in a rounded LumaUI well; the selected row wears the raised chip.
 
     A keyed list keeps its Gtk.ListBox between renders. Only new items create
@@ -334,6 +440,12 @@ def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
             row_widget.rank = position
             listing.append(row_widget)
         listing.connect("row-activated", lambda _list, r: on_activate(r.item))
+        if header is not None:
+            head = Gtk.ListBoxRow(selectable=False, activatable=False)
+            head.juno_header = True
+            head.rank = -1
+            head.set_child(header)
+            listing.prepend(head)
         if key:
             _LISTINGS[key] = listing
     else:

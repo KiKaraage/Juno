@@ -11,7 +11,8 @@ from ..derive import started_in_boot  # noqa: E402
 from ..model import AppFootprint, Snapshot  # noqa: E402
 from ..widgets import (Item, collapsible_section, column, facts, format_bytes,  # noqa: E402
                        format_ns, format_seconds, format_time, heading,
-                       item_row, leader, pill, row, select_list, text)
+                       item_row, leader, leader_header, leader_widths, pill,
+                       row, select_list, text)
 from .base import Page, matches, note  # noqa: E402
 
 
@@ -67,14 +68,22 @@ class AppsPage(Page):
                                 "caption", muted=True))
         if top:
             peak = max(a.memory_peak for a in top) or 1
+            peak_text = format_bytes(peak)
             values = {a.app_id: a.memory_peak for a in top}
+            shown = [format_bytes(values[a.app_id]) for a in top]
+            widths = leader_widths([a.name or a.app_id for a in top], shown,
+                                   [peak_text])
+            key = "apps-active"
             section.append(select_list(
                 [Item("app", a.app_id, a.name or a.app_id, a.app_id,
                       format_bytes(values[a.app_id])) for a in top],
                 self._pick, selected,
                 lambda item: leader(item.title, item.meta,
-                                    values.get(item.key, 0) / peak, tone="good"),
-                key="apps-active", empty_text=note("list", snapshot)))
+                                    values.get(item.key, 0) / peak,
+                                    peak=peak_text, tone="good", key=key,
+                                    widths=widths),
+                key=key, empty_text=note("list", snapshot),
+                header=leader_header(widths)))
         else:
             section.append(ListEmptyState("No active apps in this snapshot."))
         page.append(Card(child=section))

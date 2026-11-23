@@ -5,14 +5,29 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
-from luma_appkit import Card, ProgressLine  # noqa: E402
+from luma_appkit import Card, PageHeader, ProgressLine  # noqa: E402
 
 from ..model import Resource, Snapshot  # noqa: E402
 from ..widgets import (Item, card_grid, column, fact_line, facts,  # noqa: E402
-                       format_bytes, format_ns, format_seconds, format_time,
-                       heading, leader, pill, row, select_list, spark,
+                       format_bytes, format_duration, format_ns, format_seconds,
+                       format_time,
+                       heading, is_narrow, leader, leader_header,
+                       leader_widths, pill, row, select_list, show_more, spark,
                        stat_cell, text)
 from .base import Page, matches, note  # noqa: E402
+
+LEADER_LIMIT = 5
+
+LEADER_METRICS = (
+    ("cpu-since-boot", "CPU since boot", lambda r: r.cpu_total_ns, format_ns,
+     lambda r: r.cpu_peak_ns),
+    ("memory", "Memory", lambda r: r.memory_current, format_bytes,
+     lambda r: r.memory_peak),
+    ("io-read", "IO read", lambda r: r.io_read_bytes, format_bytes,
+     lambda r: r.io_read_peak_bytes),
+    ("tasks", "Tasks", lambda r: r.tasks, str,
+     lambda r: r.tasks_peak),
+)
 
 
 class OverviewPage(Page):
@@ -55,6 +70,12 @@ class OverviewPage(Page):
 
     def render(self, snapshot: Snapshot, query: str, filter: str,
                selected: Item | None) -> Gtk.Widget:
+        from ..window import active_window
+        window = active_window()
+        metric_key = window.metric_page if window is not None else None
+        if metric_key:
+            return self._table_page(snapshot, query, metric_key, selected)
+
         page = column(14)
         page.set_margin_start(24)
         page.set_margin_end(24)
@@ -65,27 +86,34 @@ class OverviewPage(Page):
         page.append(self._health(snapshot))
         page.append(self._health_signals(snapshot))
 
-        for title, metric, label in (
-            ("CPU since boot", lambda r: r.cpu_total_ns, format_ns),
-            ("Memory peak", lambda r: r.memory_peak, format_bytes),
-            ("IO read", lambda r: r.io_read_bytes, format_bytes),
-            ("Tasks", lambda r: r.tasks, str),
-        ):
-            top = sorted(snapshot.resources, key=metric, reverse=True)[:5]
-            if not top:
+        for key, title, metric, label, peak_of in LEADER_METRICS:
+            ranked = sorted(snapshot.resources, key=metric, reverse=True)
+            if not ranked:
                 continue
-            peak = max(metric(r) for r in top) or 1
+            matching = [r for r in ranked if matches(query, r.unit, r.slice)]
+            top = matching[:LEADER_LIMIT]
+            peak = max((metric(r) for r in matching), default=0) or 1
+            remaining = len(matching) - len(top)
+            action = (show_more("Show %d more" % remaining,
+                                lambda k=key: self._open_table(k), at_end=True)
+                      if remaining else None)
             section = column(6)
-            section.append(heading(title, len(top)))
-            show = [r for r in top if matches(query, r.unit, r.slice)]
-            values = {r.unit: metric(r) for r in show}
+            section.append(heading(title, len(matching), action=action))
+            values = {r.unit: metric(r) for r in top}
+            peaks = {r.unit: max(peak_of(r), metric(r)) for r in top}
+            shown = [label(values[r.unit]) for r in top]
+            peak_labels = [label(peaks[r.unit]) for r in top]
+            widths = leader_widths([r.unit for r in top], shown, peak_labels)
             section.append(select_list(
-                [Item("unit", r.unit, r.unit, r.slice, label(values[r.unit])) for r in show],
+                [Item("unit", r.unit, r.unit, r.slice, label(values[r.unit]))
+                 for r in top],
                 self._pick, selected,
                 lambda item: self._leader_row(
-                    item, values.get(item.key, 0) / peak, label(values.get(item.key, 0))),
-                key="overview-" + title.lower().replace(" ", "-"),
-                empty_text=note("list", snapshot)))
+                    item, values.get(item.key, 0) / peak,
+                    label(values.get(item.key, 0)),
+                    label(peaks.get(item.key, 0)), key, widths),
+                key=key, empty_text=note("list", snapshot),
+                header=leader_header(widths) if top else None))
             page.append(Card(child=section))
 
         page.append(self._connectivity(snapshot))
@@ -100,10 +128,66 @@ class OverviewPage(Page):
             window.select(item)
 
     @staticmethod
-    def _leader_row(item: Item, fraction: float, meta: str) -> Gtk.Widget:
-        line = leader(item.title, meta, fraction)
+    def _leader_row(item: Item, fraction: float, value: str, peak: str,
+                    key: str, widths: tuple[int, int, int]) -> Gtk.Widget:
+        line = leader(item.title, value, fraction, peak=peak, key=key,
+                      widths=widths)
         line.add_css_class("juno-row-card")
         return line
+
+    @staticmethod
+    def _open_table(key: str) -> None:
+        from ..window import active_window
+        window = active_window()
+        if window is not None:
+            window.open_metric_page(key)
+
+    @classmethod
+    def _table_page(cls, snapshot: Snapshot, query: str, key: str,
+                    selected: Item | None) -> Gtk.Widget:
+        definition = next((m for m in LEADER_METRICS if m[0] == key), None)
+        page = column(14)
+        page.set_margin_start(24)
+        page.set_margin_end(24)
+        page.set_margin_top(24)
+        page.set_margin_bottom(96)
+        from ..window import active_window
+        window = active_window()
+        header = PageHeader(window.trail) if window is not None else Gtk.Box()
+        page.append(header)
+        if definition is None:
+            page.append(text("Unknown table.", "body", muted=True))
+            return page
+        _key, title, metric, label, peak_of = definition
+        ranked = sorted(snapshot.resources, key=metric, reverse=True)
+        matching = [r for r in ranked if matches(query, r.unit, r.slice)]
+        peak = max((metric(r) for r in matching), default=0) or 1
+        header.set_meta(["%d rows" % len(matching)])
+        section = column(6)
+        section.append(heading(title, len(matching)))
+        if matching:
+            values = {r.unit: metric(r) for r in matching}
+            peaks = {r.unit: max(peak_of(r), metric(r)) for r in matching}
+            shown = [label(values[r.unit]) for r in matching]
+            peak_labels = [label(peaks[r.unit]) for r in matching]
+            widths = leader_widths([r.unit for r in matching], shown, peak_labels)
+            section.append(select_list(
+                [Item("unit", r.unit, r.unit, r.slice, label(values[r.unit]))
+                 for r in matching],
+                cls._pick, selected,
+                lambda item: cls._leader_row(
+                    item, values.get(item.key, 0) / peak,
+                    label(values.get(item.key, 0)),
+                    label(peaks.get(item.key, 0)), key, widths),
+                key="table-" + key, empty_text=note("list", snapshot),
+                header=leader_header(widths)))
+        else:
+            section.append(select_list([], cls._pick, selected,
+                                       lambda item: Gtk.Box(),
+                                       key="table-" + key,
+                                       empty_text=note("list", snapshot)))
+        page.append(Card(child=section))
+        return page
 
     @staticmethod
     def _identity(snapshot: Snapshot) -> Gtk.Widget:
