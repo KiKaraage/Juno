@@ -10,8 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.collector import (Collector, FixtureSnapshot, load_fixture,  # noqa: E402
-                            wall_clock_seconds)
+from juno.collector import (Collector, FixtureSnapshot, MetricView,  # noqa: E402
+                            load_fixture, wall_clock_seconds)
 from juno.derive import build_patterns, template_of  # noqa: E402
 from juno.model import LogEntry, ReadWindow, Snapshot  # noqa: E402
 from juno.sources import Sources  # noqa: E402
@@ -215,6 +215,59 @@ class CollectorTests(unittest.TestCase):
         self.assertTrue(app.running)
         self.assertEqual(app.memory_peak, 20_000_000)
         self.assertTrue(any(s.name == "journalctl" and s.ok for s in snap.sources))
+
+    def test_wall_clock_boot_time_when_clock_is_stable(self):
+        taken = 1_795_150_000.0
+        metrics = [
+            metric("io.systemd.Manager.ActiveTimestamp",
+                   int((taken - 10) * 1_000_000),
+                   obj="graphical.target", fields={"event": "enter"}),
+            metric("io.systemd.Manager.ActiveTimestamp",
+                   int((taken - 4) * 1_000_000),
+                   obj="sshd.service", fields={"event": "enter"}),
+        ]
+        logs = [LogEntry(t=taken - 12, unit="kernel", priority=6, message="boot")]
+        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 12)[0]
+        self.assertFalse(boot.clock_stepped)
+        self.assertAlmostEqual(boot.time_to_graphical, 2.0)
+
+    def test_clock_step_hides_wall_clock_boot_time(self):
+        taken = 1_795_150_000.0
+        metrics = [
+            metric("io.systemd.Manager.ActiveTimestamp", 1_795_600_000_000_000,
+                   obj="graphical.target", fields={"event": "enter"}),
+        ]
+        logs = [LogEntry(t=taken - 10, unit="kernel", priority=6, message="boot")]
+        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 10)[0]
+        self.assertTrue(boot.clock_stepped)
+        self.assertIsNone(boot.time_to_graphical)
+
+    def test_monotonic_boot_time_survives_clock_step(self):
+        taken = 1_795_150_000.0
+        metrics = [
+            metric("io.systemd.Manager.FinishTimestamp.Monotonic", 23_500_000),
+            metric("io.systemd.Manager.ActiveTimestamp", 1_795_600_000_000_000,
+                   obj="graphical.target", fields={"event": "enter"}),
+        ]
+        logs = [LogEntry(t=taken - 10, unit="kernel", priority=6, message="boot")]
+        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 10)[0]
+        self.assertTrue(boot.clock_stepped)
+        self.assertAlmostEqual(boot.time_to_graphical, 23.5)
+
+    def test_clock_step_drops_stale_unit_activation_times(self):
+        taken = 1_795_150_000.0
+        metrics = [
+            metric("io.systemd.Manager.ActiveTimestamp",
+                   int((taken + 40_000) * 1_000_000),
+                   obj="stale.service", fields={"event": "enter"}),
+            metric("io.systemd.Manager.ActiveTimestamp",
+                   int((taken - 5) * 1_000_000),
+                   obj="fresh.service", fields={"event": "enter"}),
+        ]
+        logs = [LogEntry(t=taken - 10, unit="kernel", priority=6, message="boot")]
+        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 10)[0]
+        self.assertTrue(boot.clock_stepped)
+        self.assertEqual([name for name, _t in boot.slowest], ["fresh.service"])
 
     def test_health_without_restarts_is_good(self):
         metrics = [m for m in METRICS if m["name"] != "io.systemd.Manager.NRestarts"]
