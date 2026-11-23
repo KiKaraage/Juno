@@ -5,22 +5,22 @@
 .juno-row-card { padding: 10px 12px; }
 .juno-fact-row { padding: 5px 0; }
 
-/* Leaderboard rows: a label, a track and a value. */
+/* Leaderboard rows: a label, a track and a value. The track is a GTK
+   ProgressBar so its fill scales with the width the row actually gets. */
 .juno-leader { padding: 4px 0; }
-.juno-leader-track {
-  min-width: 60px;
+.juno-leader-track > trough {
   min-height: 6px;
   border-radius: 999px;
   background: @luma_fill;
 }
-.juno-leader-fill {
+.juno-leader-track > trough > progress {
   min-height: 6px;
   border-radius: 999px;
   background: @luma_accent;
 }
-.juno-leader-fill.good { background: @luma_good; }
-.juno-leader-fill.warn { background: @luma_mark_yellow; }
-.juno-leader-fill.bad { background: @luma_mark_red; }
+.juno-leader-track.good > trough > progress { background: @luma_good; }
+.juno-leader-track.warn > trough > progress { background: @luma_mark_yellow; }
+.juno-leader-track.bad > trough > progress { background: @luma_mark_red; }
 
 /* A small bar drawn as Juno content (no chart part exists in runtime 44). */
 .juno-bars { margin: 0; }

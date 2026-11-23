@@ -244,25 +244,25 @@ def leader(name: str, value: str, fraction: float, *, peak: str = "",
            widths: tuple[int, int, int] | None = None) -> Gtk.Box:
     """One leader row: label, relative bar, current value and peak value.
 
-    The full track is the card's peak, so the fill reaches the end only for
-    the largest row. The two numbers name what the bar compares: the grey
-    remainder is a difference, not missing progress toward a goal.
+    The track expands into the row's free space and the fill is a fraction of
+    that allocated width. A fixed-width track left the free space to a spacer,
+    so bars looked short and the value columns sat far from the bar. The full
+    track is the card's peak, so the fill reaches the end only for the largest
+    row. The grey remainder is a difference, not missing progress.
     """
     narrow = is_narrow()
     line = row(_leader_spacing())
     line.add_css_class("juno-leader")
     title = text(name, "row-title")
     title.label.set_ellipsize(Pango.EllipsizeMode.END)
-    width = _leader_track_width()
-    track = Gtk.Box(css_classes=["juno-leader-track"])
-    track.set_size_request(width, -1)
-    fill = Gtk.Box(css_classes=["juno-leader-fill"])
-    fill.set_size_request(max(3, int(width * min(1.0, max(0.0, fraction)))), -1)
+    track = Gtk.ProgressBar()
+    track.set_fraction(min(1.0, max(0.0, fraction)))
+    track.set_size_request(_leader_track_width(), -1)
+    track.set_hexpand(True)
+    track.add_css_class("juno-leader-track")
     if tone in ("good", "warn", "bad"):
-        fill.add_css_class(tone)
-    track.append(fill)
+        track.add_css_class(tone)
     line.append(track)
-    line.append(Gtk.Box(hexpand=True))
     value_label = aligned_caption(value)
     peak_label = aligned_caption(peak, muted=True) if peak else None
     if widths is not None:

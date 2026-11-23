@@ -153,6 +153,16 @@ class ScaffoldTests(unittest.TestCase):
         self.assertNotIn("Running footprints", source)
         self.assertNotIn("Recent sessions", source)
 
+    def test_leader_track_expands_and_fills_by_fraction(self):
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("track = Gtk.ProgressBar()", widgets)
+        self.assertIn("track.set_fraction(min(1.0, max(0.0, fraction)))", widgets)
+        self.assertIn("track.set_hexpand(True)", widgets)
+        css = (ROOT / "data/juno.css").read_text()
+        self.assertIn(".juno-leader-track > trough", css)
+        self.assertIn("> trough > progress", css)
+        self.assertNotIn(".juno-leader-fill", css)
+
     def test_narrow_change_drops_cached_listing_rows(self):
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn("narrow = self.content_narrow", shell)
