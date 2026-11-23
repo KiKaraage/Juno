@@ -59,6 +59,7 @@ Copy the "Next session prompt" below into a fresh OpenCode session opened at `/v
 - **Apps has three sections:** `Active apps` from `app.running`, `Opened during this boot` from `started_in_boot()` in `juno/derive.py` (start timestamp at or after the current boot's `kernel_start`), and `Installed Flatpak apps` behind a collapsible section closed by default. `Running footprints` and `Recent sessions` were replaced, not kept alongside. A missing boot window produces an honest empty state, never all apps.
 - Collapsible open state is session-only and is not persisted; the D3 preferences item remains unstarted.
 - Loop decision: waves 0 to 3 run locally, milestone 8 comes after them, then wave 4 (H14 mapping and H16 sandbox measurement).
+- No hard character slice remains in a display or derive path: the 180-char template, 160-char timeline detail, 180-char security detail, 80-char connectivity token, 24-char timeline identity key and 240-char source detail cuts are gone. `SourceStatus.detail` is now wrapped by `SourcesPage._source_row()`. The 2000-char log-file parse cap and all row-count caps stay; they are budgets, not display shortcuts. `tests/test_scaffold.py` guards the removed slices.
 
 ## Local dev loop
 
@@ -88,6 +89,9 @@ The user's monitor is 1366×768. The hook renders offscreen, so tall PNGs are fi
 - Benchmark wall times vary with host load; the doc records the spread rather than treating noise as an improvement.
 - `PLAN.md` section 8 and `docs/improvements.md` H8/H9 still describe Logs Timeline as a section of Logs and do not mention the export redaction choice or the new sidebar order. Treat this handoff as authoritative on those points.
 - Phase 2 (B1-B5, C1-C3) and Phase 3 (A1, A7, A10, C4, C5, presentation and guidance) are not started. Section H wave 3 and beyond are not started.
+- Provider detail is now unwrapped in the model and wrapped in `SourcesPage._source_row()`. `_status()` keeps only the last stderr line, which bounds most details, but one very long line can still make a tall row. Add a visible line cap with "showing N of M" if scroll cost becomes measurable.
+- `extract_after()` can raise `IndexError` when a matched key is followed by whitespace without a non-whitespace token. The old `[:80]` slice did not guard this; it is pre-existing and still open.
+- More than one session can edit this working tree. Take a `git status` and test-failure baseline before editing, and recheck at the end. A run showed 12 `Collector._boots()` errors from another session's in-flight edit; they cleared without any change to this work. Do not attribute unrelated failures or files to your own change.
 
 ## Next session prompt
 
