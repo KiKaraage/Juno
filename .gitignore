@@ -10,3 +10,6 @@ build-dir/
 
 # Local planning documents; never shipped or committed.
 docs/improvements.md
+
+# Flatpak build artifacts.
+.flatpak-builder/
