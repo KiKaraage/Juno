@@ -10,7 +10,7 @@ from luma_appkit import Card  # noqa: E402
 from ..model import Snapshot, SourceStatus  # noqa: E402
 from ..states import redaction_note  # noqa: E402
 from ..widgets import (Item, column, facts, format_seconds, heading,  # noqa: E402
-                       item_row, pill, select_list, text)
+                       pill, row, select_list, text)
 from .base import Page, busy, matches, note  # noqa: E402
 
 
@@ -87,11 +87,26 @@ class SourcesPage(Page):
         section = column(6)
         section.append(heading("Providers"))
         section.append(select_list(self.items(snapshot, query, filter), self._pick,
-                                   selected, item_row, label="Sources", key="sources-list",
-                                   empty_text=note("list", snapshot)))
+                                   selected, self._source_row, label="Sources",
+                                   key="sources-list", empty_text=note("list", snapshot)))
         page.append(Card(child=section))
 
         return page
+
+    @staticmethod
+    def _source_row(item: Item) -> Gtk.Widget:
+        """A provider row with its full detail wrapped below the name."""
+        line = column(4)
+        line.add_css_class("juno-row-card")
+        top = row(10)
+        name = text(item.title, "row-title")
+        name.set_hexpand(True)
+        top.append(name)
+        top.append(text(item.meta, "caption", muted=True))
+        line.append(top)
+        if item.subtitle:
+            line.append(text(item.subtitle, "caption", muted=True, wrap=True))
+        return line
 
     @staticmethod
     def _pick(item: Item) -> None:

@@ -213,7 +213,7 @@ class Sources:
         else:
             reason = "ok" if ok else "no output"
         return SourceStatus(name=name, ok=ok, mode="live" if ok else "unavailable",
-                            detail=reason[:240], count=count, noun=noun)
+                            detail=reason, count=count, noun=noun)
 
     def _slow(self, key: str, fetch: Callable[[], SourceResult], *,
               force: bool = False) -> SourceResult:
@@ -226,7 +226,7 @@ class Sources:
         now = time.time()
         if hit and not force and now - hit.at < self.slow_ttl:
             status = replace(hit.status, cached=True, sampled_at=hit.at,
-                             detail=(hit.status.detail + "; cached")[:240])
+                             detail=hit.status.detail + "; cached")
             return SourceResult(hit.value, status)
         result = fetch()
         result.status.sampled_at = now
@@ -312,11 +312,11 @@ class Sources:
                 detail += "; %d unreadable" % len(unreadable)
             if sampled:
                 detail += "; sampled at %d bytes" % bytes_read
-            status = SourceStatus(name, True, "live", detail[:240], len(entries),
+            status = SourceStatus(name, True, "live", detail, len(entries),
                                   sampled=sampled, bytes_read=bytes_read)
         else:
             reason = unreadable[0] if unreadable else "no *.log files found"
-            status = SourceStatus(name, False, "unavailable", reason[:240],
+            status = SourceStatus(name, False, "unavailable", reason,
                                   bytes_read=bytes_read)
         return SourceResult(entries, status)
 
@@ -411,13 +411,13 @@ class Sources:
         self.cursor = cursor
         status = self._status(name, code, err, len(entries))
         if invalid:
-            status.detail = ("invalid cursor ignored; " + status.detail)[:240]
+            status.detail = "invalid cursor ignored; " + status.detail
         if over_budget:
-            status.detail = ("byte budget reached; " + status.detail)[:240]
+            status.detail = "byte budget reached; " + status.detail
         if full:
-            status.detail = ("read limit reached, cursor held; " + status.detail)[:240]
+            status.detail = "read limit reached, cursor held; " + status.detail
         elif widened:
-            status.detail = ("widened read of %d rows; " % len(entries) + status.detail)[:240]
+            status.detail = "widened read of %d rows; " % len(entries) + status.detail
         status.sampled = bool(full or over_budget)
         status.bytes_read = bytes_read
         return SourceResult(entries, status)
@@ -480,7 +480,7 @@ class Sources:
                                        False, "unavailable", "no commands run")
         if enablement_at and last_status is not None:
             last_status = replace(last_status, cached=True, sampled_at=enablement_at,
-                                  detail=(last_status.detail + "; enablement cached")[:240])
+                                  detail=last_status.detail + "; enablement cached")
         return SourceResult(result, last_status)
 
     def cgroup_resources(self) -> SourceResult:
