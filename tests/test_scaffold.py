@@ -92,6 +92,14 @@ class ScaffoldTests(unittest.TestCase):
         widgets = (ROOT / "juno/widgets.py").read_text()
         self.assertIn("def table_rows", widgets)
 
+    def test_inventory_groups_units_by_lifecycle(self):
+        source = (ROOT / "juno/pages/units.py").read_text()
+        self.assertIn("classify_units(units)", source)
+        self.assertIn("collapsible_section(", source)
+        self.assertIn('key="units-" + key', source)
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("def collapsible_section", widgets)
+
 
 if __name__ == "__main__":
     unittest.main()

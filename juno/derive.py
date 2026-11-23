@@ -13,7 +13,32 @@ from typing import Iterable
 
 from . import model
 from .model import (Connectivity, LogEntry, LogPattern, SecurityEvent,
-                    TimelineEvent, entry_identity)
+                    TimelineEvent, Unit, entry_identity)
+
+LIFECYCLE_BUCKETS = (
+    ("active", "Active"),
+    ("not-active", "Not active"),
+    ("inactive", "Inactive, masked and disabled"),
+)
+
+
+def lifecycle_bucket(unit: Unit) -> str:
+    """One stable bucket per unit, shared by the Inventory groups and filters."""
+    if (unit.load_state == "masked" or unit.active_state == "not-found" or
+            unit.enabled.lower() in ("disabled", "masked")):
+        return "inactive"
+    if unit.active_state == "active":
+        return "active"
+    return "not-active"
+
+
+def classify_units(units: Iterable[Unit]) -> dict[str, list[Unit]]:
+    """Split units into the three lifecycle groups, preserving input order."""
+    buckets: dict[str, list[Unit]] = {key: [] for key, _ in LIFECYCLE_BUCKETS}
+    for unit in units:
+        buckets[lifecycle_bucket(unit)].append(unit)
+    return buckets
+
 
 _TEMPLATE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "<id>"),

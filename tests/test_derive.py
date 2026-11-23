@@ -8,9 +8,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.derive import (DerivedViews, build_connectivity, build_patterns,  # noqa: E402
-                         build_security, build_timeline)
-from juno.model import LogEntry, merge_logs  # noqa: E402
+from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, build_connectivity,  # noqa: E402
+                         build_patterns, build_security, build_timeline,
+                         classify_units, lifecycle_bucket)
+from juno.model import LogEntry, Unit, merge_logs  # noqa: E402
 
 
 def entry(index: int, *, unit: str = "unit.service", message: str = "") -> LogEntry:
@@ -40,6 +41,41 @@ def assert_views_equal(test: unittest.TestCase, views: DerivedViews, logs: list[
     test.assertEqual(views.timeline, build_timeline(logs))
     test.assertEqual(views.connectivity, build_connectivity(logs))
     test.assertEqual(views.security, build_security(logs))
+
+
+class LifecycleTests(unittest.TestCase):
+    def test_active_state_goes_to_active(self):
+        unit = Unit("a.service", active_state="active", load_state="loaded",
+                    enabled="enabled")
+        self.assertEqual(lifecycle_bucket(unit), "active")
+
+    def test_other_states_go_to_not_active(self):
+        unit = Unit("b.service", active_state="inactive", load_state="loaded",
+                    enabled="enabled")
+        self.assertEqual(lifecycle_bucket(unit), "not-active")
+
+    def test_masked_not_found_and_disabled_go_to_inactive(self):
+        cases = (
+            Unit("m.service", load_state="masked", active_state="inactive"),
+            Unit("n.service", load_state="not-found", active_state="not-found"),
+            Unit("d.service", active_state="inactive", enabled="disabled"),
+            Unit("x.service", active_state="active", enabled="masked"),
+        )
+        for unit in cases:
+            self.assertEqual(lifecycle_bucket(unit), "inactive", unit.name)
+
+    def test_buckets_partition_the_input(self):
+        units = [
+            Unit("active.service", active_state="active", load_state="loaded"),
+            Unit("inactive.service", active_state="inactive", load_state="loaded"),
+            Unit("masked.service", active_state="inactive", load_state="masked"),
+        ]
+        grouped = classify_units(units)
+        self.assertEqual(set(grouped), {key for key, _ in LIFECYCLE_BUCKETS})
+        self.assertEqual([u.name for u in grouped["active"]], ["active.service"])
+        self.assertEqual([u.name for u in grouped["not-active"]], ["inactive.service"])
+        self.assertEqual([u.name for u in grouped["inactive"]], ["masked.service"])
+        self.assertEqual(sum(len(v) for v in grouped.values()), len(units))
 
 
 class DerivedViewTests(unittest.TestCase):

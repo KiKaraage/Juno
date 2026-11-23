@@ -10,10 +10,11 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, ListEmptyState  # noqa: E402
 
+from ..derive import LIFECYCLE_BUCKETS, classify_units  # noqa: E402
 from ..model import Snapshot, Unit  # noqa: E402
-from ..widgets import (Item, card_grid, column, fact_line, facts, format_time,  # noqa: E402
-                       heading, is_narrow, item_row, pill, row, select_list,
-                       stat_cell, table_rows, text)
+from ..widgets import (Item, card_grid, collapsible_section, column, fact_line,  # noqa: E402
+                       facts, format_time, heading, is_narrow, item_row, pill,
+                       row, select_list, stat_cell, table_rows, text)
 from .base import Page, matches, note  # noqa: E402
 
 
@@ -25,6 +26,9 @@ class UnitsPage(Page):
                ("attention", "Needs attention", "circle-alert"),
                ("running", "Active", "check"),
                ("errors", "Failed", "triangle-alert"))
+
+    def __init__(self) -> None:
+        self._bucket_open: dict[str, bool] = {}
 
     @staticmethod
     def _tone(unit: Unit) -> str:
@@ -46,7 +50,8 @@ class UnitsPage(Page):
             return unit.failing
         return True
 
-    def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
+    def filtered_units(self, snapshot: Snapshot, query: str = "",
+                       filter: str = "all") -> list[Unit]:
         result = []
         for unit in snapshot.units:
             if not self._keep(unit, filter):
@@ -54,9 +59,13 @@ class UnitsPage(Page):
             if not matches(query, unit.name, unit.description, unit.active_state,
                            unit.load_state, unit.enabled):
                 continue
-            result.append(Item("unit", unit.scope + ":" + unit.name, unit.name,
-                               unit.description, unit.active_state, self._tone(unit)))
+            result.append(unit)
         return result
+
+    def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
+        return [Item("unit", unit.scope + ":" + unit.name, unit.name,
+                     unit.description, unit.active_state, self._tone(unit))
+                for unit in self.filtered_units(snapshot, query, filter)]
 
     def render(self, snapshot: Snapshot, query: str, filter: str,
                selected: Item | None) -> Gtk.Widget:
@@ -97,15 +106,29 @@ class UnitsPage(Page):
                       format_time(u.state_change_ts)] for u in top]))
             page.append(Card(child=section))
 
-        items = self.items(snapshot, query, filter)
-        section = column(6)
-        label = heading("Inventory", len(items))
-        if snapshot.mode != "live":
-            label.append(pill(snapshot.mode.title(), "warn" if snapshot.mode == "partial" else "off"))
-        section.append(label)
-        section.append(select_list(items, self._pick, selected, item_row, label="Units",
-                                   key="units-inventory", empty_text=note("list", snapshot)))
-        page.append(Card(child=section))
+        units = self.filtered_units(snapshot, query, filter)
+        grouped = classify_units(units)
+        for key, title in LIFECYCLE_BUCKETS:
+            bucket = grouped[key]
+            listing = select_list(
+                [Item("unit", u.scope + ":" + u.name, u.name, u.description,
+                      u.active_state, self._tone(u)) for u in bucket],
+                self._pick, selected, item_row, label=title,
+                key="units-" + key, empty_text=note("list", snapshot))
+            section = column(6)
+            if key == "inactive":
+                section.append(collapsible_section(
+                    title, listing, open=self._bucket_open.get(key, False),
+                    count=len(bucket),
+                    on_toggle=lambda opened, k=key: self._bucket_open.__setitem__(k, opened)))
+            else:
+                label = heading(title, len(bucket))
+                if key == "active" and snapshot.mode != "live":
+                    label.append(pill(snapshot.mode.title(),
+                                      "warn" if snapshot.mode == "partial" else "off"))
+                section.append(label)
+                section.append(listing)
+            page.append(Card(child=section))
         return page
 
     @staticmethod

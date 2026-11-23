@@ -53,6 +53,9 @@
 .juno-table-head { padding: 0 0 4px 0; }
 .juno-table-row { padding: 5px 0; }
 
+/* A collapsible section header behaves like a plain text heading. */
+.juno-collapse-header { padding: 4px 0; }
+
 /* Status hints on our own rows. */
 .juno-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background: @luma_muted; }
 .juno-dot.good { background: @luma_good; }

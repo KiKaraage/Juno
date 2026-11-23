@@ -210,6 +210,42 @@ def table_rows(columns: Sequence[tuple[str, int, str]],
     return box
 
 
+def collapsible_section(title: str, body: Gtk.Widget, *, open: bool = False,
+                        count: int | None = None,
+                        on_toggle: Callable[[bool], None] | None = None) -> Gtk.Box:
+    """A keyboard-reachable header that reveals or hides a section body."""
+    section = column(6)
+    header = Gtk.ToggleButton()
+    header.set_has_frame(False)
+    header.set_active(open)
+    header.set_name("juno-collapse-header")
+    line = row(8)
+    chevron = icon("chevron-down" if open else "chevron-right")
+    line.append(chevron)
+    line.append(text(title, "title-2"))
+    if count is not None:
+        badge = CountBadge(count)
+        badge.set_valign(Gtk.Align.CENTER)
+        line.append(badge)
+    header.set_child(line)
+    revealer = Gtk.Revealer(
+        child=body, reveal_child=open,
+        transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
+
+    def toggled(button: Gtk.ToggleButton) -> None:
+        opened = button.get_active()
+        revealer.set_reveal_child(opened)
+        chevron.set_from_icon_name(lumaui_icon(
+            "chevron-down" if opened else "chevron-right"))
+        if on_toggle is not None:
+            on_toggle(opened)
+
+    header.connect("toggled", toggled)
+    section.append(header)
+    section.append(revealer)
+    return section
+
+
 def pill(label: str, tone: str = "") -> StatusPill:
     kind = {"good": "online", "warn": "syncing", "bad": "error",
             "off": "offline", "busy": "syncing"}.get(tone, "offline")
