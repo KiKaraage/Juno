@@ -108,7 +108,9 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | `SystemState` | The manager's overall state. As of the 2026-11-23 decision it alone produces "Needs a look", not "Degraded". |
 | `UnitsByStateTotal` | Counts of units per state, used for the State matrix and Health. |
 | `JobsQueued`, `ReloadCount` | Manager metrics shown as Health signals: queued jobs and manager reloads. |
-| `ActiveTimestamp` | When a unit entered a state (`event=enter`). Used for active-since, app start and boot timing. |
+| `ActiveTimestamp` | When a unit entered a state (`event=enter`). A CLOCK_REALTIME value, used for active-since and app start; a clock step can corrupt it. |
+| `FinishTimestamp.Monotonic` | CLOCK_MONOTONIC microseconds from kernel start to userspace boot completion. The step-safe proxy for time to graphical. |
+| clock step guard | Rejects boot timestamps outside the window derived from snapshot time and uptime, and drops stale unit activation times when no monotonic source is available. |
 | cgroup | A control group directory under `/sys/fs/cgroup`. Juno reads its counter files for resource rows. |
 | `cgroup.procs` | The file listing process IDs in a cgroup. Its length becomes the task count. |
 | slice | The cgroup grouping object that keeps `user@1000.service` from hiding everything in a leaderboard. |
