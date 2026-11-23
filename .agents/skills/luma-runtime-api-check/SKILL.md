@@ -1,5 +1,5 @@
 ---
-name: runtime44-api-check
+name: luma-runtime-api-check
 description: Verify a LumaUI part or API value against the installed runtime 44 before using it. Use when adding a new kit part, when a widget works locally but crashes in the Flatpak, or when using a tone, type role or variant literal that may differ between the source tree and runtime 44.
 ---
 
