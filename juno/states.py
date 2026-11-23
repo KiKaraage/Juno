@@ -29,6 +29,13 @@ def pattern_caption(groups: int, occurrences: int, top: int) -> str:
     return "%d groups · %d occurrences · top group %d×" % (groups, occurrences, top)
 
 
+def cap_note(shown: int, total: int, noun: str = "entries") -> str:
+    """An honest 'showing N of M' line when a bounded list hides rows."""
+    if total <= shown:
+        return ""
+    return "Showing %d of %d %s" % (shown, total, noun)
+
+
 def empty_text(kind: str, *, unavailable: bool = False, busy: bool = False) -> str:
     if busy:
         return "Refreshing…"

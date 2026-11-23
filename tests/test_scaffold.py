@@ -60,6 +60,18 @@ class ScaffoldTests(unittest.TestCase):
         self.assertLess(timeline, analysis)
         self.assertLess(analysis, units)
 
+    def test_timeline_rows_are_selectable_with_real_entry_details(self):
+        source = (ROOT / "juno/pages/log_timeline.py").read_text()
+        self.assertIn('key="logs-timeline-entries"', source)
+        self.assertIn("select_list(", source)
+        self.assertIn("cap_note(len(shown), len(items))", source)
+        self.assertIn("find_entry(snapshot.logs, selected.key)", source)
+        self.assertIn("collapsible_section(", source)
+        self.assertIn("format_full_time(entry.t)", source)
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn('if item.kind == "entry":', shell)
+        self.assertIn("entry_copy_text(entry)", shell)
+
     def test_logs_place_has_an_honest_title_and_caption(self):
         source = (ROOT / "juno/pages/logs.py").read_text()
         self.assertIn('title = "Logs Analysis"', source)

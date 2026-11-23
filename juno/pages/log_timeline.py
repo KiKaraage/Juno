@@ -6,11 +6,16 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
-from luma_appkit import Card, Inset, ListEmptyState  # noqa: E402
+from luma_appkit import Card  # noqa: E402
 
-from ..model import LogEntry, Snapshot, entry_identity  # noqa: E402
-from ..widgets import Item, column, format_time, heading, pill, row, text  # noqa: E402
+from ..model import (LogEntry, Snapshot, entry_copy_text, entry_identity,  # noqa: E402
+                     find_entry, format_full_time)
+from ..states import cap_note  # noqa: E402
+from ..widgets import (Item, collapsible_section, column, facts, format_time,  # noqa: E402
+                       heading, pill, row, select_list, text)
 from .base import Page, busy, matches, note  # noqa: E402
+
+TIMELINE_CAP = 24
 
 
 class LogsTimelinePage(Page):
@@ -20,30 +25,30 @@ class LogsTimelinePage(Page):
     filters = (("all", "Everything", "list"),
                ("errors", "Errors", "triangle-alert"))
 
+    @classmethod
+    def _filtered(cls, snapshot: Snapshot, query: str = "",
+                  filter: str = "all") -> list[LogEntry]:
+        return [entry for entry in snapshot.logs
+                if not (filter == "errors" and not entry.error)
+                and matches(query, entry.message, entry.unit, entry.identifier)]
+
+    @staticmethod
+    def entry_item(entry: LogEntry) -> Item:
+        return Item("entry", repr(entry_identity(entry)), entry.message, entry.unit,
+                    format_time(entry.t), entry.tone)
+
     def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
-        result = []
-        for entry in snapshot.logs:
-            if filter == "errors" and not entry.error:
-                continue
-            if not matches(query, entry.message, entry.unit, entry.identifier):
-                continue
-            key = repr(entry_identity(entry))
-            result.append(Item("entry", key, entry.message, entry.unit,
-                               format_time(entry.t),
-                               "bad" if entry.error else "good"))
-        return result
+        return [self.entry_item(entry) for entry in self._filtered(snapshot, query, filter)]
 
     @staticmethod
     def _entry_row(entry: LogEntry) -> Gtk.Widget:
         line = row(10)
         line.add_css_class("juno-log-entry")
         line.append(text(format_time(entry.t), "caption", muted=True))
-        level = "ERROR" if entry.priority <= 3 else "WARN" if entry.priority <= 4 else "INFO"
-        tone = "bad" if entry.priority <= 3 else "warn" if entry.priority <= 4 else "good"
-        flag = text(level, "label", muted=(entry.priority > 4))
+        flag = text(entry.level, "label", muted=(entry.priority > 4))
         flag.label.set_size_request(40, -1)
         flag.add_css_class("juno-log-level")
-        flag.add_css_class(tone)
+        flag.add_css_class(entry.tone)
         line.append(flag)
         unit = text(entry.unit or entry.identifier or "system", "caption", muted=True)
         unit.label.set_size_request(120, -1)
@@ -55,12 +60,23 @@ class LogsTimelinePage(Page):
         line.append(message)
         return line
 
+    @staticmethod
+    def _pick(item: Item) -> None:
+        from ..window import active_window
+        window = active_window()
+        if window:
+            window.select(item)
+
     def render(self, snapshot: Snapshot, query: str, filter: str,
                selected: Item | None) -> Gtk.Widget:
-        entries = [e for e in snapshot.logs
-                   if not query or matches(query, e.message, e.unit, e.identifier)]
-        if filter == "errors":
-            entries = [e for e in entries if e.error]
+        entries = self._filtered(snapshot, query, filter)
+        items = [self.entry_item(entry) for entry in entries]
+        shown = items[:TIMELINE_CAP]
+        by_key = {item.key: entry for item, entry in zip(items, entries)}
+
+        def render_item(item: Item) -> Gtk.Widget:
+            entry = by_key.get(item.key)
+            return self._entry_row(entry) if entry is not None else text(item.title, "body")
 
         page = column(14)
         page.set_margin_start(24)
@@ -69,7 +85,7 @@ class LogsTimelinePage(Page):
         page.set_margin_bottom(96)
 
         section = column(6)
-        heading_line = heading("Logs Timeline", len(entries))
+        heading_line = heading("Logs Timeline", len(items))
         if busy():
             heading_line.append(pill("Refreshing", "busy"))
         if any(s.sampled for s in snapshot.sources
@@ -80,16 +96,37 @@ class LogsTimelinePage(Page):
         section.append(heading_line)
         section.append(text("Newest first, from a bounded read window.",
                             "caption", muted=True))
-        well = Inset(padding="list")
-        for entry in entries[:24]:
-            well.append(self._entry_row(entry))
-        if not entries:
-            well.append(ListEmptyState(note("entries", snapshot)))
-        section.append(well)
+        section.append(select_list(
+            shown, self._pick, selected, render_item, label="Log entries",
+            key="logs-timeline-entries", empty_text=note("entries", snapshot)))
+        cap = cap_note(len(shown), len(items))
+        if cap:
+            section.append(text(cap, "caption", muted=True))
         page.append(Card(child=section))
         return page
 
     def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
         body = column(10)
-        body.append(text("Select a timeline record to see its facts.", "body", muted=True))
+        if selected is None or selected.kind != "entry":
+            body.append(text("Select a timeline record to see its facts.", "body", muted=True))
+            return body
+        entry = find_entry(snapshot.logs, selected.key)
+        if entry is None:
+            body.append(text("This record is no longer in the read window.",
+                             "body", muted=True))
+            return body
+        body.append(text(entry.message, "title-2", wrap=True))
+        body.append(Card(child=facts([
+            ("Time", format_full_time(entry.t)),
+            ("Level", entry.level),
+            ("Unit", entry.unit),
+            ("User unit", entry.user_unit),
+            ("Identifier", entry.identifier),
+            ("Boot ID", entry.boot_id),
+            ("Cursor", entry.cursor),
+        ])))
+        if entry.fields:
+            body.append(Card(child=facts(sorted(entry.fields.items()))))
+        body.append(collapsible_section(
+            "Raw record", text(entry_copy_text(entry), "caption", wrap=True), open=False))
         return body

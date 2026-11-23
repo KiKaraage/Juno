@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import Snapshot, SourceStatus  # noqa: E402
-from juno.states import (empty_text, log_unavailable, pattern_caption,  # noqa: E402
+from juno.states import (cap_note, empty_text, log_unavailable, pattern_caption,  # noqa: E402
                          redaction_note)
 
 
@@ -36,6 +36,14 @@ class StateTests(unittest.TestCase):
         self.assertIn("best-effort", note)
         self.assertIn("machine IDs", note)
         self.assertIn("Boot IDs are kept", note)
+
+    def test_cap_note_is_silent_when_nothing_is_hidden(self):
+        self.assertEqual(cap_note(24, 24), "")
+        self.assertEqual(cap_note(3, 2), "")
+
+    def test_cap_note_reports_bounded_list_honestly(self):
+        self.assertEqual(cap_note(24, 900), "Showing 24 of 900 entries")
+        self.assertEqual(cap_note(8, 12, "patterns"), "Showing 8 of 12 patterns")
 
     def test_pattern_caption_counts_only_visible_data(self):
         self.assertEqual(pattern_caption(8, 961, 412),

@@ -26,7 +26,8 @@ from luma_appkit import (  # noqa: E402
 
 from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
-from .model import RANGE_PRESETS, Redaction, Snapshot, range_window  # noqa: E402
+from .model import (RANGE_PRESETS, Redaction, Snapshot, entry_copy_text,  # noqa: E402
+                    find_entry, range_window)
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
@@ -712,12 +713,17 @@ class JunoWindow(AppWindow):
         item = self.selected
         if item is None:
             return
-        lines = [item.title]
-        if item.subtitle:
-            lines.append(item.subtitle)
-        if item.meta:
-            lines.append(item.meta)
-        self._clipboard("\n".join(lines))
+        if item.kind == "entry":
+            entry = find_entry(self.snapshot.logs, item.key)
+            value = entry_copy_text(entry) if entry is not None else item.title
+        else:
+            lines = [item.title]
+            if item.subtitle:
+                lines.append(item.subtitle)
+            if item.meta:
+                lines.append(item.meta)
+            value = "\n".join(lines)
+        self._clipboard(value)
         Toast.show(self.host, "Details copied", kind="copied")
 
     @staticmethod

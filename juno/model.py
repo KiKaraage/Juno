@@ -281,6 +281,14 @@ class LogEntry:
     def error(self) -> bool:
         return self.priority <= 3
 
+    @property
+    def level(self) -> str:
+        return "ERROR" if self.priority <= 3 else "WARN" if self.priority <= 4 else "INFO"
+
+    @property
+    def tone(self) -> str:
+        return "bad" if self.priority <= 3 else "warn" if self.priority <= 4 else "good"
+
 
 def entry_identity(entry: LogEntry) -> tuple[Any, ...]:
     """Stable identity for one record, used to deduplicate overlapping reads.
@@ -295,6 +303,32 @@ def entry_identity(entry: LogEntry) -> tuple[Any, ...]:
                        (entry.identifier, entry.fields.get("_PID", "")) if part)
     return ("record", entry.boot_id, round(entry.t, 6), process,
             entry.message, entry.fields.get("SOURCE_FILE", ""))
+
+
+def find_entry(entries: Iterable[LogEntry], key: str) -> LogEntry | None:
+    """Resolve an entry item's key back to the record in the current snapshot."""
+    return next((entry for entry in entries if repr(entry_identity(entry)) == key), None)
+
+
+def format_full_time(timestamp: float) -> str:
+    """An unambiguous time for details and copied records, unlike a row clock."""
+    if not timestamp:
+        return "—"
+    return datetime.datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
+def entry_copy_text(entry: LogEntry) -> str:
+    """The whole underlying record, not just a row title, for Copy details."""
+    lines = ["Time: " + format_full_time(entry.t), "Level: " + entry.level]
+    for name, value in (("Unit", entry.unit), ("User unit", entry.user_unit),
+                        ("Identifier", entry.identifier), ("Boot ID", entry.boot_id),
+                        ("Cursor", entry.cursor)):
+        if value:
+            lines.append("%s: %s" % (name, value))
+    for key, value in sorted(entry.fields.items()):
+        lines.append("%s: %s" % (key, value))
+    lines.extend(("", entry.message))
+    return "\n".join(lines)
 
 
 def merge_logs(old: Iterable[LogEntry], new: Iterable[LogEntry], *,

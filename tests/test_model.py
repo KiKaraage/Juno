@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import (DEFAULT_LOG_WINDOW, CounterSample, Health, LogEntry,  # noqa: E402
-                        ReadWindow, Redaction, Snapshot, Unit, entry_identity, in_window,
+                        ReadWindow, Redaction, Snapshot, Unit, entry_copy_text,
+                        entry_identity, find_entry, format_full_time, in_window,
                         merge_logs, range_window, redact_text, snapshot_from_dict)
 
 
@@ -157,6 +158,56 @@ class HealthTests(unittest.TestCase):
         h = Health.derive("running", {"active": 10}, 0, 0, 1.2, 10)
         self.assertEqual(h.level, "bad")
         self.assertEqual(h.reasons, ["error rate 1.2/min"])
+
+
+class EntryDetailTests(unittest.TestCase):
+    @staticmethod
+    def entry(**overrides):
+        values = dict(t=1_700_000_000.123456, unit="demo.service", priority=3,
+                      message="first line\nsecond line", identifier="demo",
+                      boot_id="boot-a", cursor="c1", user_unit="",
+                      fields={"_PID": "42", "SYSLOG_IDENTIFIER": "demo"})
+        values.update(overrides)
+        return LogEntry(**values)
+
+    def test_level_and_tone_cover_every_priority_band(self):
+        self.assertEqual((self.entry(priority=0).level, self.entry(priority=0).tone),
+                         ("ERROR", "bad"))
+        self.assertEqual((self.entry(priority=3).level, self.entry(priority=3).tone),
+                         ("ERROR", "bad"))
+        self.assertEqual((self.entry(priority=4).level, self.entry(priority=4).tone),
+                         ("WARN", "warn"))
+        self.assertEqual((self.entry(priority=6).level, self.entry(priority=6).tone),
+                         ("INFO", "good"))
+
+    def test_full_time_has_date_and_microseconds(self):
+        self.assertEqual(format_full_time(0), "—")
+        stamp = format_full_time(1_700_000_000.123456)
+        self.assertRegex(stamp, r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}$")
+        self.assertIn(".123456", stamp)
+
+    def test_find_entry_resolves_identity_key(self):
+        entry = self.entry()
+        other = self.entry(cursor="c2", message="other")
+        self.assertEqual(find_entry([entry, other], repr(entry_identity(entry))), entry)
+        self.assertIsNone(find_entry([entry, other], repr(entry_identity(self.entry(cursor="x")))))
+
+    def test_copy_text_carries_full_record(self):
+        text = entry_copy_text(self.entry())
+        self.assertIn("first line\nsecond line", text)
+        self.assertIn("Level: ERROR", text)
+        self.assertIn("Unit: demo.service", text)
+        self.assertIn("Boot ID: boot-a", text)
+        self.assertIn("Cursor: c1", text)
+        self.assertIn("_PID: 42", text)
+        self.assertIn("SYSLOG_IDENTIFIER: demo", text)
+        self.assertRegex(text, r"Time: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{6}")
+
+    def test_copy_text_skips_empty_optional_fields(self):
+        text = entry_copy_text(self.entry(user_unit="", boot_id="", cursor="", fields={}))
+        self.assertNotIn("User unit:", text)
+        self.assertNotIn("Boot ID:", text)
+        self.assertNotIn("Cursor:", text)
 
 
 class RedactionTests(unittest.TestCase):
