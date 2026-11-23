@@ -82,6 +82,7 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("stat_cell(state, count)", source)
         self.assertIn('"Top %d of %d states"', source)
         self.assertNotIn("CountBadge(count)", source)
+        self.assertIn('heading("State matrix")', source)
 
     def test_flapping_tracker_uses_aligned_columns(self):
         source = (ROOT / "juno/pages/units.py").read_text()

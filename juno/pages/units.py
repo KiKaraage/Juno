@@ -69,7 +69,7 @@ class UnitsPage(Page):
         counts = Counter(u.active_state or "unknown" for u in snapshot.units)
         top = counts.most_common(8)
         matrix = column(10)
-        matrix.append(heading("State matrix", len(snapshot.units)))
+        matrix.append(heading("State matrix"))
         if len(counts) > len(top):
             matrix.append(text("Top %d of %d states" % (len(top), len(counts)),
                                "caption", muted=True))
