@@ -69,6 +69,14 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("card_grid(cells)", source)
         self.assertNotIn('("Restarts since boot", health.restarts)', source)
 
+    def test_overview_leads_with_boot_and_ends_with_identity(self):
+        source = (ROOT / "juno/pages/overview.py").read_text()
+        boot = source.index("page.append(self._boot(snapshot))")
+        connectivity = source.index("page.append(self._connectivity(snapshot))")
+        identity = source.index("page.append(self._identity(snapshot))")
+        self.assertLess(boot, connectivity)
+        self.assertLess(connectivity, identity)
+
 
 if __name__ == "__main__":
     unittest.main()

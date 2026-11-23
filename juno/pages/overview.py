@@ -61,7 +61,6 @@ class OverviewPage(Page):
         page.set_margin_top(24)
         page.set_margin_bottom(96)
 
-        page.append(self._identity(snapshot))
         page.append(self._boot(snapshot))
         page.append(self._health(snapshot))
         page.append(self._health_signals(snapshot))
@@ -90,6 +89,7 @@ class OverviewPage(Page):
             page.append(Card(child=section))
 
         page.append(self._connectivity(snapshot))
+        page.append(self._identity(snapshot))
         return page
 
     @staticmethod
