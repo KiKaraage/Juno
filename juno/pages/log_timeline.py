@@ -8,7 +8,7 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, Inset, ListEmptyState  # noqa: E402
 
-from ..model import LogEntry, Snapshot  # noqa: E402
+from ..model import LogEntry, Snapshot, entry_identity  # noqa: E402
 from ..widgets import Item, column, format_time, heading, pill, row, text  # noqa: E402
 from .base import Page, busy, matches, note  # noqa: E402
 
@@ -27,7 +27,7 @@ class LogsTimelinePage(Page):
                 continue
             if not matches(query, entry.message, entry.unit, entry.identifier):
                 continue
-            key = entry.cursor or "%s:%s:%s" % (entry.unit, entry.t, entry.message[:24])
+            key = repr(entry_identity(entry))
             result.append(Item("entry", key, entry.message, entry.unit,
                                format_time(entry.t),
                                "bad" if entry.error else "good"))
