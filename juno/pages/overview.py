@@ -6,15 +6,15 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
-from luma_appkit import Card, PageHeader, ProgressLine  # noqa: E402
+from luma_appkit import Card, ProgressLine  # noqa: E402
 
 from ..model import Resource, Snapshot  # noqa: E402
 from ..widgets import (Item, card_grid, column, fact_line, fact_table, facts,  # noqa: E402
                        format_bytes, format_duration, format_ns, format_seconds,
                        format_time,
                        heading, is_narrow, leader, leader_header,
-                       leader_widths, pill, row, select_list, show_more, spark,
-                       stat_cell, text)
+                       leader_widths, page_header, pill, row, select_list,
+                       show_more, spark, stat_cell, text)
 from .base import Page, matches, note  # noqa: E402
 
 LEADER_LIMIT = 5
@@ -73,8 +73,6 @@ class OverviewPage(Page):
                selected: Item | None) -> Gtk.Widget:
         from ..window import active_window
         window = active_window()
-        if window is not None and window.detail_page:
-            return self._detail_page(snapshot, selected)
         metric_key = window.metric_page if window is not None else None
         if metric_key:
             return self._table_page(snapshot, query, metric_key, selected)
@@ -145,22 +143,6 @@ class OverviewPage(Page):
         if window is not None:
             window.open_metric_page(key)
 
-    def _detail_page(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
-        """The phone detail view: the same facts and header as the other subpages."""
-        from ..window import active_window
-        window = active_window()
-        page = column(14)
-        page.set_margin_start(24)
-        page.set_margin_end(24)
-        page.set_margin_top(24)
-        page.set_margin_bottom(96)
-        if window is None:
-            page.append(self.details(snapshot, selected))
-            return page
-        page.append(PageHeader(window.trail))
-        page.append(window.detail_body(self))
-        return page
-
     @classmethod
     def _table_page(cls, snapshot: Snapshot, query: str, key: str,
                     selected: Item | None) -> Gtk.Widget:
@@ -172,7 +154,7 @@ class OverviewPage(Page):
         page.set_margin_bottom(96)
         from ..window import active_window
         window = active_window()
-        header = PageHeader(window.trail) if window is not None else Gtk.Box()
+        header = page_header(window.trail) if window is not None else Gtk.Box()
         page.append(header)
         if definition is None:
             page.append(text("Unknown table.", "body", muted=True))

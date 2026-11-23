@@ -91,7 +91,7 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("leader_header(widths)", source)
         self.assertIn('show_more("Show %d more" % remaining', source)
         self.assertIn("def _table_page", source)
-        self.assertIn("PageHeader(window.trail)", source)
+        self.assertIn("page_header(window.trail)", source)
         self.assertIn("Process Name", (ROOT / "juno/widgets.py").read_text())
         widgets = (ROOT / "juno/widgets.py").read_text()
         self.assertIn("def leader_widths", widgets)
@@ -141,15 +141,24 @@ class ScaffoldTests(unittest.TestCase):
         self.assertNotIn("Running footprints", source)
         self.assertNotIn("Recent sessions", source)
 
-    def test_phone_detail_page_uses_the_trail(self):
+    def test_phone_detail_page_is_a_shared_shell_view(self):
         shell = (ROOT / "juno/window.py").read_text()
         overview = (ROOT / "juno/pages/overview.py").read_text()
         self.assertIn("self.detail_page", shell)
         self.assertIn('Place("detail", item.title, (item.kind, item.key))', shell)
+        self.assertIn("def _detail_view", shell)
+        self.assertIn("self._detail_view(page) if self.detail_page", shell)
+        self.assertIn("page_header(self.trail)", shell)
         self.assertIn("def detail_body", shell)
         self.assertIn("if self.detail_page is not None and self.trail.back():", shell)
-        self.assertIn("def _detail_page", overview)
-        self.assertIn("window.detail_body(self)", overview)
+        self.assertNotIn('self.place == "overview"', shell)
+        self.assertNotIn("def _detail_page", overview)
+        self.assertIn("page_header(window.trail)", overview)
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("def page_header", widgets)
+        self.assertIn('w.has_css_class("lumaui-trail-back")', widgets)
+        self.assertIn("back.set_halign(Gtk.Align.START)", widgets)
+        self.assertIn("image.set_halign(Gtk.Align.CENTER)", widgets)
 
 
 if __name__ == "__main__":

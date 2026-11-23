@@ -18,8 +18,8 @@ from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 from luma_appkit import (  # noqa: E402
     ActionCenter, AppWindow, BarAction, BarChip, Command, CommandGroup,
     CommandRegistry, DetailsPane, EmptyState, Island, ListEmptyState,
-    NavigationSidebar, NavigationTrail, PanelRow, Place, RowLead, ScrollView,
-    SidebarFoot, SidebarRow,
+    NavigationSidebar, NavigationTrail, PanelRow, Place, RowLead,
+    ScrollView, SidebarFoot, SidebarRow,
     SidebarToggle, Toast, ToastHost, TypeLabel, add_style_sheet, lumaui_icon,
     panel_list,
 )
@@ -37,7 +37,8 @@ from .pages.logs import LogsPage  # noqa: E402
 from .pages.overview import OverviewPage  # noqa: E402
 from .pages.sources import SourcesPage  # noqa: E402
 from .pages.units import UnitsPage  # noqa: E402
-from .widgets import Item, clear_list_cache, column, text  # noqa: E402
+from .widgets import (Item, clear_list_cache, column, descendants, page_header,  # noqa: E402
+                      text)
 
 PAGES: tuple[Page, ...] = (OverviewPage(), LogsTimelinePage(), LogsPage(),
                            UnitsPage(), AppsPage(), SourcesPage())
@@ -250,7 +251,8 @@ class JunoWindow(AppWindow):
                             "compact" if width < 901 else "regular")
         self._sidebar()
         page = next(p for p in PAGES if p.key == self.place)
-        content = page.render(self.snapshot, self.query, self.filter, self.selected)
+        content = (self._detail_view(page) if self.detail_page else
+                   page.render(self.snapshot, self.query, self.filter, self.selected))
         self._tune_margins(content)
         self.clamps[self.place].set_child(content)
         self.stack.set_visible_child_name(self.place)
@@ -290,6 +292,13 @@ class JunoWindow(AppWindow):
         if self.foot.entry is not None and self.foot.entry.get_text() != self.query:
             self.foot.entry.set_text(self.query)
 
+    def _detail_view(self, page: Page) -> Gtk.Widget:
+        """The in-island detail page shared by every place on the phone tier."""
+        view = column(14)
+        view.append(page_header(self.trail))
+        view.append(self.detail_body(page))
+        return view
+
     def detail_body(self, page: Page) -> Gtk.Widget:
         """Facts or an honest state for the selection, shared by the pane and phone page."""
         if self.selected is None or not self.details_wanted:
@@ -321,16 +330,8 @@ class JunoWindow(AppWindow):
             return BarAction("play", "Live", on_activate=self._toggle_pause, primary=True)
         return BarAction("pause", "Pause", on_activate=self._toggle_pause)
 
-    @staticmethod
-    def _walk_widgets(widget: Gtk.Widget):
-        child = widget.get_first_child()
-        while child is not None:
-            yield child
-            yield from JunoWindow._walk_widgets(child)
-            child = child.get_next_sibling()
-
     def _chip_tooltip(self, chip: BarChip, label: str) -> None:
-        for widget in self._walk_widgets(self.center):
+        for widget in descendants(self.center):
             if getattr(widget, "bar_item", None) is chip:
                 widget.set_tooltip_text(label)
                 return
@@ -502,7 +503,7 @@ class JunoWindow(AppWindow):
         self.details_wanted = True
         self._clear_lookup()
         self._balance_chrome()
-        if self.phone and self.place == "overview":
+        if self.phone:
             self.trail.open(Place("detail", item.title, (item.kind, item.key)))
         if self._item_resolvable(item):
             self._render()

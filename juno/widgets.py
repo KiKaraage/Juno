@@ -16,7 +16,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import (  # noqa: E402
-    Card, CountBadge, Inset, ListEmptyState, Selection, StatusPill,
+    Card, CountBadge, Inset, ListEmptyState, PageHeader, Selection, StatusPill,
     TwoColumnInset, TypeLabel, apply_type, lumaui_icon,
 )
 
@@ -40,6 +40,35 @@ def column(spacing: int = 10, **props) -> Gtk.Box:
 
 def row(spacing: int = 8, **props) -> Gtk.Box:
     return Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing, **props)
+
+
+def descendants(widget: Gtk.Widget):
+    child = widget.get_first_child()
+    while child is not None:
+        yield child
+        yield from descendants(child)
+        child = child.get_next_sibling()
+
+
+def page_header(trail) -> Gtk.Widget:
+    """The kit page header with its Back glyph centred in the touch target.
+
+    The icon-only trail button is wider than its glyph and allocates the glyph
+    at the left edge, so Back reads as off-centre on a phone. Expanding the
+    image centres the glyph, but the kit button then absorbs spare width from
+    a short title. Pinning the button to START keeps it square; its size, hover
+    states and trail signal stay the kit's.
+    """
+    header = PageHeader(trail)
+    back = next((w for w in descendants(header)
+                 if isinstance(w, Gtk.Button) and w.has_css_class("lumaui-trail-back")), None)
+    if back is not None:
+        image = next((w for w in descendants(back) if isinstance(w, Gtk.Image)), None)
+        if image is not None:
+            back.set_halign(Gtk.Align.START)
+            image.set_hexpand(True)
+            image.set_halign(Gtk.Align.CENTER)
+    return header
 
 
 def text(value: str, role: str = "body", *, muted: bool = False,
