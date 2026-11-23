@@ -10,7 +10,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, build_connectivity,  # noqa: E402
                          build_patterns, build_security, build_timeline,
-                         classify_units, lifecycle_bucket, started_in_boot)
+                         classify_units, extract_after, lifecycle_bucket,
+                         started_in_boot, template_of)
 from juno.model import AppFootprint, BootInfo, LogEntry, Unit, merge_logs  # noqa: E402
 
 
@@ -158,6 +159,32 @@ class DerivedViewTests(unittest.TestCase):
         views = DerivedViews()
         views.update(canonical)
         assert_views_equal(self, views, canonical)
+
+
+class FullValueTests(unittest.TestCase):
+    def test_template_keeps_long_messages_in_separate_groups(self):
+        first = "Failed " + "a" * 200 + " on /tmp/x"
+        second = "Failed " + "b" * 200 + " on /tmp/x"
+        self.assertIn("a" * 200, template_of(first))
+        patterns = build_patterns([
+            LogEntry(t=1, unit="u", priority=6, message=first),
+            LogEntry(t=2, unit="u", priority=6, message=second),
+        ])
+        self.assertEqual(len(patterns), 2)
+
+    def test_timeline_detail_keeps_the_full_message(self):
+        message = "Started " + "x" * 300
+        events = build_timeline([LogEntry(t=1, unit="u", priority=6, message=message)])
+        self.assertEqual(events[0].detail, message)
+
+    def test_security_detail_keeps_the_full_message(self):
+        message = "avc denied " + "y" * 300
+        events = build_security([LogEntry(t=1, unit="u", priority=6, message=message)])
+        self.assertEqual(events[0].detail, message)
+
+    def test_extract_after_keeps_the_full_token(self):
+        token = "z" * 120
+        self.assertEqual(extract_after("SSID " + token, ("SSID",)), token)
 
 
 if __name__ == "__main__":

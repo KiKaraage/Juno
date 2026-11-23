@@ -66,7 +66,7 @@ def template_of(message: str) -> str:
     text = " ".join(message.split())
     for pattern, replacement in _TEMPLATE_RULES:
         text = pattern.sub(replacement, text)
-    return text[:180] or "(empty)"
+    return text or "(empty)"
 
 
 def _pattern_key(entry: LogEntry) -> tuple[str, str]:
@@ -98,23 +98,23 @@ def timeline_for_entry(entry: LogEntry) -> list[TimelineEvent]:
     low = msg.lower()
     events: list[TimelineEvent] = []
     if "started " in low or entry.fields.get("JOB_TYPE") == "start":
-        events.append(TimelineEvent(entry.t, "unit", "Started", unit, msg[:160]))
+        events.append(TimelineEvent(entry.t, "unit", "Started", unit, msg))
     elif "stopped " in low or "consumed" in low:
-        events.append(TimelineEvent(entry.t, "unit", "Stopped", unit, msg[:160]))
+        events.append(TimelineEvent(entry.t, "unit", "Stopped", unit, msg))
     elif "failed" in low or (entry.error and unit):
-        events.append(TimelineEvent(entry.t, "unit", "Failed", unit, msg[:160]))
+        events.append(TimelineEvent(entry.t, "unit", "Failed", unit, msg))
     if "session" in low and ("opened" in low or "new session" in low):
-        events.append(TimelineEvent(entry.t, "session", "Session opened", "", msg[:160]))
+        events.append(TimelineEvent(entry.t, "session", "Session opened", "", msg))
     if "wifi" in low or "wlan" in low or "associate" in low:
-        events.append(TimelineEvent(entry.t, "wifi", "Network change", "", msg[:160]))
+        events.append(TimelineEvent(entry.t, "wifi", "Network change", "", msg))
     if "dns" in low and ("fallback" in low or "server" in low):
-        events.append(TimelineEvent(entry.t, "dns", "DNS change", "", msg[:160]))
+        events.append(TimelineEvent(entry.t, "dns", "DNS change", "", msg))
     if "clock" in low and ("synchron" in low or "ntp" in low):
-        events.append(TimelineEvent(entry.t, "ntp", "Clock sync", "", msg[:160]))
+        events.append(TimelineEvent(entry.t, "ntp", "Clock sync", "", msg))
     if "out of memory" in low or "oom" in low or "killed process" in low:
-        events.append(TimelineEvent(entry.t, "oom", "Out of memory", unit, msg[:160]))
+        events.append(TimelineEvent(entry.t, "oom", "Out of memory", unit, msg))
     if "avc" in low and "denied" in low:
-        events.append(TimelineEvent(entry.t, "avc", "AVC denial", unit, msg[:160]))
+        events.append(TimelineEvent(entry.t, "avc", "AVC denial", unit, msg))
     return events
 
 
@@ -134,7 +134,7 @@ def extract_after(message: str, keys: tuple[str, ...]) -> str:
         index = message.find(key)
         if index >= 0:
             tail = message[index + len(key):].lstrip(" := ")
-            return tail.split(",")[0].split()[0][:80] if tail else ""
+            return tail.split(",")[0].split()[0] if tail else ""
     return ""
 
 
@@ -191,15 +191,15 @@ def build_connectivity(logs: Iterable[LogEntry]) -> Connectivity:
 def security_for_entry(entry: LogEntry) -> list[SecurityEvent]:
     low = entry.message.lower()
     if "avc" in low and "denied" in low:
-        return [SecurityEvent(entry.t, "avc", "AVC denial", entry.message[:180],
+        return [SecurityEvent(entry.t, "avc", "AVC denial", entry.message,
                               entry.fields.get("SELINUX_CONTEXT", ""))]
     if "failed password" in low or "authentication failure" in low:
         return [SecurityEvent(entry.t, "auth", "Failed authentication",
-                              entry.message[:180])]
+                              entry.message)]
     if "sudo:" in low or "pkexec" in low:
-        return [SecurityEvent(entry.t, "privilege", "Privilege use", entry.message[:180])]
+        return [SecurityEvent(entry.t, "privilege", "Privilege use", entry.message)]
     if "firewall" in low or "nftables" in low:
-        return [SecurityEvent(entry.t, "firewall", "Firewall", entry.message[:180])]
+        return [SecurityEvent(entry.t, "firewall", "Firewall", entry.message)]
     return []
 
 
