@@ -284,6 +284,35 @@ class CollectorTests(unittest.TestCase):
         row = next(r for r in second.resources if r.unit == "sshd.service")
         self.assertIsNotNone(row.cpu_samples[-1].delta_since(row.cpu_samples[-2]))
 
+    def test_resource_peaks_are_per_row_and_reset_on_boot_change(self):
+        higher = [dict(m) for m in METRICS]
+        for metric_row in higher:
+            name = metric_row["name"]
+            fields = metric_row.get("fields", {})
+            if name == "io.systemd.CGroup.CpuUsage" and fields.get("type") == "total":
+                metric_row["value"] = 9_000_000_000
+            elif name == "io.systemd.CGroup.IOReadBytes":
+                metric_row["value"] = 3_000_000
+            elif name == "io.systemd.CGroup.TasksCurrent":
+                metric_row["value"] = 7
+        first = Collector(make_sources(CollectFake())).collect()
+        second = Collector(make_sources(CollectFake(metrics=higher))).collect(
+            previous=first)
+        row = next(r for r in second.resources if r.unit == "sshd.service")
+        self.assertEqual(row.cpu_peak_ns, 9_000_000_000)
+        self.assertEqual(row.io_read_peak_bytes, 3_000_000)
+        self.assertEqual(row.tasks_peak, 7)
+        other_boot = [dict(m) for m in METRICS]
+        for metric_row in other_boot:
+            if metric_row["name"] == "io.systemd.Basic.BootID":
+                metric_row["value"] = "boot-b"
+        third = Collector(make_sources(CollectFake(metrics=other_boot))).collect(
+            previous=second)
+        row = next(r for r in third.resources if r.unit == "sshd.service")
+        self.assertEqual(row.cpu_peak_ns, 5_000_000_000)
+        self.assertEqual(row.io_read_peak_bytes, 1_000_000)
+        self.assertEqual(row.tasks_peak, 3)
+
     def test_overlapping_reads_add_no_rows(self):
         collector = Collector(make_sources(RepeatingJournal()))
         first = collector.collect()

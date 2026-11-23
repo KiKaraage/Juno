@@ -248,10 +248,19 @@ class Collector:
                 row = by_name.setdefault(obj, Resource(unit=obj))
                 setattr(row, attr, MetricView.as_int(value))
         prior = {r.unit: r for r in (previous.resources if previous else [])}
+        boot_changed = bool(previous and previous.boot_id and boot_id and
+                            previous.boot_id != boot_id)
         for name, row in by_name.items():
             before = prior.get(name)
-            if before and before.cpu_samples:
+            if before and before.cpu_samples and not boot_changed:
                 row.cpu_samples = list(before.cpu_samples)
+            if before and not boot_changed:
+                row.cpu_peak_ns = before.cpu_peak_ns
+                row.io_read_peak_bytes = before.io_read_peak_bytes
+                row.tasks_peak = before.tasks_peak
+            row.cpu_peak_ns = max(row.cpu_peak_ns, row.cpu_total_ns)
+            row.io_read_peak_bytes = max(row.io_read_peak_bytes, row.io_read_bytes)
+            row.tasks_peak = max(row.tasks_peak, row.tasks)
             row.record_cpu(boot_id, taken, row.cpu_total_ns)
         return sorted(by_name.values(), key=lambda r: r.cpu_total_ns, reverse=True)
 

@@ -227,6 +227,9 @@ class Resource:
     io_read_bytes: int = 0
     io_read_ops: int = 0
     tasks: int = 0
+    cpu_peak_ns: int = 0
+    io_read_peak_bytes: int = 0
+    tasks_peak: int = 0
     cpu_samples: list[CounterSample] = field(default_factory=list)
 
     def record_cpu(self, boot_id: str, t: float, value: int) -> int | None:
