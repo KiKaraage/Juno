@@ -250,6 +250,10 @@ class JunoWindow(AppWindow):
         width = self.get_width() or int(os.environ.get("JUNO_WIDTH", "1180"))
         self._drawn_tier = ("phone" if width < 560 else
                             "compact" if width < 901 else "regular")
+        narrow = self.content_narrow
+        if narrow != getattr(self, "_rendered_narrow", None):
+            clear_list_cache()
+            self._rendered_narrow = narrow
         self._sidebar()
         page = next(p for p in PAGES if p.key == self.place)
         content = (self._detail_view(page) if self.detail_page else

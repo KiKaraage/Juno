@@ -153,6 +153,13 @@ class ScaffoldTests(unittest.TestCase):
         self.assertNotIn("Running footprints", source)
         self.assertNotIn("Recent sessions", source)
 
+    def test_narrow_change_drops_cached_listing_rows(self):
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn("narrow = self.content_narrow", shell)
+        self.assertIn("if narrow != getattr(self, \"_rendered_narrow\", None):", shell)
+        self.assertIn("clear_list_cache()", shell)
+        self.assertIn("self._rendered_narrow = narrow", shell)
+
     def test_phone_detail_page_is_a_shared_shell_view(self):
         shell = (ROOT / "juno/window.py").read_text()
         overview = (ROOT / "juno/pages/overview.py").read_text()
