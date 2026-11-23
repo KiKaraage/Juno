@@ -220,16 +220,26 @@ class OverviewPage(Page):
         title.append(badge)
         section.append(title)
         if health.reasons:
-            section.append(text(" · ".join(health.reasons), "caption", muted=True, wrap=True))
+            section.append(text("Why: " + " · ".join(health.reasons),
+                                "caption", muted=True, wrap=True))
+        else:
+            section.append(text("No failing signal in this snapshot.",
+                                "caption", muted=True))
         section.append(fact_line("System state", health.system_state))
         total = health.units_total or 1
+        caption = row(8)
+        name = text("Active units", "caption", muted=True)
+        name.set_hexpand(True)
+        caption.append(name)
+        ratio = "%d of %d" % (health.units_active, health.units_total)
+        caption.append(text(ratio + " · %d%%" % round(100 * health.units_active / total),
+                            "numeric"))
+        section.append(caption)
+        tone = {"good": "good", "warn": "warning", "bad": "danger"}.get(
+            health.level, "neutral")
         bar = ProgressLine(health.units_active / total,
-                           label="%d active of %d" % (health.units_active,
-                                                      health.units_total), tone="good")
+                           label="Active units " + ratio, tone=tone)
         section.append(bar)
-        # ProgressLine's label is accessibility-only; show the number too.
-        section.append(text("%d active of %d" % (health.units_active,
-                                                 health.units_total), "caption", muted=True))
         return Card(child=section)
 
     @staticmethod
