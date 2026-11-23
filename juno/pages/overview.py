@@ -4,11 +4,12 @@ from __future__ import annotations
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk  # noqa: E402
+gi.require_version("Pango", "1.0")
+from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, PageHeader, ProgressLine  # noqa: E402
 
 from ..model import Resource, Snapshot  # noqa: E402
-from ..widgets import (Item, card_grid, column, fact_line, facts,  # noqa: E402
+from ..widgets import (Item, card_grid, column, fact_line, fact_table, facts,  # noqa: E402
                        format_bytes, format_duration, format_ns, format_seconds,
                        format_time,
                        heading, is_narrow, leader, leader_header,
@@ -116,8 +117,8 @@ class OverviewPage(Page):
                 header=leader_header(widths) if top else None))
             page.append(Card(child=section))
 
-        page.append(self._connectivity(snapshot))
         page.append(self._identity(snapshot))
+        page.append(self._connectivity(snapshot))
         return page
 
     @staticmethod
@@ -194,7 +195,7 @@ class OverviewPage(Page):
         ident = snapshot.identity
         section = column(6)
         section.append(heading("Identity & posture"))
-        section.append(facts([
+        section.append(fact_table([
             ("Host", ident.hostname or "—"),
             ("Operating system", " ".join(x for x in (ident.os_name, ident.os_version) if x) or "—"),
             ("Kernel", ident.kernel),
@@ -205,8 +206,8 @@ class OverviewPage(Page):
             ("Firmware date", ident.firmware_date),
             ("Virtualization", ident.virtualization or "None"),
             ("Uptime", format_seconds(ident.uptime_seconds) if ident.uptime_seconds else "—"),
+            ("Boot ID", snapshot.boot_id),
         ]))
-        section.append(fact_line("Boot ID", snapshot.boot_id))
         return Card(child=section)
 
     @staticmethod
@@ -229,11 +230,12 @@ class OverviewPage(Page):
         total = health.units_total or 1
         caption = row(8)
         name = text("Active units", "caption", muted=True)
-        name.set_hexpand(True)
+        name.set_size_request(110, -1)
         caption.append(name)
+        caption.append(Gtk.Box(hexpand=True))
         ratio = "%d of %d" % (health.units_active, health.units_total)
         caption.append(text(ratio + " · %d%%" % round(100 * health.units_active / total),
-                            "numeric"))
+                            "body" if is_narrow() else "numeric"))
         section.append(caption)
         tone = {"good": "good", "warn": "warning", "bad": "danger"}.get(
             health.level, "neutral")
@@ -308,16 +310,20 @@ class OverviewPage(Page):
             line = row(8)
             label = text("Time to graphical", "label", muted=True)
             label.set_hexpand(True)
+            label.label.set_ellipsize(Pango.EllipsizeMode.END)
             line.append(label)
             line.append(text(format_duration(duration) if duration else "—", "body"))
             line.add_css_class("juno-fact-row")
             box.append(line)
-            gap = Gtk.Box(height_request=10)
-            box.append(gap)
+            separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL,
+                                      margin_top=6, margin_bottom=6)
+            box.append(separator)
             for name, when in info.slowest[:4]:
                 line = row(8)
                 label = text(name, "label", muted=True)
                 label.set_hexpand(True)
+                label.label.set_ellipsize(Pango.EllipsizeMode.END)
+                label.label.set_tooltip_text(name)
                 line.append(label)
                 line.append(text(format_time(when), "body"))
                 line.add_css_class("juno-fact-row")

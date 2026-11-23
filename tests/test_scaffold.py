@@ -101,13 +101,13 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("def open_metric_page", shell)
         self.assertIn("def close_metric_page", shell)
 
-    def test_overview_leads_with_boot_and_ends_with_identity(self):
+    def test_overview_leads_with_boot_and_ends_with_connectivity(self):
         source = (ROOT / "juno/pages/overview.py").read_text()
         boot = source.index("page.append(self._boot(snapshot))")
         connectivity = source.index("page.append(self._connectivity(snapshot))")
         identity = source.index("page.append(self._identity(snapshot))")
-        self.assertLess(boot, connectivity)
-        self.assertLess(connectivity, identity)
+        self.assertLess(boot, identity)
+        self.assertLess(identity, connectivity)
 
     def test_state_matrix_is_a_numeric_grid(self):
         source = (ROOT / "juno/pages/units.py").read_text()

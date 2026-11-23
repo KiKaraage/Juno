@@ -70,7 +70,10 @@ def aligned_caption(value: str, *, muted: bool = False) -> TypeLabel:
 def heading(value: str, count: int | None = None, *,
             action: Gtk.Widget | None = None) -> Gtk.Box:
     line = row(8)
-    line.append(text(value, "title-2"))
+    title = text(value, "title-2")
+    title.label.set_ellipsize(Pango.EllipsizeMode.END)
+    title.label.set_tooltip_text(value)
+    line.append(title)
     if count is not None:
         badge = CountBadge(count)
         badge.set_valign(Gtk.Align.CENTER)
@@ -117,6 +120,27 @@ def facts(pairs: Sequence[tuple[str, object]]) -> TwoColumnInset:
         # host/OS strings then reflow instead of widening the whole island.
         inset.append(text(_display(value), "body", wrap=True))
     return inset
+
+
+def fact_table(pairs: Sequence[tuple[str, object]], *, name_width: int = 132) -> Gtk.Box:
+    """A fact grid with a narrow name column and one wide, ellipsized value column."""
+    box = column(4)
+    box.add_css_class("juno-table")
+    width = 104 if is_narrow() else name_width
+    for name, value in pairs:
+        line = row(8)
+        label = text(name, "label", muted=True)
+        label.set_size_request(width, -1)
+        label.label.set_ellipsize(Pango.EllipsizeMode.END)
+        line.append(label)
+        shown = _display(value)
+        body = text(shown, "body")
+        body.set_hexpand(True)
+        body.label.set_ellipsize(Pango.EllipsizeMode.END)
+        body.label.set_tooltip_text(shown)
+        line.append(body)
+        box.append(line)
+    return box
 
 
 def _display(value: object) -> str:
