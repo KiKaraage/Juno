@@ -71,6 +71,12 @@ class ScaffoldTests(unittest.TestCase):
             self.assertNotIn('[:27] + "…"', source)
             self.assertNotIn('[:8] + "…"', source)
 
+    def test_status_details_and_identity_keys_are_not_sliced(self):
+        for relative in ("juno/sources.py", "juno/pages/log_timeline.py"):
+            source = (ROOT / relative).read_text()
+            self.assertNotIn("[:240]", source)
+            self.assertNotIn("message[:24]", source)
+
     def test_overview_cards_for_boot_and_health_signals(self):
         source = (ROOT / "juno/pages/overview.py").read_text()
         self.assertIn("def _health_signals", source)
