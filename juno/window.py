@@ -38,8 +38,8 @@ from .pages.sources import SourcesPage  # noqa: E402
 from .pages.units import UnitsPage  # noqa: E402
 from .widgets import Item, clear_list_cache, column, text  # noqa: E402
 
-PAGES: tuple[Page, ...] = (OverviewPage(), UnitsPage(), LogsPage(),
-                           LogsTimelinePage(), AppsPage(), SourcesPage())
+PAGES: tuple[Page, ...] = (OverviewPage(), LogsTimelinePage(), LogsPage(),
+                           UnitsPage(), AppsPage(), SourcesPage())
 _ACTIVE: weakref.ReferenceType[JunoWindow] | None = None
 
 

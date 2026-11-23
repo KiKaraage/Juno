@@ -50,6 +50,16 @@ class ScaffoldTests(unittest.TestCase):
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn("LogsTimelinePage()", shell)
 
+    def test_sidebar_puts_timeline_above_logs_analysis(self):
+        shell = (ROOT / "juno/window.py").read_text()
+        overview = shell.index("OverviewPage()")
+        timeline = shell.index("LogsTimelinePage()")
+        analysis = shell.index("LogsPage()")
+        units = shell.index("UnitsPage()")
+        self.assertLess(overview, timeline)
+        self.assertLess(timeline, analysis)
+        self.assertLess(analysis, units)
+
     def test_logs_place_has_an_honest_title_and_caption(self):
         source = (ROOT / "juno/pages/logs.py").read_text()
         self.assertIn('title = "Logs Analysis"', source)
