@@ -1,44 +1,43 @@
 # Juno: handoff for the next session
 
-Copy the "Next session prompt" below into a fresh OpenCode session opened at `/var/home/ki/repo/juno`. Work stopped after **wave 1 of section H plus two user-directed additions**. The next step is **wave 2** (H3, H4, H5, H6, H7, H12); milestone 8 still follows waves 0 to 3.
+Copy the "Next session prompt" below into a fresh OpenCode session opened at `/var/home/ki/repo/juno`. Work stopped after **wave 2 of section H plus two user-directed changes**. The next step is **wave 3** (H10, H11 and a revisit of H8's range scope); milestone 8 still follows waves 0 to 3.
 
 ## Status
 
-- Milestones 1–7: `fbe1edf`, `1b876f2`, `90829a8`, `12f4569`, `b7f39fc`, `feed32c` plus handoff commits.
+- Milestones 1 to 7: `fbe1edf`, `1b876f2`, `90829a8`, `12f4569`, `b7f39fc`, `feed32c` plus handoff commits.
 - Phase 0 (A4, A5, A11): `6a8adf2` through `46ab46c` and the two skill commits.
 - Phase 1: `6a80be2`, `7345d63`, `5455052`, `969cfba`, `5e56c26`, `499bea3`, `502913e`, `2da90ea`.
-- 2026-11-23 planning pass: `PLAN.md` section 8 and `docs/improvements.md` section H index H1–H16. `.agents/skills/luma-scroll-lag-diagnosis/SKILL.md` is new. Both docs remain untracked. No app code changed in that pass.
-- Section H wave 1 and the user-directed additions are committed, one thin slice each:
-  - `92c0a07` H1: `ui: fit identifiers to their allocation instead of character slices`.
-  - `35f5d9f` H2: `health: explain badge levels and drop SystemState-only degradation`.
-  - `dbf7ba5` export choices: `export: choose redacted fields and keep boot IDs by default`.
-  - `5ce3369` H9: `logs: rename place to Logs Analysis and show a factual caption`.
-  - `5587619` Logs Timeline: `timeline: add Logs Timeline as its own place with a range control`.
-  - `487624b` H13: `apps: derive session durations from wall-clock log fields`.
-  - `7e8430f` H15: `sources: name flatpak counts as apps and fold privacy into data sources`.
-- **97 unit tests pass** (`python3 -m unittest discover -s tests`). New suites cover Health trigger combinations, range presets, redaction choices, flatpak noun, Privacy wording, the Logs Analysis caption and the new place.
+- Section H wave 1 and its user-directed additions: `92c0a07`, `35f5d9f`, `dbf7ba5`, `5ce3369`, `5587619`, `487624b`, `7e8430f`.
+- Section H wave 2, one thin slice each:
+  - `a1a9c72` H3: `overview: show boot and health signals as reflowing cards`.
+  - `043ca55` H4: `overview: put Identity and posture last`.
+  - `9793249` H5: `units: render the State matrix as a numeric card grid`.
+  - `aafcea6` H6: `units: align flapping tracker columns in a table`.
+  - `360147d` user directed: `units: drop the State matrix count badge`.
+  - `0b7feb0` H7: `units: split Inventory into lifecycle groups with a collapsed tail`.
+  - `53267c4` user directed: `nav: put Logs Timeline second, above Logs Analysis`.
+  - `c9735dd` H12: `apps: separate active, this-boot and installed sections`.
+- **111 unit tests pass** (`python3 -m unittest discover -s tests`). New suites cover lifecycle bucketing, boot-scoped app starts and source-order checks for the new section layout.
 - `luma lint`, `luma inspect`, `luma test` pass with SDK 44 installed, exactly as before Phase 1:
   ```sh
   flatpak run --command=luma --filesystem=home org.projectluma.Sdk//44 lint
   flatpak run --command=luma --filesystem=home org.projectluma.Sdk//44 inspect
   flatpak run --command=luma --filesystem=home org.projectluma.Sdk//44 test
   ```
-  `inspect` still reports `errors: []`, `native_candidate: false` (expected: the evidence file is deliberately unfaked). `test` passes the static adaptive/semantic contract for four widths × pointer/touch/keyboard; runtime screenshot/keyboard/screen-reader/portal lanes are not enabled.
+  `inspect` still reports `errors: []`, `native_candidate: false` (expected: the evidence file is deliberately unfaked). `test` passes the static adaptive/semantic contract for four widths times pointer/touch/keyboard; runtime screenshot/keyboard/screen-reader/portal lanes are not enabled.
+- Widget logic was checked functionally with `/tmp/opencode/juno-wave2/check_widgets.py` under the `run-app` environment: the collapsible header is a focusable `Gtk.ToggleButton`, starts closed, toggles its `Gtk.Revealer`, and persists open state on the page instance for both Units and Apps. This is a functional check, not a screenshot check.
 - No benchmark was run in this milestone: no refresh-path or data-volume code changed. The Phase 1 numbers in `docs/host-data-approach.md` still stand (baseline 16:22 UTC: 8 subprocesses/poll, steady p95 0.2039 s; final 16:49 UTC: 5 subprocesses/poll, steady p95 0.1384 s). Widget updates, main-thread time and the sandbox half remain unmeasured.
-- Screenshots, all four widths (360/500/1024/1280), dark theme:
-  - H1 selection: `/tmp/opencode/juno-wave1/h1/`
-  - H2 Health: `/tmp/opencode/juno-wave1/h2/`
-  - Export choice with selection: `/tmp/opencode/juno-wave1/export-final/`
-  - H9 Logs Analysis: `/tmp/opencode/juno-wave1/h9/`
-  - Logs Timeline: `/tmp/opencode/juno-wave1/timeline/`
-  - H13 Apps: `/tmp/opencode/juno-wave1/h13/`
-  - H15 Sources: `/tmp/opencode/juno-wave1/h15/`
+- Final screenshots, all four widths (360/500/1024/1280), dark theme, height 1100:
+  - Overview: `/tmp/opencode/juno-wave2/final/overview-*.png`
+  - Units: `/tmp/opencode/juno-wave2/final/units-*.png`
+  - Apps: `/tmp/opencode/juno-wave2/final/apps-*.png`
+  - Per-item captures: `/tmp/opencode/juno-wave2/h3/`, `h4/`, `h5/`, `h6/`, `h7/`, `h12/` and the sidebar-order check at `/tmp/opencode/juno-wave2/nav/`. The `h5/` set predates the badge removal; use the `final/` set for the current Units state.
 
 ## Decisions and corrections
 
 - App ID is **`io.github.kikaraage.Juno`** everywhere. Git identity is the configured one: KiKaraage <kikaraage@tuta.io>.
-- **Commit prefixes use the actual code scope, not the plan item ID.** Use `ui:`, `health:`, `export:`, `logs:`, `timeline:`, `apps:`, `sources:` and so on. Do not use `h1:` or `wave1:`.
-- Runtime-44 API rule still applies: never import `Sparkline` or `NavigationList`, never use `DetailsPane(raised=)` / `BarChip(detail=)`. Check runtime API with `flatpak run --command=python3 org.projectluma.Platform//44`. `BarChip` there has no tooltip field, so the full selected title is set as a tooltip by walking the bar widgets after `show_bar()`; the full value is also in the details pane.
+- **Commit prefixes use the actual code scope, not the plan item ID.** Use `overview:`, `units:`, `apps:`, `nav:`, `health:`, `export:`, `logs:`, `timeline:`, `sources:` and so on. Do not use `h3:` or `wave2:`.
+- Runtime-44 API rule still applies: never import `Sparkline` or `NavigationList`, never use `DetailsPane(raised=)` / `BarChip(detail=)`. Widget construction under plain `flatpak run --command=python3 org.projectluma.Platform//44` segfaults without a display, so check new parts by reading the installed kit source with `flatpak run --command=sh org.projectluma.Platform//44 -c 'grep ... /usr/lib/python3.14/site-packages/luma_appkit'` instead of constructing them. The `numeric` type role is present in runtime 44 `lumaui_tokens.py` and in the source-tree kit. `Gtk.Grid`, `Gtk.ToggleButton`, `Gtk.Revealer` and `Gtk.RevealerTransitionType.SLIDE_DOWN` are core GTK and were used directly.
 - Slow providers are `flatpak list` and both `list-unit-files` reads (180 s TTL, `force=True` on manual Refresh); health, counters, unit live state and logs are never cached. `systemctl` has no single command for both active state and enablement, so the reads stay split.
 - Poll cadence: no timer while unmapped or paused, 5 s after a user action, 20 s after a refresh, 60 s after three unchanged refreshes. Pause/Live is a session choice in the bar; "Updated" toasts appear only when the active place's visible content changed.
 - At most one collect runs at a time; superseded requests produce one fresh collect on arrival; close, place change and pause cancel outstanding samples.
@@ -49,14 +48,17 @@ Copy the "Next session prompt" below into a fresh OpenCode session opened at `/v
 - `luma-app.toml` declares no portals; expect `partial` in the final Flatpak. The fixture keeps every panel populated.
 - `verification/luma-native-evidence.json` is still all false/null. Never fake it; `luma release-check` is expected to fail until real evidence exists.
 - `docs/improvements.md`, `PLAN.md` and the `docs/icon-*.html` explorations remain untracked; do not commit them as part of packaging.
-- **Health rule change is in force:** `SystemState` alone is "Needs a look" with a visible reason; failed units, nonzero `StatusErrno` and an error rate above 1.0/min still produce "Degraded". `Health.reasons` is a computed property from the trigger fields, so fixture-loaded snapshots get a reason line too.
-- **Boot ID is no longer redacted by default.** `Snapshot.to_dict(redact=True, choices=...)` takes a `Redaction` dataclass. Defaults: `boot_id=False`, `identifiers=True`, `secrets=True`, `urls=True`. The Export bar action grows a panel with four `Gtk.CheckButton`s; the keyboard Ctrl+E still exports immediately with the current choices. The demo fixture now uses a realistic boot ID. `PLAN.md` section 4 still says "Never ship ... BootID"; that line is now stale and was left untouched because the doc is untracked.
-- **Logs Timeline is a sixth place**, key `logs-timeline`, chosen explicitly by the user over a sub-page or a rename. It holds raw entries and the Range bar action (presets All, 15m, 1h, Today from `range_window()`); Logs Analysis keeps Message patterns and Event highlights. The chosen range is in the render key and is passed to `collector.collect(window=...)`. It is **not** in `Snapshot.visible_equal()`'s logs scope because range is window state, not snapshot content. H8 is therefore partly absorbed; revisit that scope decision if a refresh ever skips a range-dependent render.
-- H9's caption now reads `N groups · N occurrences · top group N×`; it uses filtered pattern counts, not raw record count, because raw records moved to Logs Timeline.
-- Privacy is folded into the Data sources card; no standalone Privacy card remains.
+- Health rule from wave 1 is in force: `SystemState` alone is "Needs a look" with a visible reason; failed units, nonzero `StatusErrno` and an error rate above 1.0/min still produce "Degraded". `Health.reasons` is a computed property from the trigger fields.
+- Boot ID is still not redacted by default. `Snapshot.to_dict(redact=True, choices=...)` takes a `Redaction` dataclass with defaults `boot_id=False`, `identifiers=True`, `secrets=True`, `urls=True`.
+- Logs Timeline is a place with key `logs-timeline`. **Its sidebar position is now second, with Logs Analysis third** (user directed). Overview stays first and remains the default place. PAGES order is Overview, Logs Timeline, Logs Analysis, Units, Apps, Sources.
+- H9's caption still reads `N groups · N occurrences · top group N×` using filtered pattern counts. Privacy is folded into the Data sources card; no standalone Privacy card remains.
 - H14 remains a labelled best-effort desktop-file provider with a visible match method; it never replaces the Flatpak scope mapping.
+- **Section H helpers now live in `juno/widgets.py`:** `is_narrow()`, `card_grid(bodies, columns=None)` (a `Gtk.Grid` with 2 columns when `content_narrow`, 3 otherwise), `stat_cell(name, value, role="numeric")`, `table_rows(columns, rows, header=True)` and `collapsible_section(title, body, open=False, count=None, on_toggle=None)`. Table columns are `(title, width, role)`; only `row-title` cells ellipsize, so numeric and caption values keep their full text. In the first H6 capture the caption time was ellipsized to `11:33:2...`; the fix was to stop ellipsizing non-text columns, not to widen the column.
+- **State matrix has no count badge in its heading** (user directed). The per-cell counts are the numbers; a caption reports the top-8 cap only when more states exist.
+- **Inventory is split into three lifecycle groups** from `juno/derive.py`: `Active` for `active_state == "active"`, `Not active` for other states, and `Inactive, masked and disabled` for `load_state == "masked"`, `active_state == "not-found"` or enablement `disabled`/`masked`. The last check wins when conditions overlap. `classify_units()` preserves input order so bucket counts add up to the filtered total. The last group starts collapsed; open state is kept on the `UnitsPage` instance for the session.
+- **Apps has three sections:** `Active apps` from `app.running`, `Opened during this boot` from `started_in_boot()` in `juno/derive.py` (start timestamp at or after the current boot's `kernel_start`), and `Installed Flatpak apps` behind a collapsible section closed by default. `Running footprints` and `Recent sessions` were replaced, not kept alongside. A missing boot window produces an honest empty state, never all apps.
+- Collapsible open state is session-only and is not persisted; the D3 preferences item remains unstarted.
 - Loop decision: waves 0 to 3 run locally, milestone 8 comes after them, then wave 4 (H14 mapping and H16 sandbox measurement).
-- Three local skills were updated or added for gotchas found in this milestone: `screenshot-capture` (measured 8 s place-change delay, grown panels absent from offscreen PNGs), `juno-widget-logic-check` (verify widget state outside the headless unit suite), and `process-kill-safe-match` (avoid `pkill -f` killing the invoking shell).
 
 ## Local dev loop
 
@@ -68,27 +70,27 @@ DISPLAY=:0 ./run-app
 Screenshot hook (read by `juno/application.py` and `juno/window.py`):
 
 ```sh
-DISPLAY=:0 JUNO_SHOT=/tmp/shot.png JUNO_WIDTH=360 JUNO_HEIGHT=900 \
-  JUNO_SHOT_DELAY=8000 JUNO_THEME=dark JUNO_PLACE=logs-timeline \
-  JUNO_SELECT=systemd-journald.service JUNO_NO_REFRESH=1 ./run-app
+DISPLAY=:0 dbus-run-session -- env JUNO_SHOT=/tmp/shot.png JUNO_WIDTH=360 \
+  JUNO_HEIGHT=1100 JUNO_SHOT_DELAY=8000 JUNO_THEME=dark JUNO_PLACE=units \
+  JUNO_NO_REFRESH=1 timeout 50 ./run-app
 ```
 
 `JUNO_THEME=dark` exports `LUMA_APPKIT_FIXED_DARK=1`. `JUNO_NO_REFRESH=1` pins the bundled fixture so a fixture-based selection survives the capture; normal launches always refresh live sources. `JUNO_FIXTURE=/path/to/snapshot.json` loads a custom fixture.
 
-The user's monitor is 1366×768. The hook renders offscreen, so 900 px tall PNGs are fine; they are not screen grabs. **Use `JUNO_SHOT_DELAY=8000` when `JUNO_PLACE` changes the place.** The `Gtk.Stack` crossfade can still show the previous island at 3500 ms and 5000 ms; 8000 ms captured the right content at all four widths. Same-place captures at 3500 ms are fine.
+The user's monitor is 1366×768. The hook renders offscreen, so tall PNGs are fine; they are not screen grabs. **Use `JUNO_SHOT_DELAY=8000` whenever `JUNO_PLACE` changes the place.** The `Gtk.Stack` crossfade can still show the previous island at 3500 ms and 5000 ms. `dbus-run-session` prevents a second launch forwarding `activate` to an already-running window.
 
 ## Known rough edges
 
-- `BarChip`'s label collapses to "…" when the details pane is open at ~1024 px because the bar is narrow; the full title is in the details pane and in the chip tooltip. This is LumaUI compact-bar behaviour, not custom styling.
-- The export panel grows in `ActionCenter` (`grown == "export"`), but the offscreen `Gtk.WidgetPaintable` hook does not render it. It was verified functionally instead: four `Gtk.CheckButton`s with defaults (off, on, on, on), and toggling updates `Redaction`. No screenshot of the open panel exists.
+- `BarChip`'s label collapses to "…" when the details pane is open at about 1024 px because the bar is narrow; the full title is in the details pane and in the chip tooltip. This is LumaUI compact-bar behaviour, not custom styling.
+- No screenshot of an open collapsible group was taken. The helper and both page instances were checked functionally with `check_widgets.py`; offscreen captures only record the closed state.
 - Fixture resources have no CPU sample series, so the "CPU samples" card in the Overview details pane is empty in demo mode; live snapshots do supply it.
 - The benchmark's path B was a cached in-process proxy, not a real D-Bus helper; the Flatpak-sandbox half of `docs/host-data-approach.md` is still missing.
 - Benchmark wall times vary with host load; the doc records the spread rather than treating noise as an improvement.
-- Phase 2 (B1–B5, C1–C3) and Phase 3 (A1, A7, A10, C4, C5, presentation and guidance) are not started. Section H wave 2 and beyond are not started.
-- `PLAN.md` section 8 and `docs/improvements.md` H8/H9 still describe Logs Timeline as a section of Logs and do not mention the export redaction choice. Treat this handoff as authoritative on those two points.
+- `PLAN.md` section 8 and `docs/improvements.md` H8/H9 still describe Logs Timeline as a section of Logs and do not mention the export redaction choice or the new sidebar order. Treat this handoff as authoritative on those points.
+- Phase 2 (B1-B5, C1-C3) and Phase 3 (A1, A7, A10, C4, C5, presentation and guidance) are not started. Section H wave 3 and beyond are not started.
 
 ## Next session prompt
 
 > Continue Juno in `/var/home/ki/repo/juno`. Read `PLAN.md` sections 1 and 8, `docs/improvements.md` sections G and H, `docs/glossary.md`, README.md and HANDOFF.md. `PLAN.md` and `docs/improvements.md` are untracked; never commit them. Use glossary terms in replies. Do not work in `/var/home/ki/repo/luma` except to read reference source. Use the configured git identity and never fake verification evidence. Commit prefixes are real code scopes, not plan item IDs.
 >
-> Milestones 1 to 7, Phase 1 and section H wave 1 are complete and committed. Wave 1 also added export redaction choices and moved Logs Timeline out of Logs into its own sixth place. Start **wave 2**: H3 (Health signals and Boot performance as cards, boot first), H4 (Identity & posture to the bottom of Overview), H5 (State matrix numeric grid), H6 (Flapping tracker table), H7 (unit lifecycle groups) and H12 (Apps sections). Add the section H prerequisite helpers in `juno/widgets.py` only when a wave 2 item needs them; check any new LumaUI part under `flatpak run --command=python3 org.projectluma.Platform//44` before importing it. Work in thin vertical slices, one commit per item: data logic, UI, tests, screenshots at 360/500/1024/1280 with `JUNO_SHOT_DELAY=8000` on place changes, then `python3 -m unittest discover -s tests` plus `luma lint`, `inspect` and `test`. Waves 0 to 3 stay local; milestone 8 comes after them, then wave 4 (H14 and the H16 sandbox measurement). Report exactly what was checked and stop with an updated handoff.
+> Milestones 1 to 7, Phase 1, section H wave 1 and wave 2 are complete and committed. Start **wave 3**: H10 (pattern table and occurrence table with bounded stable membership), H11 (in-island phone detail with Back using verified parts only) and a revisit of H8's `visible_equal()` logs scope now that Logs Timeline has its own place and range control. Add any new helper to `juno/widgets.py` only when an item needs it; check new LumaUI parts by reading the installed kit source under runtime 44, not by constructing widgets in a headless runtime python. Work in thin vertical slices, one commit per item: pure logic in `juno/derive.py` with tests, UI, tests, screenshots at 360/500/1024/1280 with `JUNO_SHOT_DELAY=8000` on place changes, then `python3 -m unittest discover -s tests` plus `luma lint`, `inspect` and `test`. Keep collapsible state on the page instance, and keep long lists capped and reported. Waves 0 to 3 stay local; milestone 8 comes after them, then wave 4 (H14 and the H16 sandbox measurement). Report exactly what was checked and stop with an updated handoff.
