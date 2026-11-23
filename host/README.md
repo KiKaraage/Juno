@@ -11,9 +11,15 @@ app can show live data without new filesystem or system-bus permissions.
 ```
 
 That writes `io.github.kikaraage.JunoHost1.service` to
-`$XDG_DATA_HOME/dbus-1/services` (default `~/.local/share`). D-Bus starts the
+`$XDG_DATA_HOME/dbus-1/services` (default `~/.local/share`) and a resource-limited
+`juno-host.service` to `$XDG_CONFIG_HOME/systemd/user` (default `~/.config`).
+Run `systemctl --user daemon-reload` once after installing. D-Bus starts the
 helper on the first `Collect` call and it exits after 60 seconds idle. The
 `Exec` line points at this checkout, so keep it at a stable path.
+
+The unit follows luma-monitor's host service: `MemoryMax=256M`, `TasksMax=16`,
+`CPUWeight=50`, `NoNewPrivileges=yes`, `RestrictAddressFamilies=AF_UNIX` and
+`RestrictSUIDSGID=yes`.
 
 The Flatpak needs only one permission to reach it:
 

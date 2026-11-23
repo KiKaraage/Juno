@@ -32,6 +32,7 @@ XML = (
 REUSE = 2.0
 IDLE_SECONDS = 60
 INFO_LIMIT = 65536
+UNIT = "juno-host.service"
 
 
 def credential(connection, sender, method: str) -> int:
@@ -165,21 +166,36 @@ class Broker:
         threading.Thread(target=work, name="juno-host-sample", daemon=False).start()
 
 
-def install() -> Path:
-    root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    target = root / "dbus-1" / "services" / (BUS + ".service")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("[D-BUS Service]\nName=%s\nExec=%s\n" % (BUS, HERE / "juno-host"))
-    return target
+def install() -> tuple[Path, Path]:
+    """Install D-Bus activation and a resource-limited user service."""
+    executable = HERE / "juno-host"
+    data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    service = data / "dbus-1" / "services" / (BUS + ".service")
+    service.parent.mkdir(parents=True, exist_ok=True)
+    service.write_text(
+        "[D-BUS Service]\nName=%s\nExec=%s\nSystemdService=%s\n" %
+        (BUS, executable, UNIT))
+
+    config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    unit = config / "systemd" / "user" / UNIT
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text(
+        "[Unit]\nDescription=Juno host data snapshot service\n"
+        "[Service]\nType=dbus\nBusName=%s\nExecStart=%s\n"
+        "CPUWeight=50\nMemoryMax=256M\nTasksMax=16\n"
+        "NoNewPrivileges=yes\nRestrictAddressFamilies=AF_UNIX\n"
+        "RestrictSUIDSGID=yes\n" % (BUS, executable))
+    return service, unit
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install", action="store_true",
-                        help="install the D-Bus activation file")
+                        help="install the D-Bus activation and user service files")
     args = parser.parse_args()
     if args.install:
-        print(install())
+        for path in install():
+            print(path)
         return 0
     Broker().run()
     return 0
