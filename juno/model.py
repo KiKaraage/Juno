@@ -394,6 +394,9 @@ class AppFootprint:
     started: float = 0.0
     wall_seconds: float = 0.0
     errors: int = 0
+    source: str = "flatpak"            # flatpak | desktop
+    exec_cmd: str = ""                 # Exec line from a desktop file
+    match_method: str = ""             # scope | cmdline | ambiguous | ""
 
 
 @dataclass

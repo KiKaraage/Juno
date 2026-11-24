@@ -265,6 +265,7 @@ def leader(name: str, value: str, fraction: float, *, peak: str = "",
     track.set_fraction(min(1.0, max(0.0, fraction)))
     track.set_size_request(_leader_track_width(), -1)
     track.set_hexpand(True)
+    track.set_valign(Gtk.Align.CENTER)
     track.add_css_class("juno-leader-track")
     if tone in ("good", "warn", "bad"):
         track.add_css_class(tone)
@@ -385,6 +386,8 @@ def collapsible_section(title: str, body: Gtk.Widget, *, open: bool = False,
                         on_toggle: Callable[[bool], None] | None = None) -> Gtk.Box:
     """A keyboard-reachable header that reveals or hides a section body."""
     section = column(6)
+    section.add_css_class("juno-collapsible")
+    section.add_css_class("juno-collapsed" if not open else "juno-expanded")
     header = Gtk.ToggleButton()
     header.set_has_frame(False)
     header.set_active(open)
@@ -404,6 +407,8 @@ def collapsible_section(title: str, body: Gtk.Widget, *, open: bool = False,
 
     def toggled(button: Gtk.ToggleButton) -> None:
         opened = button.get_active()
+        section.toggle_css_class("juno-collapsed", not opened)
+        section.toggle_css_class("juno-expanded", opened)
         revealer.set_reveal_child(opened)
         chevron.set_from_icon_name(lumaui_icon(
             "chevron-down" if opened else "chevron-right"))

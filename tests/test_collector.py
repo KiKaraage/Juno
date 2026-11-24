@@ -116,9 +116,12 @@ def make_sources(fake: CollectFake) -> Sources:
     (scope / "memory.peak").write_text("20000000\n")
     (scope / "io.stat").write_text("8:0 rbytes=5000000 wbytes=0 rios=100 wios=0\n")
     (scope / "cgroup.procs").write_text("1\n2\n")
+    (root / "applications").mkdir()
     # No *.log roots here: keep the journal path under test. The file provider
-    # is covered separately in test_sources.py.
-    return Sources(fake, proc_root=tmp, cgroup_root=tmp, log_roots=[])
+    # is covered separately in test_sources.py. The empty applications root keeps
+    # the desktop provider available without pulling in real desktop files.
+    return Sources(fake, proc_root=tmp, cgroup_root=tmp, log_roots=[],
+                   desktop_roots=[str(root / "applications")])
 
 
 class CountingFake(CollectFake):
@@ -415,6 +418,42 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(len(patterns), 1)
         self.assertEqual(patterns[0].count, 2)
         self.assertEqual(patterns[0].errors, 2)
+
+    def test_desktop_apps_are_matched_without_overwriting_flatpak(self):
+        sources = make_sources(CollectFake())
+        root = Path(sources.proc_root)
+        apps = root / "applications"
+        (apps / "org.test.App.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=Flatpak copy\n"
+            "Exec=org.test.App\n")
+        (apps / "org.gnome.goa.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=Online Accounts\n"
+            "Exec=/usr/libexec/goa-daemon\n")
+        pid = root / "3229"
+        pid.mkdir()
+        (pid / "cmdline").write_bytes(b"/usr/libexec/goa-daemon\0")
+        (pid / "cgroup").write_text(
+            "0::/user.slice/app.slice/dbus-:1.1-goa@0.service\n")
+        scope = root / "dbus-:1.1-goa@0.service"
+        scope.mkdir()
+        (scope / "memory.current").write_text("12000000\n")
+        (scope / "memory.peak").write_text("15000000\n")
+        (scope / "cpu.stat").write_text("usage_usec 500000\n")
+        snap = Collector(sources).collect()
+        flatpak = next(a for a in snap.apps if a.app_id == "org.test.App")
+        self.assertEqual(flatpak.source, "flatpak")
+        self.assertEqual(flatpak.memory_peak, 20_000_000)
+        goa = next(a for a in snap.apps if a.app_id == "org.gnome.goa.desktop")
+        self.assertEqual(goa.source, "desktop")
+        self.assertEqual(goa.match_method, "cmdline")
+        self.assertEqual(goa.exec_cmd, "/usr/libexec/goa-daemon")
+        self.assertTrue(goa.running)
+        self.assertEqual(goa.memory_current, 12_000_000)
+        self.assertEqual(goa.cpu_ns, 500_000_000)
+        status = snap.status_for("desktop files")
+        self.assertIsNotNone(status)
+        self.assertTrue(status.ok)
+        self.assertEqual(status.noun, "apps")
 
     def test_fixture_offline(self):
         snap = load_fixture(str(ROOT / "data/fixtures/snapshot.json"))

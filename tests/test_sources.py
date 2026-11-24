@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,7 +11,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import ReadWindow, SourceStatus  # noqa: E402
-from juno.sources import Sources, decode_unit, parse_log_line, valid_cursor  # noqa: E402
+from juno.sources import (DESKTOP_FILE_LIMIT, Sources, decode_unit, desktop_exec_name,  # noqa: E402
+                          match_name, parse_desktop_file, parse_log_line, valid_cursor)
 
 
 class StatusNounTests(unittest.TestCase):
@@ -318,6 +320,129 @@ class SourceTests(unittest.TestCase):
         self.assertFalse(result.status.ok)
         self.assertEqual(result.status.mode, "unavailable")
         self.assertEqual(result.value, [])
+
+
+def desktop_sources(tmp: str, *, desktop: dict[str, str] | None = None,
+                    pids: dict[int, tuple[str, str]] | None = None,
+                    scopes: list[str] | None = None,
+                    roots: list[str] | None = None) -> Sources:
+    """A Sources with a fake applications dir, /proc and cgroup root."""
+    import tempfile
+    root = Path(tmp)
+    apps = root / "applications"
+    apps.mkdir(exist_ok=True)
+    for name, body in (desktop or {}).items():
+        (apps / name).write_text(body)
+    proc = root / "proc"
+    for pid, (cmdline, cgroup) in (pids or {}).items():
+        folder = proc / str(pid)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "cmdline").write_bytes(cmdline.encode())
+        (folder / "cgroup").write_text(cgroup)
+    cgroup_root = root / "cgroup"
+    for scope in scopes or []:
+        (cgroup_root / scope).mkdir(parents=True, exist_ok=True)
+    chosen = [str(apps)] if roots is None else roots
+    return Sources(FakeRunner(), proc_root=str(proc), cgroup_root=str(cgroup_root),
+                   desktop_roots=chosen)
+
+
+GOA_DESKTOP = ("[Desktop Entry]\nType=Application\nName=Online Accounts\n"
+               "Exec=/usr/libexec/goa-daemon\n")
+EDITOR_DESKTOP = ("[Desktop Entry]\nType=Application\nName=Editor\n"
+                  "Exec=gnome-text-editor %U\n"
+                  "[Desktop Action New]\nName=New\nExec=wrong-process\n")
+
+
+class DesktopAppsTests(unittest.TestCase):
+    def test_parse_desktop_file_and_field_codes(self):
+        self.assertEqual(desktop_exec_name("gnome-text-editor %U"), "gnome-text-editor")
+        self.assertEqual(desktop_exec_name("  /usr/bin/Xwayland -decorate  "), "xwayland")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "org.test.Editor.desktop")
+            path.write_text(EDITOR_DESKTOP)
+            entry = parse_desktop_file(path)
+            self.assertEqual(entry["app_id"], "org.test.Editor.desktop")
+            self.assertEqual(entry["name"], "Editor")
+            self.assertEqual(entry["exec_cmd"], "gnome-text-editor %U")
+            self.assertEqual(entry["exec_name"], "gnome-text-editor")
+            path.write_text(GOA_DESKTOP.replace("Type=Application", "Type=Link"))
+            self.assertIsNone(parse_desktop_file(path))
+            path.write_text(GOA_DESKTOP + "Hidden=true\n")
+            self.assertIsNone(parse_desktop_file(path))
+            path.write_text("[Desktop Entry]\nType=Application\nName=No exec\n")
+            self.assertIsNone(parse_desktop_file(path))
+
+    def test_cmdline_match_gets_footprint_scope(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = desktop_sources(
+                tmp, desktop={"org.gnome.goa.desktop": GOA_DESKTOP},
+                pids={3229: ("/usr/libexec/goa-daemon\0--flag\0",
+                             "0::/user.slice/app.slice/dbus-:1.1-goa@0.service\n")})
+            result = src.desktop_apps()
+            self.assertTrue(result.status.ok)
+            self.assertEqual(result.status.detail.count("desktop files"), 1)
+            entry = result.value[0]
+            self.assertEqual(entry["name"], "Online Accounts")
+            self.assertEqual(entry["match_method"], "cmdline")
+            self.assertEqual(entry["scope"], "dbus-:1.1-goa@0.service")
+
+    def test_scope_match_is_preferred(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = desktop_sources(
+                tmp, desktop={"org.gnome.Control.desktop": EDITOR_DESKTOP},
+                scopes=["app.slice/gnome-text-editor-1234.scope"])
+            entry = src.desktop_apps().value[0]
+            self.assertEqual(entry["match_method"], "scope")
+            self.assertEqual(entry["scope"], "gnome-text-editor-1234.scope")
+
+    def test_ambiguous_and_missing_are_unlinked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = desktop_sources(
+                tmp, desktop={"org.gnome.goa.desktop": GOA_DESKTOP},
+                pids={1: ("/usr/libexec/goa-daemon\0", "0::/one.scope\n"),
+                      2: ("/usr/libexec/goa-daemon\0", "0::/two.scope\n")})
+            entry = src.desktop_apps().value[0]
+            self.assertEqual(entry["match_method"], "ambiguous")
+            self.assertEqual(entry["scope"], "")
+            with tempfile.TemporaryDirectory() as other:
+                empty = desktop_sources(other, desktop={"org.gnome.goa.desktop": GOA_DESKTOP})
+                entry = empty.desktop_apps().value[0]
+                self.assertEqual(entry["match_method"], "")
+                self.assertEqual(entry["scope"], "")
+
+    def test_status_noun_cache_and_sample_age(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = desktop_sources(tmp, desktop={"org.gnome.goa.desktop": GOA_DESKTOP})
+            first = src.desktop_apps()
+            self.assertEqual(first.status.noun, "apps")
+            self.assertEqual(first.status.count, 1)
+            self.assertGreater(first.status.sampled_at, 0)
+            again = src.desktop_apps()
+            self.assertTrue(again.status.cached)
+            self.assertIn("cached", again.status.detail)
+            forced = src.desktop_apps(force=True)
+            self.assertFalse(forced.status.cached)
+            self.assertFalse(match_name("app-flatpak-org.test.App-1.scope") ==
+                             match_name("org.test.App.desktop"))
+
+    def test_unreadable_root_is_unavailable(self):
+        src = Sources(FakeRunner(), desktop_roots=["/no/such/applications"])
+        result = src.desktop_apps()
+        self.assertFalse(result.status.ok)
+        self.assertEqual(result.status.mode, "unavailable")
+        self.assertEqual(result.value, [])
+        self.assertIn("unreadable", result.status.detail)
+
+    def test_cap_reports_sampled(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            desktop = {"app-%04d.desktop" % i: GOA_DESKTOP
+                       for i in range(DESKTOP_FILE_LIMIT + 5)}
+            result = desktop_sources(tmp, desktop=desktop).desktop_apps()
+            self.assertTrue(result.status.sampled)
+            self.assertEqual(len(result.value), DESKTOP_FILE_LIMIT)
+            self.assertIn("capped at", result.status.detail)
 
 
 if __name__ == "__main__":

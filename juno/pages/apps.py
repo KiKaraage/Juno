@@ -9,6 +9,7 @@ from luma_appkit import Card, CountBadge, ListEmptyState  # noqa: E402
 
 from ..derive import started_in_boot  # noqa: E402
 from ..model import AppFootprint, Snapshot  # noqa: E402
+from ..states import cap_note, match_method_label  # noqa: E402
 from ..widgets import (Item, collapsible_section, column, facts, format_bytes,  # noqa: E402
                        format_ns, format_seconds, format_time, heading,
                        item_row, leader, leader_header, leader_widths, pill,
@@ -23,9 +24,12 @@ class AppsPage(Page):
     filters = (("all", "Everything", "list"),
                ("running", "Running", "check"),
                ("errors", "With errors", "triangle-alert"))
+    INSTALLED_LIMIT = 20
+    DESKTOP_LIMIT = 20
 
     def __init__(self) -> None:
         self._installed_open = False
+        self._desktop_open = False
 
     @staticmethod
     def _tone(app: AppFootprint) -> str:
@@ -48,7 +52,7 @@ class AppsPage(Page):
                 continue
             result.append(Item("app", app.app_id, app.name or app.app_id, app.app_id,
                                format_bytes(app.memory_peak) if app.memory_peak else "—",
-                               self._tone(app)))
+                               self._tone(app), data=app))
         return result
 
     def render(self, snapshot: Snapshot, query: str, filter: str,
@@ -110,18 +114,52 @@ class AppsPage(Page):
         page.append(Card(child=section))
 
         items = self.items(snapshot, query, filter)
+        flatpak = [item for item in items if item.data.source == "flatpak"]
+        desktop = [item for item in items if item.data.source == "desktop"]
         section = column(6)
         section.append(collapsible_section(
             "Installed Flatpak apps",
-            select_list(items, self._pick, selected, item_row, label="Apps",
-                        key="apps-installed", empty_text=note("list", snapshot)),
-            open=self._installed_open, count=len(items),
+            self._listing(snapshot, flatpak, selected, "apps-installed",
+                          self.INSTALLED_LIMIT),
+            open=self._installed_open, count=len(flatpak),
             on_toggle=self._set_installed_open))
         page.append(Card(child=section))
+
+        section = column(6)
+        section.append(collapsible_section(
+            "Desktop apps",
+            self._listing(snapshot, desktop, selected, "apps-desktop",
+                          self.DESKTOP_LIMIT),
+            open=self._desktop_open, count=len(desktop),
+            on_toggle=self._set_desktop_open))
+        page.append(Card(child=section))
+        note_label = text(
+            "Ordinary desktop entries are linked to a running process or "
+            "systemd scope on a best-effort basis. The match method is shown "
+            "in details; unmatched entries have no footprint.",
+            "caption", muted=True, wrap=True)
+        note_label.set_hexpand(True)
+        note_label.label.set_hexpand(True)
+        page.append(note_label)
         return page
+
+    def _listing(self, snapshot: Snapshot, items: list[Item], selected: Item | None,
+                 key: str, limit: int) -> Gtk.Widget:
+        """A bounded app list with an honest cap note."""
+        shown = items[:limit]
+        body = column(4)
+        body.append(select_list(shown, self._pick, selected, item_row, label="Apps",
+                                key=key, empty_text=note("list", snapshot)))
+        extra = cap_note(len(shown), len(items), "apps")
+        if extra:
+            body.append(text(extra, "caption", muted=True))
+        return body
 
     def _set_installed_open(self, opened: bool) -> None:
         self._installed_open = opened
+
+    def _set_desktop_open(self, opened: bool) -> None:
+        self._desktop_open = opened
 
     @staticmethod
     def _pick(item: Item) -> None:
@@ -143,7 +181,10 @@ class AppsPage(Page):
                      "good" if app.running else "off")
         body.append(state)
         body.append(Card(child=facts([
+            ("Source", "Flatpak" if app.source == "flatpak" else "Desktop file"),
+            ("Match method", match_method_label(app.match_method, app.source)),
             ("Application ID", app.app_id),
+            *([("Exec", app.exec_cmd or "—")] if app.source == "desktop" else []),
             ("Scope", app.scope or "—"),
             ("CPU since boot", format_ns(app.cpu_ns)),
             ("CPU peak session", format_ns(app.cpu_peak_ns)),
@@ -155,4 +196,9 @@ class AppsPage(Page):
             ("Last session", format_seconds(app.wall_seconds) if app.wall_seconds else "—"),
             ("Log errors", app.errors),
         ])))
+        if app.source == "desktop" and not app.scope:
+            body.append(text(
+                "No single matching process or scope was found, so this entry "
+                "has no CPU or memory footprint.",
+                "caption", muted=True, wrap=True))
         return body

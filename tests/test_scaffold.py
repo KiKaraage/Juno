@@ -154,6 +154,17 @@ class ScaffoldTests(unittest.TestCase):
         self.assertNotIn("Running footprints", source)
         self.assertNotIn("Recent sessions", source)
 
+    def test_apps_keep_desktop_matching_labelled_and_bounded(self):
+        apps = (ROOT / "juno/pages/apps.py").read_text()
+        self.assertIn('"Desktop apps"', apps)
+        self.assertIn("match_method_label(", apps)
+        self.assertIn("cap_note(", apps)
+        providers = (ROOT / "juno/sources.py").read_text()
+        self.assertIn("def desktop_apps(", providers)
+        self.assertIn("def parse_desktop_file(", providers)
+        collector = (ROOT / "juno/collector.py").read_text()
+        self.assertIn("the flatpak scope mapping stays primary", collector)
+
     def test_leader_track_expands_and_fills_by_fraction(self):
         widgets = (ROOT / "juno/widgets.py").read_text()
         self.assertIn("track = Gtk.ProgressBar()", widgets)

@@ -57,6 +57,12 @@ LOG_FILE_LIMIT = 300
 # fetch time carried on the status so the UI can show the sample age.
 SLOW_PROVIDER_TTL = 180.0
 
+# Desktop entries are a slow inventory. Flatpak export directories are left out
+# on purpose: those apps already come from the primary flatpak scope provider.
+DESKTOP_ROOTS = ("/usr/share/applications", "/usr/local/share/applications",
+                 "~/.local/share/applications")
+DESKTOP_FILE_LIMIT = 400
+
 _LEVELS = {
     "EMERG": 0, "ALERT": 1, "CRIT": 2, "CRITICAL": 2, "ERR": 3, "ERROR": 3,
     "WARNING": 4, "WARN": 4, "NOTICE": 5, "INFO": 6, "DEBUG": 7, "TRACE": 7,
@@ -168,6 +174,65 @@ def decode_unit(name: str) -> str:
     return re.sub(r"\\x([0-9a-fA-F]{2})", replace, name)
 
 
+def desktop_exec_name(exec_line: str) -> str:
+    """Executable basename from a desktop file's Exec command."""
+    command = re.sub(r"%+[a-zA-Z]", " ", exec_line or "").strip()
+    if not command:
+        return ""
+    return os.path.basename(command.split()[0]).lower()
+
+
+def parse_desktop_file(path: Path) -> dict[str, str] | None:
+    """Name, Exec and desktop id from one file; None when it is not usable.
+
+    Only the primary ``[Desktop Entry]`` group is read, so an action's Exec
+    line cannot be mistaken for the app's command. Hidden entries, non-app
+    types and entries without a name or command are ignored.
+    """
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return None
+    fields: dict[str, str] = {}
+    in_group = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("["):
+            in_group = line == "[Desktop Entry]"
+            continue
+        if not in_group or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        fields.setdefault(key.strip(), value.strip())
+    if fields.get("Hidden", "").lower() == "true":
+        return None
+    if fields.get("Type", "Application") != "Application":
+        return None
+    name = fields.get("Name", "")
+    exec_line = fields.get("Exec", "")
+    if not name or not exec_line:
+        return None
+    return {"app_id": path.name, "name": name, "exec_cmd": exec_line,
+            "exec_name": desktop_exec_name(exec_line)}
+
+
+def match_name(value: str) -> str:
+    """Normalise a scope, executable or desktop command for comparison.
+
+    Trailing numeric suffixes and the ``app-`` prefix are unit and PID churn,
+    not identity. Separators are folded so ``foo-bar`` and ``foo.bar`` agree.
+    """
+    text = (value or "").lower()
+    text = re.sub(r"\.(scope|service)$", "", text)
+    text = re.sub(r"@\d+$", "", text)
+    text = re.sub(r"-\d+$", "", text)
+    if text.startswith("app-"):
+        text = text[4:]
+    return text.replace("_", "-").replace(".", "-")
+
+
 class Sources:
     """All host providers, with injectable commands and filesystem roots."""
 
@@ -177,10 +242,12 @@ class Sources:
                  flatpak: str = "flatpak", timeout: int = 8,
                  log_roots: Sequence[str] | None = None,
                  log_limit: int = LOG_FILE_LIMIT,
-                 slow_ttl: float = SLOW_PROVIDER_TTL) -> None:
+                 slow_ttl: float = SLOW_PROVIDER_TTL,
+                desktop_roots: Sequence[str] | None = None) -> None:
         self.runner = runner or system_runner
         self.proc_root = Path(proc_root)
         self.cgroup_root = Path(cgroup_root)
+        self.desktop_roots = list(DESKTOP_ROOTS if desktop_roots is None else desktop_roots)
         self.journal_bin = journal
         self.report_bin = report or default_report_binary()
         self.systemctl_bin = systemctl
@@ -564,6 +631,128 @@ class Sources:
             return SourceResult(apps, self._status(name, code, err, len(apps), noun="apps"))
 
         return self._slow("flatpak-apps", fetch, force=force)
+
+    def _desktop_scope_names(self) -> list[str]:
+        """Decoded cgroup leaf names that can host a matched desktop app."""
+        root = self.cgroup_root
+        if not root.is_dir():
+            return []
+        names: set[str] = set()
+        try:
+            for path in root.rglob("*"):
+                if path.is_dir() and path.name.endswith((".scope", ".service")):
+                    names.add(decode_unit(path.name))
+        except OSError:
+            return []
+        return sorted(names)
+
+    def _proc_cmdlines(self) -> dict[int, str]:
+        """Executable basename of each readable process, keyed by pid."""
+        result: dict[int, str] = {}
+        try:
+            pids = sorted(p for p in self.proc_root.iterdir() if p.name.isdigit())
+        except OSError:
+            return result
+        for directory in pids:
+            try:
+                raw = (directory / "cmdline").read_bytes()
+            except OSError:
+                continue
+            parts = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+            if parts:
+                result[int(directory.name)] = os.path.basename(parts[0]).lower()
+        return result
+
+    @staticmethod
+    def _proc_cgroup_leaf(proc_root: Path, pid: int) -> str:
+        """The cgroup unit that owns one pid, for attaching its footprint."""
+        try:
+            text = (proc_root / str(pid) / "cgroup").read_text(errors="replace")
+        except OSError:
+            return ""
+        for line in text.splitlines():
+            parts = line.split(":", 2)
+            if len(parts) == 3 and parts[2].strip():
+                leaf = parts[2].strip().rstrip("/").rsplit("/", 1)[-1]
+                return decode_unit(leaf)
+        return ""
+
+    def _desktop_match(self, entry: dict[str, str], scopes: Sequence[str],
+                       cmdlines: dict[int, str]) -> tuple[str, str]:
+        """Best-effort link of one desktop entry to a scope or a process.
+
+        Exactly one candidate is a match; several are ambiguous and left
+        unlinked so no footprint is invented. The method is recorded either way.
+        """
+        target = match_name(entry["exec_name"])
+        if not target:
+            return "", ""
+        found_scopes = [name for name in scopes if match_name(name) == target]
+        if len(found_scopes) == 1:
+            return "scope", found_scopes[0]
+        if len(found_scopes) > 1:
+            return "ambiguous", ""
+        pids = [pid for pid, argv in cmdlines.items() if match_name(argv) == target]
+        if len(pids) > 1:
+            return "ambiguous", ""
+        if len(pids) == 1:
+            return "cmdline", self._proc_cgroup_leaf(self.proc_root, pids[0])
+        return "", ""
+
+    def desktop_apps(self, *, force: bool = False) -> SourceResult:
+        """Installed desktop entries with a clearly labelled best-effort match.
+
+        Unmatched and ambiguous entries stay in the result with no footprint.
+        Flatpak apps keep their own scope mapping and are never overwritten
+        here; the collector skips an id it already has from `flatpak list`.
+        """
+        name = "desktop files"
+
+        def fetch() -> SourceResult:
+            entries: list[dict[str, str]] = []
+            roots_read = 0
+            unreadable = 0
+            sampled = False
+            for root in self.desktop_roots:
+                folder = Path(root).expanduser()
+                try:
+                    paths = sorted(folder.glob("*.desktop"))
+                except OSError:
+                    unreadable += 1
+                    continue
+                if not folder.is_dir():
+                    unreadable += 1
+                    continue
+                roots_read += 1
+                for path in paths:
+                    if len(entries) >= DESKTOP_FILE_LIMIT:
+                        sampled = True
+                        break
+                    parsed = parse_desktop_file(path)
+                    if parsed is not None:
+                        entries.append(parsed)
+            scopes = self._desktop_scope_names()
+            cmdlines = self._proc_cmdlines()
+            for entry in entries:
+                method, scope = self._desktop_match(entry, scopes, cmdlines)
+                entry["match_method"] = method
+                entry["scope"] = scope
+            detail = "%d desktop files" % len(entries)
+            if roots_read:
+                detail += " from %d root%s" % (roots_read, "" if roots_read == 1 else "s")
+            if unreadable:
+                detail += "; %d unreadable" % unreadable
+            if sampled:
+                detail += "; capped at %d" % DESKTOP_FILE_LIMIT
+            matched = sum(1 for entry in entries if entry["scope"])
+            if matched:
+                detail += "; %d matched" % matched
+            status = SourceStatus(name, roots_read > 0,
+                                  "live" if roots_read > 0 else "unavailable", detail,
+                                  len(entries), noun="apps", sampled=sampled)
+            return SourceResult(entries, status)
+
+        return self._slow("desktop-apps", fetch, force=force)
 
     def uptime(self) -> float:
         try:

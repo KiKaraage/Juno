@@ -85,6 +85,7 @@ class Collector:
         units_user = self.sources.systemctl(user=True, force=force)
         cgroups = self.sources.cgroup_resources()
         apps_live = self.sources.flatpak_apps(force=force)
+        desktop_live = self.sources.desktop_apps(force=force)
         # *.log files are the primary log source. Only fall back to a manual
         # journalctl read when no files are readable, or on explicit request.
         file_logs = self.sources.log_files(window=window)
@@ -103,7 +104,8 @@ class Collector:
                         [r.status for r in log_results if r is journal])
 
         statuses = [r.status for r in (report, user_report, units_live,
-                                       units_user, cgroups, apps_live)] + log_statuses
+                                       units_user, cgroups, apps_live,
+                                       desktop_live)] + log_statuses
         identity = self._identity(view, boot_id)
         fresh_logs = [entry for result in log_results for entry in result.value]
         health = self._health(view, fresh_logs, taken)
@@ -121,7 +123,8 @@ class Collector:
 
         units = self._units(view, units_live.value, units_user.value, timeline, taken)
         resources = self._resources(view, cgroups.value, boot_id, taken, previous)
-        apps = self._apps(view, apps_live.value, cgroups.value, logs)
+        apps = self._apps(view, apps_live.value, cgroups.value, logs,
+                          desktop_live.value)
         connectivity = self.derived.connectivity
         security = self.derived.security
         boots = self._boots(view, logs, boot_id, taken, identity.uptime_seconds)
@@ -266,7 +269,8 @@ class Collector:
 
     @staticmethod
     def _apps(view: MetricView, installed: list[dict[str, Any]],
-              cgroups: list[Resource], logs: list[LogEntry]) -> list[AppFootprint]:
+              cgroups: list[Resource], logs: list[LogEntry],
+              desktop: list[dict[str, Any]] | None = None) -> list[AppFootprint]:
         result: dict[str, AppFootprint] = {}
         for item in installed:
             app_id = item.get("app_id", "")
@@ -312,6 +316,27 @@ class Collector:
                 app.wall_seconds = max(app.wall_seconds, seconds)
             if entry.error:
                 app.errors += 1
+        by_scope = {row.unit: row for row in cgroups}
+        for item in desktop or ():
+            app_id = item.get("app_id", "")
+            if not app_id:
+                continue
+            base = app_id[:-8] if app_id.endswith(".desktop") else app_id
+            if app_id in result or base in result:
+                continue  # the flatpak scope mapping stays primary
+            app = AppFootprint(app_id=app_id, name=item.get("name", "") or app_id,
+                               source="desktop", exec_cmd=item.get("exec_cmd", ""),
+                               match_method=item.get("match_method", ""),
+                               scope=item.get("scope", ""))
+            row = by_scope.get(app.scope)
+            if row is not None:
+                app.running = True
+                app.cpu_ns = row.cpu_total_ns
+                app.memory_current = row.memory_current
+                app.memory_peak = row.memory_peak
+                app.io_read_bytes = row.io_read_bytes
+                app.tasks = row.tasks
+            result[app_id] = app
         return sorted(result.values(), key=lambda a: (not a.running, -a.memory_peak))
 
     @staticmethod

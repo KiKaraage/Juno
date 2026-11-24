@@ -8,10 +8,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.model import (DEFAULT_LOG_WINDOW, CounterSample, Health, LogEntry,  # noqa: E402
-                        LogPattern, ReadWindow, Redaction, Snapshot, Unit, entry_copy_text,
-                        entry_identity, find_entry, format_full_time, in_window,
-                        merge_logs, range_window, redact_text, snapshot_from_dict)
+from juno.model import (DEFAULT_LOG_WINDOW, AppFootprint, CounterSample, Health,  # noqa: E402
+                        LogEntry, LogPattern, ReadWindow, Redaction, Snapshot, Unit,
+                        entry_copy_text, entry_identity, find_entry, format_full_time,
+                        in_window, merge_logs, range_window, redact_text,
+                        snapshot_from_dict)
 
 
 class CounterTests(unittest.TestCase):
@@ -267,6 +268,20 @@ class RedactionTests(unittest.TestCase):
         data = self.sample_snapshot().to_dict(redact=False)
         self.assertEqual(data["logs"][0]["fields"]["machine_id"], "m-1")
         self.assertIn("https://", data["logs"][0]["message"])
+
+    def test_desktop_match_fields_survive_roundtrip(self):
+        app = AppFootprint(app_id="org.gnome.goa.desktop", name="Online Accounts",
+                           source="desktop", exec_cmd="/usr/libexec/goa-daemon",
+                           match_method="cmdline", scope="dbus-:1.1-goa@0.service")
+        snapshot = Snapshot(apps=[app])
+        data = snapshot.to_dict(redact=False)
+        self.assertEqual(data["apps"][0]["source"], "desktop")
+        self.assertEqual(data["apps"][0]["exec_cmd"], "/usr/libexec/goa-daemon")
+        self.assertEqual(data["apps"][0]["match_method"], "cmdline")
+        restored = snapshot_from_dict(data)
+        self.assertEqual(restored.apps[0], app)
+        self.assertEqual(snapshot_from_dict({"apps": [{"app_id": "old.App"}]}).apps[0].source,
+                         "flatpak")
 
 
 if __name__ == "__main__":

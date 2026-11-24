@@ -44,6 +44,17 @@ def cap_note(shown: int, total: int, noun: str = "entries") -> str:
     return "Showing %d of %d %s" % (shown, total, noun)
 
 
+def match_method_label(method: str, source: str = "flatpak") -> str:
+    """Name how a footprint was linked, without implying a match that did not happen."""
+    if source != "desktop":
+        return "Flatpak scope"
+    return {
+        "scope": "systemd scope",
+        "cmdline": "process cmdline",
+        "ambiguous": "ambiguous, not linked",
+    }.get(method, "Not matched")
+
+
 def empty_text(kind: str, *, unavailable: bool = False, busy: bool = False) -> str:
     if busy:
         return "Refreshing…"

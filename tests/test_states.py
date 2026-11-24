@@ -10,7 +10,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import Snapshot, SourceStatus  # noqa: E402
 from juno.states import (cap_note, empty_text, health_progress_tone,  # noqa: E402
-                         log_unavailable, pattern_caption, redaction_note)
+                         log_unavailable, match_method_label, pattern_caption,
+                         redaction_note)
 
 
 class StateTests(unittest.TestCase):
@@ -58,6 +59,15 @@ class StateTests(unittest.TestCase):
         self.assertEqual(health_progress_tone("warn"), "accent")
         self.assertEqual(health_progress_tone("bad"), "danger")
         self.assertEqual(health_progress_tone("unknown"), "neutral")
+
+    def test_match_method_is_labelled_honestly(self):
+        self.assertEqual(match_method_label("scope", "desktop"), "systemd scope")
+        self.assertEqual(match_method_label("cmdline", "desktop"), "process cmdline")
+        self.assertEqual(match_method_label("ambiguous", "desktop"),
+                         "ambiguous, not linked")
+        self.assertEqual(match_method_label("", "desktop"), "Not matched")
+        self.assertEqual(match_method_label("", "flatpak"), "Flatpak scope")
+        self.assertEqual(match_method_label("cmdline", "flatpak"), "Flatpak scope")
 
     def test_log_unavailable_needs_a_log_provider(self):
         self.assertFalse(log_unavailable(Snapshot()))
