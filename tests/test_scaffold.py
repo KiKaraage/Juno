@@ -215,6 +215,11 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("_LIST_WELLS[key] = well", widgets)
         self.assertIn("_LIST_WELLS.clear()", widgets)
 
+    def test_reused_well_is_detached_from_the_old_content(self):
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("parent = well.get_parent()", widgets)
+        self.assertIn("parent.remove(well)", widgets)
+
     def test_narrow_change_drops_cached_listing_rows(self):
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn("narrow = self.content_narrow", shell)

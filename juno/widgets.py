@@ -628,6 +628,9 @@ def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
         well.add_css_class("juno-list-well")
         if key:
             _LIST_WELLS[key] = well
+    parent = well.get_parent()
+    if parent is not None and hasattr(parent, "remove"):
+        parent.remove(well)
     current = next(iter(_walk_children(well)), None)
     if items:
         if current is not listing:
