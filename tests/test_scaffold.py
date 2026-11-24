@@ -258,6 +258,20 @@ class ScaffoldTests(unittest.TestCase):
             self.assertNotIn("query: str", source, name)
             self.assertNotIn("matches(query,", source, name)
 
+    def test_pattern_filter_reuses_the_composed_query(self):
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn("def filter_pattern(self, pattern: LogPattern)", shell)
+        self.assertIn("def clear_predicates(self)", shell)
+        self.assertIn("def show_pattern_entries(self)", shell)
+        self.assertIn('dismiss_label="Clear filter"', shell)
+        self.assertIn('"list", "View entries", on_activate=self.show_pattern_entries', shell)
+        timeline = (ROOT / "juno/pages/log_timeline.py").read_text()
+        self.assertIn("entry_matches(entry, query)", timeline)
+        self.assertIn("Filtered by ", timeline)
+        base = (ROOT / "juno/pages/base.py").read_text()
+        self.assertIn("def view_entries_action()", base)
+        self.assertIn("view_entries_action()", (ROOT / "juno/pages/logs.py").read_text())
+
     def test_range_presets_cover_boot_and_recent_days(self):
         source = (ROOT / "juno/model.py").read_text()
         for key in ('"all"', '"15m"', '"1h"', '"today"', '"yesterday"',

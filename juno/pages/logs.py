@@ -15,7 +15,8 @@ from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  #
                        widen_limit)
 from ..states import (HeaderAction, cap_note, header_subtitle, pattern_caption,  # noqa: E402
                       pattern_metric_line, query_window_label)
-from .base import Page, busy, copy_details_action, note, refresh_action  # noqa: E402
+from .base import (Page, busy, copy_details_action, note, refresh_action,  # noqa: E402
+                   view_entries_action)
 
 PATTERN_LIMIT = 40
 EVENT_LIMIT = 16
@@ -43,7 +44,10 @@ class LogsPage(Page):
     def header(self, snapshot: Snapshot, selected: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("logs", snapshot)
-        return subtitle, (refresh_action(), copy_details_action(selected is not None))
+        actions = [refresh_action(), copy_details_action(selected is not None)]
+        if selected is not None and selected.kind == "pattern":
+            actions.append(view_entries_action())
+        return subtitle, tuple(actions)
 
     @staticmethod
     def _tone(pattern: LogPattern) -> str:

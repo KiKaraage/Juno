@@ -10,10 +10,11 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, build_connectivity,  # noqa: E402
                          build_patterns, build_security, build_timeline,
-                         classify_units, extract_after, lifecycle_bucket,
-                         pattern_occurrences, started_in_boot, template_of)
+                         classify_units, entry_matches, extract_after, field_values,
+                         lifecycle_bucket, pattern_occurrences, started_in_boot,
+                         template_of)
 from juno.model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, LogEntry,  # noqa: E402
-                        LogPattern, Unit, entry_identity, find_entry, merge_logs)
+                        LogPattern, Query, Unit, entry_identity, find_entry, merge_logs)
 
 
 def entry(index: int, *, unit: str = "unit.service", message: str = "") -> LogEntry:
@@ -207,6 +208,41 @@ class PatternMembershipTests(unittest.TestCase):
         shown, total = pattern_occurrences(pattern, logs[:3])
         self.assertEqual(len(shown), 3)
         self.assertEqual(total, 9)
+
+
+class PredicateTests(unittest.TestCase):
+    def test_template_field_uses_the_same_normalisation_as_grouping(self):
+        log = entry(1, message="Failed with id 1234")
+        self.assertEqual(field_values(log, "template"),
+                         (template_of("Failed with id 1234"),))
+
+    def test_pattern_predicate_selects_only_its_own_records(self):
+        first = entry(1, message="Failed to connect")
+        other = entry(2, message="Started normally")
+        query = (Query()
+                 .with_predicate("unit", "unit.service")
+                 .with_predicate("template", template_of("Failed to connect")))
+        self.assertEqual([e.t for e in (first, other) if entry_matches(e, query)], [1.0])
+
+    def test_missing_field_never_matches_a_predicate(self):
+        log = LogEntry(t=1, unit="u", priority=6, message="x")
+        query = Query().with_predicate("message_id", "abc")
+        self.assertFalse(entry_matches(log, query))
+
+    def test_contains_match_uses_captured_fields(self):
+        log = LogEntry(t=1, unit="u", priority=6, message="x",
+                       fields={"MESSAGE_ID": "abc-123"})
+        query = Query().with_predicate("message_id", "abc", match="contains")
+        self.assertTrue(entry_matches(log, query))
+
+    def test_filter_and_text_still_compose_with_predicates(self):
+        log = LogEntry(t=1, unit="unit.service", priority=3,
+                       message="Failed to connect")
+        query = (Query(text="failed")
+                 .with_predicate("unit", "unit.service")
+                 .with_filter("errors"))
+        self.assertTrue(entry_matches(log, query))
+        self.assertFalse(entry_matches(log, query.with_filter("all").with_text("wifi")))
 
 
 class FullValueTests(unittest.TestCase):

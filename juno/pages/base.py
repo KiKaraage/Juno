@@ -46,6 +46,17 @@ def copy_details_action(enabled: bool) -> HeaderAction:
                         tooltip="Copy the selected record")
 
 
+def view_entries_action() -> HeaderAction:
+    """Jump from a selected pattern to the raw records of that pattern."""
+    def run() -> None:
+        from ..window import active_window
+        window = active_window()
+        if window is not None:
+            window.show_pattern_entries()
+    return HeaderAction("View entries", "list", run,
+                        tooltip="Show the raw records of this pattern")
+
+
 def busy() -> bool:
     from ..window import active_window
     window = active_window()

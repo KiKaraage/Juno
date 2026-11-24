@@ -112,13 +112,25 @@ class BootRange:
 
 
 @dataclass(frozen=True)
+class FieldPredicate:
+    """One field-and-value test shared by pattern and cross-place drill-down."""
+    field: str
+    value: str
+    match: str = "exact"                 # exact | contains
+
+    @property
+    def label(self) -> str:
+        return "%s: %s" % (self.field.replace("_", " ").title(), self.value)
+
+
+@dataclass(frozen=True)
 class Query:
-    """One composed filter: free text, place filter, time range and boot.
+    """One composed filter: free text, place filter, range, boot and predicates.
 
     A preset is resolved into a fixed window when the Query is built, so a
-    later render cannot silently move the "past hour" boundary. Text and the
-    place filter stay here too, which makes one object the single input to the
-    collector, the derived views and every page.
+    later render cannot silently move the "past hour" boundary. Text, the
+    place filter and field predicates stay here too, which makes one object
+    the single input to the collector, the derived views and every page.
     """
     text: str = ""
     filter: str = "all"
@@ -126,12 +138,14 @@ class Query:
     boot_id: str = ""
     since: float = 0.0
     until: float = 0.0
+    predicates: tuple[FieldPredicate, ...] = ()
 
     @classmethod
     def build(cls, *, text: str = "", filter: str = "all", range: str = "all",
               now: float | None = None, boot_id: str = "",
               boot: BootRange | None = None, since: float = 0.0,
-              until: float = 0.0) -> "Query":
+              until: float = 0.0,
+              predicates: tuple[FieldPredicate, ...] = ()) -> "Query":
         """Resolve a range preset and a boot range into fixed bounds."""
         bounds = range_window(range, now)
         if range == "boot" and boot is not None and boot.boot_id == boot_id:
@@ -139,7 +153,7 @@ class Query:
         elif range != "custom":
             since, until = bounds.since, bounds.until
         return cls(text=text, filter=filter, range=range, boot_id=boot_id,
-                   since=since, until=until)
+                   since=since, until=until, predicates=tuple(predicates))
 
     def window(self) -> ReadWindow:
         return ReadWindow(since=self.since, until=self.until,
@@ -160,17 +174,46 @@ class Query:
     def with_filter(self, value: str) -> "Query":
         return replace(self, filter=value or "all")
 
+    def predicate(self, field: str) -> FieldPredicate | None:
+        return next((p for p in self.predicates if p.field == field), None)
+
+    def with_predicate(self, field: str, value: str, *,
+                       match: str = "exact") -> "Query":
+        """Set one field predicate in place, keeping the predicate order stable."""
+        updated: list[FieldPredicate] = []
+        seen = False
+        for predicate in self.predicates:
+            if predicate.field == field:
+                seen = True
+                if value:
+                    updated.append(FieldPredicate(field, value, match))
+            else:
+                updated.append(predicate)
+        if value and not seen:
+            updated.append(FieldPredicate(field, value, match))
+        return replace(self, predicates=tuple(updated))
+
+    def without_predicates(self, *names: str) -> "Query":
+        drop = set(names)
+        return replace(self, predicates=tuple(p for p in self.predicates
+                                              if p.field not in drop))
+
+    def clear_predicates(self) -> "Query":
+        return replace(self, predicates=())
+
     def with_range(self, key: str, *, now: float | None = None,
                    boot: BootRange | None = None) -> "Query":
         return Query.build(text=self.text, filter=self.filter, range=key,
-                           now=now, boot_id=self.boot_id, boot=boot)
+                           now=now, boot_id=self.boot_id, boot=boot,
+                           predicates=self.predicates)
 
     def with_boot(self, boot_id: str, *, boot: BootRange | None = None) -> "Query":
         if self.range == "boot":
             if not boot_id:
-                return Query.build(text=self.text, filter=self.filter, range="all")
+                return Query.build(text=self.text, filter=self.filter, range="all",
+                                   predicates=self.predicates)
             return Query.build(text=self.text, filter=self.filter, range="boot",
-                               boot_id=boot_id, boot=boot)
+                               boot_id=boot_id, boot=boot, predicates=self.predicates)
         return replace(self, boot_id=boot_id)
 
 

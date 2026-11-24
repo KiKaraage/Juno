@@ -44,6 +44,17 @@ def query_window_label(query: Query) -> str:
     return " · ".join(parts)
 
 
+def predicate_label(query: Query) -> str:
+    """A short name for the active drill-down, used by the bar chip."""
+    pattern = query.predicate("template")
+    if pattern is not None:
+        return "Pattern: " + pattern.value
+    unit = query.predicate("unit")
+    if unit is not None:
+        return "Unit: " + unit.value
+    return query.predicates[0].label if query.predicates else ""
+
+
 @dataclass(frozen=True)
 class HeaderAction:
     """One trailing action of a page header; the callback owns the command."""

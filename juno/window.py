@@ -28,12 +28,12 @@ from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
 from .derive import BOOT_RANGE_LIMIT, boot_ranges, scope_snapshot  # noqa: E402
 from .host_client import collect_via_helper, with_helper_status  # noqa: E402
-from .model import (RANGE_PRESETS, BootRange, Query, Redaction, Snapshot,  # noqa: E402
-                    entry_copy_text, find_entry)
+from .model import (RANGE_PRESETS, BootRange, LogPattern, Query, Redaction,  # noqa: E402
+                    Snapshot, entry_copy_text, find_entry)
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
-from .states import boot_range_label, cap_note  # noqa: E402
+from .states import boot_range_label, cap_note, predicate_label  # noqa: E402
 from .pages.apps import AppsPage  # noqa: E402
 from .pages.base import Page  # noqa: E402
 from .pages.log_timeline import LogsTimelinePage  # noqa: E402
@@ -340,15 +340,25 @@ class JunoWindow(AppWindow):
             return BarAction("play", "Live", on_activate=self._toggle_pause, primary=True)
         return BarAction("pause", "Pause", on_activate=self._toggle_pause)
 
-    def _chip_tooltip(self, chip: BarChip, label: str) -> None:
+    def _chip_tooltip(self, chip: BarChip, label: str, *,
+                      dismiss_label: str = "Clear selection") -> None:
         for widget in descendants(self.center):
             if getattr(widget, "bar_item", None) is chip:
                 widget.set_tooltip_text(label)
+                for child in descendants(widget):
+                    if isinstance(child, Gtk.Button):
+                        child.set_tooltip_text(dismiss_label)
+                        child.update_property(
+                            [Gtk.AccessibleProperty.LABEL], [dismiss_label])
                 return
 
     def _bar(self) -> None:
         more = [BarAction("search", "Search", on_activate=self._open_search)]
         chip: BarChip | None = None
+        filter_chip: BarChip | None = None
+        if self.query.predicates:
+            filter_chip = BarChip(predicate_label(self.query), icon="list-filter",
+                                  on_dismiss=self.clear_predicates)
         if self.selected is not None:
             # With a selection, the bar is about that item. Everything about
             # the place instead moves under ⋯.
@@ -360,6 +370,9 @@ class JunoWindow(AppWindow):
                           primary=True),
                 BarAction("download", "Export snapshot", key="export", panel=self._export_panel),
             ]
+            if self.selected.kind == "pattern":
+                actions.append(BarAction(
+                    "list", "View entries", on_activate=self.show_pattern_entries))
             more.extend((
                 BarAction("refresh-cw", "Refresh",
                           on_activate=lambda: self.refresh(force=True)),
@@ -381,9 +394,14 @@ class JunoWindow(AppWindow):
                 BarAction("copy", "Copy summary", on_activate=self.copy),
                 self._pause_action(),
             ))
+        if filter_chip is not None:
+            actions.insert(0, filter_chip)
         self.center.show_bar(actions, more=tuple(more))
         if chip is not None:
             self._chip_tooltip(chip, self.selected.title)
+        if filter_chip is not None:
+            self._chip_tooltip(filter_chip, predicate_label(self.query),
+                               dismiss_label="Clear filter")
 
     def _filter_panel(self) -> Gtk.Widget:
         page = next(p for p in PAGES if p.key == self.place)
@@ -554,6 +572,8 @@ class JunoWindow(AppWindow):
         self.details_wanted = True
         self._clear_lookup()
         self._balance_chrome()
+        if isinstance(item.data, LogPattern):
+            self.query = self._pattern_query(item.data)
         if self.phone:
             self.trail.open(Place("detail", item.title, (item.kind, item.key)))
         if self._item_resolvable(item):
@@ -576,9 +596,13 @@ class JunoWindow(AppWindow):
         self._start_lookup()
 
     def deselect(self) -> None:
+        previous = self.selected
         self.selected = None
         self._clear_lookup()
         self._balance_chrome()
+        if (previous is not None and isinstance(previous.data, LogPattern) and
+                self.query.predicate("template") is not None):
+            self.query = self.query.without_predicates("template", "unit")
         if self.detail_page is not None and self.trail.back():
             return
         self._render()
@@ -596,6 +620,36 @@ class JunoWindow(AppWindow):
         self.query = self.query.with_filter(key)
         self._render()
         self._note_activity()
+
+    def clear_predicates(self) -> None:
+        """Remove the active drill-down in one step, keeping range and search."""
+        self.query = self.query.clear_predicates()
+        self._render()
+        self._note_activity()
+
+    def _pattern_query(self, pattern: LogPattern) -> Query:
+        return (self.query
+                .with_predicate("unit", pattern.unit, match="exact")
+                .with_predicate("template", pattern.template, match="exact"))
+
+    def filter_pattern(self, pattern: LogPattern) -> None:
+        """Narrow every entry view to one global pattern without breaking grouping."""
+        self.query = self._pattern_query(pattern)
+        self._render()
+        self._note_activity()
+
+    def show_pattern_entries(self) -> None:
+        """Jump from the grouped card to the raw records of that pattern."""
+        item = self.selected
+        if item is None or item.kind != "pattern":
+            return
+        pattern = (item.data if isinstance(item.data, LogPattern) else
+                   next((p for p in self.snapshot.patterns if p.template == item.key), None))
+        if pattern is None:
+            return
+        self.query = self._pattern_query(pattern)
+        self._note_activity()
+        self.show_place("logs-timeline")
 
     def _toggle_pause(self) -> None:
         self.poll.set_paused(not self.poll.paused)

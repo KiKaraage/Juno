@@ -8,10 +8,11 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card  # noqa: E402
 
+from ..derive import entry_matches  # noqa: E402
 from ..model import (LogEntry, Query, Snapshot, entry_copy_text,  # noqa: E402
                      entry_identity, find_entry, format_full_time)
 from ..states import (HeaderAction, cap_note, header_subtitle,  # noqa: E402
-                      query_window_label)
+                      predicate_label, query_window_label)
 from ..widgets import (Item, cap_footer, collapsible_section, column, facts,  # noqa: E402
                        format_time, heading, pill, row, select_list, text, widen_limit)
 from .base import Page, busy, copy_details_action, note, refresh_action  # noqa: E402
@@ -37,10 +38,7 @@ class LogsTimelinePage(Page):
     @classmethod
     def _filtered(cls, snapshot: Snapshot,
                   query: Query = Query()) -> list[LogEntry]:
-        return [entry for entry in snapshot.logs
-                if query.includes(entry)
-                and not (query.filter == "errors" and not entry.error)
-                and query.matches(entry.message, entry.unit, entry.identifier)]
+        return [entry for entry in snapshot.logs if entry_matches(entry, query)]
 
     @staticmethod
     def entry_item(entry: LogEntry) -> Item:
@@ -109,6 +107,9 @@ class LogsTimelinePage(Page):
                             "caption", muted=True))
         if query.range != "all" or query.boot_id:
             section.append(text(query_window_label(query), "caption", muted=True))
+        if query.predicates:
+            section.append(text("Filtered by " + predicate_label(query),
+                                "caption", muted=True))
         section.append(select_list(
             shown, self._pick, selected, render_item, label="Log entries",
             key="logs-timeline-entries", empty_text=note("entries", snapshot)))

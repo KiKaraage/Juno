@@ -144,6 +144,50 @@ def pattern_occurrences(pattern: LogPattern,
     return sorted(matched, key=_entry_order)[:PATTERN_MEMBER_LIMIT], pattern.count
 
 
+def field_values(entry: LogEntry, field: str) -> tuple[str, ...]:
+    """Values of one captured field, falling back to the parsed record fields."""
+    name = field.strip().lower()
+    if name == "unit":
+        # The same fallback the pattern builders use, so a pattern filter and
+        # its group can never disagree about which records belong to it.
+        return (entry.unit or entry.identifier or "system",)
+    if name == "template":
+        return (template_of(entry.message),)
+    if name == "message_id":
+        return tuple(value for value in
+                     (entry.fields.get("MESSAGE_ID", ""), entry.fields.get("message_id", ""))
+                     if value)
+    if name == "identifier":
+        return tuple(value for value in
+                     (entry.identifier, entry.fields.get("SYSLOG_IDENTIFIER", "")) if value)
+    values = tuple(value for key, value in entry.fields.items()
+                   if key.lower() == name and value)
+    return values
+
+
+def matches_predicates(entry: LogEntry, query) -> bool:
+    """Every field predicate must match a value the record actually carries."""
+    for predicate in query.predicates:
+        values = field_values(entry, predicate.field)
+        if not values:
+            return False
+        needle = predicate.value
+        if predicate.match == "exact":
+            if not any(needle == value for value in values):
+                return False
+        elif not any(needle in value for value in values):
+            return False
+    return True
+
+
+def entry_matches(entry: LogEntry, query) -> bool:
+    """One record-level rule, shared by the timeline and any future entry view."""
+    return (query.includes(entry)
+            and not (query.filter == "errors" and not entry.error)
+            and query.matches(entry.message, entry.unit, entry.identifier)
+            and matches_predicates(entry, query))
+
+
 def timeline_for_entry(entry: LogEntry) -> list[TimelineEvent]:
     msg = entry.message
     unit = entry.user_unit or entry.unit

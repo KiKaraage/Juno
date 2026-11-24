@@ -12,7 +12,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.derive import (BOOT_RANGE_LIMIT, boot_ranges, build_connectivity,  # noqa: E402
                          build_patterns, build_security, build_timeline,
                          scope_snapshot)
-from juno.model import (BootRange, LogEntry, Query, Snapshot, SourceStatus)  # noqa: E402
+from juno.model import (BootRange, FieldPredicate, LogEntry, Query,  # noqa: E402
+                        Snapshot, SourceStatus)
 from juno.states import boot_range_label, query_window_label  # noqa: E402
 
 NOW = 1_795_149_000.0
@@ -102,6 +103,33 @@ class QueryTests(unittest.TestCase):
         moved = query.with_boot("boot-b", boot=BootRange("boot-b", 30.0, 40.0, 3))
         self.assertEqual((moved.boot_id, moved.since, moved.until),
                          ("boot-b", 30.0, 40.0))
+
+    def test_field_predicates_are_composed_into_one_query(self):
+        query = (Query.build(text="dns", range="1h", now=NOW)
+                 .with_predicate("unit", "network.service")
+                 .with_predicate("template", "Using fallback DNS server <ip>"))
+        self.assertEqual([p.field for p in query.predicates], ["unit", "template"])
+        self.assertEqual(query.predicate("unit").value, "network.service")
+        replaced = query.with_predicate("unit", "other.service")
+        self.assertEqual([p.value for p in replaced.predicates],
+                         ["other.service", "Using fallback DNS server <ip>"])
+
+    def test_predicates_survive_range_and_boot_changes(self):
+        query = Query().with_predicate("unit", "demo.service")
+        self.assertEqual(query.with_range("1h", now=NOW).predicates, query.predicates)
+        self.assertEqual(query.with_boot("boot-b").predicates, query.predicates)
+
+    def test_clearing_predicates_keeps_text_filter_and_range(self):
+        query = (Query.build(text="x", filter="errors", range="1h", now=NOW)
+                 .with_predicate("unit", "demo.service"))
+        cleared = query.clear_predicates()
+        self.assertEqual(cleared.predicates, ())
+        self.assertEqual((cleared.text, cleared.filter, cleared.range),
+                         ("x", "errors", "1h"))
+
+    def test_predicate_label_names_the_drill_down(self):
+        query = Query(predicates=(FieldPredicate("template", "Failed to connect"),))
+        self.assertEqual(query.predicate("template").label, "Template: Failed to connect")
 
 
 class BootRangeTests(unittest.TestCase):

@@ -71,6 +71,12 @@ def maybe_screenshot(window: JunoWindow) -> None:
     boot = os.environ.get("JUNO_BOOT")
     if boot:
         window._set_boot(boot)
+    pattern = os.environ.get("JUNO_PATTERN")
+    if pattern:
+        match = next((p for p in window.snapshot.patterns
+                      if pattern in p.template), None)
+        if match is not None:
+            window.filter_pattern(match)
     wanted = os.environ.get("JUNO_SELECT")
     if wanted:
         page = next(p for p in PAGES if p.key == window.place)
