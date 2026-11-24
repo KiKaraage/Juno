@@ -57,6 +57,28 @@ def view_entries_action() -> HeaderAction:
                         tooltip="Show the raw records of this pattern")
 
 
+def show_logs_action() -> HeaderAction:
+    """Carry the current unit or app selection into the raw log place."""
+    def run() -> None:
+        from ..window import active_window
+        window = active_window()
+        if window is not None:
+            window.show_logs_for_selection()
+    return HeaderAction("Show logs", "file-text", run,
+                        tooltip="Show log records for this selection")
+
+
+def unit_details_action() -> HeaderAction:
+    """Carry a log entry back to the unit that emitted it."""
+    def run() -> None:
+        from ..window import active_window
+        window = active_window()
+        if window is not None:
+            window.show_unit_for_entry()
+    return HeaderAction("Unit details", "server", run,
+                        tooltip="Show details of the unit that emitted this record")
+
+
 def busy() -> bool:
     from ..window import active_window
     window = active_window()

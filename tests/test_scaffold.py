@@ -272,6 +272,22 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("def view_entries_action()", base)
         self.assertIn("view_entries_action()", (ROOT / "juno/pages/logs.py").read_text())
 
+    def test_cross_place_drill_down_reuses_one_query(self):
+        shell = (ROOT / "juno/window.py").read_text()
+        for name in ("drill_to", "back_from_drill", "show_logs_for_selection",
+                     "show_unit_for_entry", "_entry_unit_available"):
+            self.assertIn("def %s(" % name, shell)
+        self.assertIn('"file-text", "Show logs"', shell)
+        self.assertIn('"server", "Unit details"', shell)
+        self.assertIn('"arrow-left", "Back to "', shell)
+        base = (ROOT / "juno/pages/base.py").read_text()
+        self.assertIn("def show_logs_action()", base)
+        self.assertIn("def unit_details_action()", base)
+        for name in ("units", "apps", "log_timeline"):
+            self.assertIn("show_logs_action()" if name != "log_timeline"
+                          else "unit_details_action()",
+                          (ROOT / ("juno/pages/%s.py" % name)).read_text(), name)
+
     def test_range_presets_cover_boot_and_recent_days(self):
         source = (ROOT / "juno/model.py").read_text()
         for key in ('"all"', '"15m"', '"1h"', '"today"', '"yesterday"',

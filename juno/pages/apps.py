@@ -14,7 +14,8 @@ from ..widgets import (Item, cap_footer, collapsible_section, column, facts,  # 
                        format_bytes, format_ns, format_seconds, format_time,
                        heading, item_row, leader, leader_header, leader_widths,
                        pill, row, select_list, text, widen_limit)
-from .base import Page, copy_details_action, note, refresh_action  # noqa: E402
+from .base import (Page, copy_details_action, note, refresh_action,  # noqa: E402
+                   show_logs_action)
 
 
 class AppsPage(Page):
@@ -35,7 +36,10 @@ class AppsPage(Page):
     def header(self, snapshot: Snapshot, selected: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("apps", snapshot)
-        return subtitle, (refresh_action(), copy_details_action(selected is not None))
+        actions = [refresh_action(), copy_details_action(selected is not None)]
+        if selected is not None and selected.kind == "app":
+            actions.append(show_logs_action())
+        return subtitle, tuple(actions)
 
     @staticmethod
     def _tone(app: AppFootprint) -> str:

@@ -8,14 +8,15 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card  # noqa: E402
 
-from ..derive import entry_matches  # noqa: E402
+from ..derive import entry_matches, unit_for_entry  # noqa: E402
 from ..model import (LogEntry, Query, Snapshot, entry_copy_text,  # noqa: E402
                      entry_identity, find_entry, format_full_time)
 from ..states import (HeaderAction, cap_note, header_subtitle,  # noqa: E402
                       predicate_label, query_window_label)
 from ..widgets import (Item, cap_footer, collapsible_section, column, facts,  # noqa: E402
                        format_time, heading, pill, row, select_list, text, widen_limit)
-from .base import Page, busy, copy_details_action, note, refresh_action  # noqa: E402
+from .base import (Page, busy, copy_details_action, note, refresh_action,  # noqa: E402
+                   unit_details_action)
 
 TIMELINE_CAP = 24
 
@@ -33,7 +34,12 @@ class LogsTimelinePage(Page):
     def header(self, snapshot: Snapshot, selected: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("logs-timeline", snapshot)
-        return subtitle, (refresh_action(), copy_details_action(selected is not None))
+        actions = [refresh_action(), copy_details_action(selected is not None)]
+        if selected is not None and selected.kind == "entry":
+            entry = find_entry(snapshot.logs, selected.key)
+            if unit_for_entry(entry, snapshot.units) is not None:
+                actions.append(unit_details_action())
+        return subtitle, tuple(actions)
 
     @classmethod
     def _filtered(cls, snapshot: Snapshot,

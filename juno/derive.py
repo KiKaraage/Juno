@@ -13,8 +13,8 @@ from typing import Iterable
 
 from . import model
 from .model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, BootRange,
-                    Connectivity, LogEntry, LogPattern, SecurityEvent, Snapshot,
-                    TimelineEvent, Unit, entry_identity)
+                    Connectivity, FieldPredicate, LogEntry, LogPattern,
+                    SecurityEvent, Snapshot, TimelineEvent, Unit, entry_identity)
 
 BOOT_RANGE_LIMIT = 8
 
@@ -186,6 +186,37 @@ def entry_matches(entry: LogEntry, query) -> bool:
             and not (query.filter == "errors" and not entry.error)
             and query.matches(entry.message, entry.unit, entry.identifier)
             and matches_predicates(entry, query))
+
+
+def unit_predicates(unit: Unit) -> tuple[FieldPredicate, ...]:
+    """The one predicate that narrows logs to a selected unit."""
+    return (FieldPredicate("unit", unit.name, "contains"),)
+
+
+def app_predicates(app: AppFootprint) -> tuple[FieldPredicate, ...]:
+    """Scope names are the most precise identifier an app has; fall back to its ID."""
+    return (FieldPredicate("unit", app.scope or app.app_id, "contains"),)
+
+
+def unit_for_entry(entry: LogEntry | None,
+                   units: Iterable[Unit]) -> Unit | None:
+    """Resolve an entry back to a unit in the snapshot, never by guessing."""
+    if entry is None:
+        return None
+    names = (
+        (entry.fields.get("_SYSTEMD_UNIT", ""), "system"),
+        (entry.fields.get("_SYSTEMD_USER_UNIT", "") or entry.user_unit, "user"),
+        (entry.unit, "system"),
+    )
+    by_key = {unit.scope + ":" + unit.name: unit for unit in units}
+    by_name = {unit.name: unit for unit in units}
+    for name, scope in names:
+        if not name:
+            continue
+        found = by_key.get(scope + ":" + name) or by_name.get(name)
+        if found is not None:
+            return found
+    return None
 
 
 def timeline_for_entry(entry: LogEntry) -> list[TimelineEvent]:

@@ -84,6 +84,11 @@ def maybe_screenshot(window: JunoWindow) -> None:
             if wanted in (item.key, item.title):
                 window.select(item)
                 break
+    drill = os.environ.get("JUNO_DRILL")
+    if drill == "logs":
+        window.show_logs_for_selection()
+    elif drill == "unit":
+        window.show_unit_for_entry()
 
     def capture():
         screenshot(window, path)

@@ -17,7 +17,8 @@ from ..widgets import (Item, cap_footer, card_grid, collapsible_section,  # noqa
                        column, fact_line, facts, format_time, heading, is_narrow,
                        item_row, pill, row, select_list, stat_cell, table_rows, text,
                        widen_limit)
-from .base import Page, copy_details_action, note, refresh_action  # noqa: E402
+from .base import (Page, copy_details_action, note, refresh_action,  # noqa: E402
+                   show_logs_action)
 
 INVENTORY_LIMIT = 32
 
@@ -38,7 +39,10 @@ class UnitsPage(Page):
     def header(self, snapshot: Snapshot, selected: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("units", snapshot)
-        return subtitle, (refresh_action(), copy_details_action(selected is not None))
+        actions = [refresh_action(), copy_details_action(selected is not None)]
+        if selected is not None and selected.kind == "unit":
+            actions.append(show_logs_action())
+        return subtitle, tuple(actions)
 
     @staticmethod
     def _tone(unit: Unit) -> str:

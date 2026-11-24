@@ -8,11 +8,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, build_connectivity,  # noqa: E402
-                         build_patterns, build_security, build_timeline,
-                         classify_units, entry_matches, extract_after, field_values,
-                         lifecycle_bucket, pattern_occurrences, started_in_boot,
-                         template_of)
+from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, app_predicates,  # noqa: E402
+                         build_connectivity, build_patterns, build_security,
+                         build_timeline, classify_units, entry_matches, extract_after,
+                         field_values, lifecycle_bucket, pattern_occurrences,
+                         started_in_boot, template_of, unit_for_entry, unit_predicates)
 from juno.model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, LogEntry,  # noqa: E402
                         LogPattern, Query, Unit, entry_identity, find_entry, merge_logs)
 
@@ -243,6 +243,42 @@ class PredicateTests(unittest.TestCase):
                  .with_filter("errors"))
         self.assertTrue(entry_matches(log, query))
         self.assertFalse(entry_matches(log, query.with_filter("all").with_text("wifi")))
+
+
+class DrillDownTests(unittest.TestCase):
+    def test_unit_predicate_matches_the_logs_of_that_unit(self):
+        unit = Unit("sshd.service", scope="system")
+        logs = [
+            LogEntry(t=1, unit="sshd.service", priority=6, message="accepted"),
+            LogEntry(t=2, unit="network.service", priority=6, message="up"),
+        ]
+        query = Query(predicates=unit_predicates(unit))
+        self.assertEqual([e.t for e in logs if entry_matches(e, query)], [1.0])
+
+    def test_app_predicate_prefers_its_scope_over_the_id(self):
+        app = AppFootprint("org.example.App", scope="app-flatpak-example-42.scope")
+        self.assertEqual(app_predicates(app)[0].value, app.scope)
+        plain = AppFootprint("org.example.App")
+        self.assertEqual(app_predicates(plain)[0].value, "org.example.App")
+
+    def test_unit_for_entry_prefers_the_captured_systemd_field(self):
+        units = [Unit("session-4.scope"), Unit("sshd.service", scope="user")]
+        entry = LogEntry(t=1, unit="other.service", priority=6, message="x",
+                         user_unit="sshd.service",
+                         fields={"_SYSTEMD_UNIT": "session-4.scope"})
+        self.assertEqual(unit_for_entry(entry, units).name, "session-4.scope")
+
+    def test_unit_for_entry_uses_the_user_scope_for_user_units(self):
+        units = [Unit("sshd.service", scope="system"),
+                 Unit("sshd.service", scope="user")]
+        entry = LogEntry(t=1, unit="sshd.service", priority=6, message="x",
+                         fields={"_SYSTEMD_USER_UNIT": "sshd.service"})
+        self.assertEqual(unit_for_entry(entry, units).scope, "user")
+
+    def test_unit_for_entry_is_honest_when_no_unit_matches(self):
+        entry = LogEntry(t=1, unit="unknown.service", priority=6, message="x")
+        self.assertIsNone(unit_for_entry(entry, [Unit("sshd.service")]))
+        self.assertIsNone(unit_for_entry(None, [Unit("sshd.service")]))
 
 
 class FullValueTests(unittest.TestCase):

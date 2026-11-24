@@ -26,10 +26,11 @@ from luma_appkit import (  # noqa: E402
 
 from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
-from .derive import BOOT_RANGE_LIMIT, boot_ranges, scope_snapshot  # noqa: E402
+from .derive import (BOOT_RANGE_LIMIT, app_predicates, boot_ranges,  # noqa: E402
+                     scope_snapshot, unit_for_entry, unit_predicates)
 from .host_client import collect_via_helper, with_helper_status  # noqa: E402
-from .model import (RANGE_PRESETS, BootRange, LogPattern, Query, Redaction,  # noqa: E402
-                    Snapshot, entry_copy_text, find_entry)
+from .model import (RANGE_PRESETS, AppFootprint, BootRange, LogPattern, Query,  # noqa: E402
+                    Redaction, Snapshot, entry_copy_text, find_entry)
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
@@ -99,6 +100,7 @@ class JunoWindow(AppWindow):
         self.trail = NavigationTrail(
             Place(self.place, PAGES[0].title), on_change=self._trail_changed)
         self.selected: Item | None = None
+        self._drill_return: tuple[str, Item | None, str, str] | None = None
         self.metric_page: str | None = None
         self.detail_page: tuple[str, str] | None = None
         self.redaction = Redaction()
@@ -373,6 +375,12 @@ class JunoWindow(AppWindow):
             if self.selected.kind == "pattern":
                 actions.append(BarAction(
                     "list", "View entries", on_activate=self.show_pattern_entries))
+            if self.selected.kind in ("unit", "app"):
+                actions.append(BarAction(
+                    "file-text", "Show logs", on_activate=self.show_logs_for_selection))
+            if self.selected.kind == "entry" and self._entry_unit_available():
+                actions.append(BarAction(
+                    "server", "Unit details", on_activate=self.show_unit_for_entry))
             more.extend((
                 BarAction("refresh-cw", "Refresh",
                           on_activate=lambda: self.refresh(force=True)),
@@ -394,6 +402,11 @@ class JunoWindow(AppWindow):
                 BarAction("copy", "Copy summary", on_activate=self.copy),
                 self._pause_action(),
             ))
+        if self._drill_return is not None:
+            title = next((p.title for p in PAGES
+                          if p.key == self._drill_return[0]), "Back")
+            actions.insert(0, BarAction(
+                "arrow-left", "Back to " + title, on_activate=self.back_from_drill))
         if filter_chip is not None:
             actions.insert(0, filter_chip)
         self.center.show_bar(actions, more=tuple(more))
@@ -534,6 +547,12 @@ class JunoWindow(AppWindow):
             progress.finish()
             self._lookup_progress = None
 
+    def _entry_unit_available(self) -> bool:
+        item = self.selected
+        return bool(item is not None and item.kind == "entry" and
+                    unit_for_entry(find_entry(self.snapshot.logs, item.key),
+                                   self.snapshot.units))
+
     def _item_resolvable(self, item: Item) -> bool:
         """Whether the current snapshot holds the record this item points at."""
         snap = self.snapshot
@@ -650,6 +669,72 @@ class JunoWindow(AppWindow):
         self.query = self._pattern_query(pattern)
         self._note_activity()
         self.show_place("logs-timeline")
+
+    def drill_to(self, key: str, predicates: tuple, *,
+                 select: Item | None = None) -> None:
+        """Switch place with one active predicate and a way back to the origin."""
+        if self._drill_return is None:
+            self._drill_return = (self.place, self.selected,
+                                  self.query.text, self.query.filter)
+        self.query = self.query.without_predicates(
+            "unit", "template", "identifier").with_text("").with_filter("all")
+        for predicate in predicates:
+            self.query = self.query.with_predicate(
+                predicate.field, predicate.value, match=predicate.match)
+        self._note_activity()
+        self.show_place(key)
+        if select is not None:
+            self.select(select)
+
+    def back_from_drill(self) -> None:
+        """Return to the place and selection the drill-down started from."""
+        if self._drill_return is None:
+            return
+        key, item, text, filter_key = self._drill_return
+        self._drill_return = None
+        self.query = (self.query
+                      .without_predicates("unit", "template", "identifier")
+                      .with_text(text).with_filter(filter_key))
+        self._note_activity()
+        self.show_place(key)
+        if item is not None:
+            self.select(item)
+
+    def show_logs_for_selection(self) -> None:
+        """Carry a selected unit or app into Logs Timeline as a unit predicate."""
+        item = self.selected
+        if item is None:
+            return
+        if item.kind == "unit":
+            unit = next((u for u in self.snapshot.units
+                         if u.scope + ":" + u.name == item.key), None)
+            if unit is None:
+                return
+            predicates = unit_predicates(unit)
+        elif item.kind == "app":
+            app = (item.data if isinstance(item.data, AppFootprint) else
+                   next((a for a in self.snapshot.apps if a.app_id == item.key), None))
+            if app is None:
+                return
+            predicates = app_predicates(app)
+        else:
+            return
+        self.drill_to("logs-timeline", predicates)
+
+    def show_unit_for_entry(self) -> None:
+        """Carry a log entry back to the unit that actually emitted it."""
+        item = self.selected
+        if item is None or item.kind != "entry":
+            return
+        unit = unit_for_entry(find_entry(self.snapshot.logs, item.key),
+                              self.snapshot.units)
+        if unit is None:
+            return
+        target = next((candidate for candidate in
+                       next(p for p in PAGES if p.key == "units").items(self.snapshot)
+                       if candidate.key == unit.scope + ":" + unit.name), None)
+        if target is not None:
+            self.drill_to("units", (), select=target)
 
     def _toggle_pause(self) -> None:
         self.poll.set_paused(not self.poll.paused)
