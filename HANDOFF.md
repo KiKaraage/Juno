@@ -6,7 +6,7 @@ This file is a queue, not a record of finished work. Check an item off here when
 
 Tip at rewrite: 22b5ebd. Baseline after B4: 229 unit tests pass, and `luma lint`, `inspect` (`errors: []`, `native_candidate: false`) and `test` pass. Take a `git status` and test-failure baseline before editing, since more than one session can use this tree.
 
-B4 landed with field predicates in the composed `Query`, case-sensitive exact pushdown into `journalctl`, and a sidebar search options popover with Field, Match, Range and Clear. The popover state was checked with `juno-widget-logic-check`, not in a PNG; no Flatpak rebuild was run in that slice. Captures at 360, 500 and 1024 px show the foot's options button at 1024 px, while the phone drawer is absent from offscreen PNGs.
+B4 landed with field predicates in the composed `Query`, case-sensitive exact pushdown into `journalctl`, and a sidebar search options popover with Field, Match, Range and Clear. The popover state was checked with `juno-widget-logic-check`, not in a PNG. Captures at 360, 500 and 1024 px show the foot's options button at 1024 px, while the phone drawer is absent from offscreen PNGs. The Flatpak was rebuilt and installed afterwards from tip `009ab2b`; a runtime-44 capture at 1024 px rendered the new foot with no Python error, but no Flatpak PNG shows the open popover.
 
 Start with B5.
 
