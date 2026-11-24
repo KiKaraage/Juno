@@ -11,8 +11,8 @@ from luma_appkit import Card  # noqa: E402
 from ..model import (LogEntry, Snapshot, entry_copy_text, entry_identity,  # noqa: E402
                      find_entry, format_full_time)
 from ..states import HeaderAction, cap_note, header_subtitle  # noqa: E402
-from ..widgets import (Item, collapsible_section, column, facts,  # noqa: E402
-                       format_time, heading, pill, row, select_list, text)
+from ..widgets import (Item, cap_footer, collapsible_section, column, facts,  # noqa: E402
+                       format_time, heading, pill, row, select_list, text, widen_limit)
 from .base import Page, busy, copy_details_action, matches, note, refresh_action  # noqa: E402
 
 TIMELINE_CAP = 24
@@ -24,6 +24,9 @@ class LogsTimelinePage(Page):
     icon = "history"
     filters = (("all", "Everything", "list"),
                ("errors", "Errors", "triangle-alert"))
+
+    def __init__(self) -> None:
+        self._limits: dict[str, int] = {}
 
     def header(self, snapshot: Snapshot, selected: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
@@ -76,7 +79,8 @@ class LogsTimelinePage(Page):
                selected: Item | None) -> Gtk.Widget:
         entries = self._filtered(snapshot, query, filter)
         items = [self.entry_item(entry) for entry in entries]
-        shown = items[:TIMELINE_CAP]
+        limit = self._limits.get("logs-timeline-entries", TIMELINE_CAP)
+        shown = items[:limit]
         by_key = {item.key: entry for item, entry in zip(items, entries)}
 
         def render_item(item: Item) -> Gtk.Widget:
@@ -104,9 +108,12 @@ class LogsTimelinePage(Page):
         section.append(select_list(
             shown, self._pick, selected, render_item, label="Log entries",
             key="logs-timeline-entries", empty_text=note("entries", snapshot)))
-        cap = cap_note(len(shown), len(items))
-        if cap:
-            section.append(text(cap, "caption", muted=True))
+        footer = cap_footer(
+            cap_note(len(shown), len(items)),
+            widen_limit(self._limits, "logs-timeline-entries", limit, len(items)),
+            remaining=len(items) - len(shown))
+        if footer is not None:
+            section.append(footer)
         page.append(Card(child=section))
         return page
 

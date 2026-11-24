@@ -4,25 +4,21 @@ from __future__ import annotations
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk  # noqa: E402
+gi.require_version("Pango", "1.0")
+from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, ListEmptyState  # noqa: E402
 
 from ..derive import pattern_occurrences  # noqa: E402
 from ..model import LogPattern, Snapshot  # noqa: E402
-from ..widgets import (Item, column, facts, format_time, heading,  # noqa: E402
-                       is_narrow, pill, row, select_list, table_line, table_rows, text)
-from ..states import HeaderAction, cap_note, header_subtitle, pattern_caption  # noqa: E402
+from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
+                       is_narrow, pill, row, select_list, table_rows, text,
+                       widen_limit)
+from ..states import (HeaderAction, cap_note, header_subtitle, pattern_caption,  # noqa: E402
+                      pattern_metric_line)
 from .base import Page, busy, copy_details_action, matches, note, refresh_action  # noqa: E402
 
-
-def _pattern_columns() -> list[tuple[str, int, str]]:
-    """Pattern table columns; time columns move to details on a narrow island."""
-    if is_narrow():
-        return [("Message pattern", 130, "row-title"), ("Count", 48, "numeric"),
-                ("Errors", 48, "numeric"), ("Ratio", 48, "numeric")]
-    return [("Message pattern", 260, "row-title"), ("Count", 56, "numeric"),
-            ("Errors", 56, "numeric"), ("Ratio", 56, "numeric"),
-            ("First", 72, "caption"), ("Last", 72, "caption")]
+PATTERN_LIMIT = 40
+EVENT_LIMIT = 16
 
 
 def _occurrence_columns() -> list[tuple[str, int, str]]:
@@ -40,6 +36,9 @@ class LogsPage(Page):
     filters = (("all", "Everything", "list"),
                ("errors", "Errors", "triangle-alert"),
                ("attention", "High error rate", "circle-alert"))
+
+    def __init__(self) -> None:
+        self._limits: dict[str, int] = {}
 
     def header(self, snapshot: Snapshot, selected: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
@@ -72,14 +71,21 @@ class LogsPage(Page):
 
     @staticmethod
     def _pattern_row(pattern: LogPattern) -> Gtk.Widget:
-        line = table_line(_pattern_columns(),
-                          [pattern.template, pattern.count, pattern.errors,
-                           "%.0f%%" % (pattern.ratio * 100),
-                           format_time(pattern.first_seen), format_time(pattern.last_seen)])
-        title = line.get_first_child()
-        if title is not None:
-            title.set_tooltip_text(pattern.unit + "\n" + pattern.template)
-        return line
+        """A left-aligned template above a right-aligned, caption-sized metric line."""
+        body = column(4)
+        body.add_css_class("juno-row-card")
+        title = text(pattern.template, "row-title", wrap=True)
+        title.set_hexpand(True)
+        title.label.set_lines(5)
+        title.label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        title.label.set_ellipsize(Pango.EllipsizeMode.END)
+        title.label.set_tooltip_text(pattern.unit + "\n" + pattern.template)
+        body.append(title)
+        metrics = text(pattern_metric_line(pattern.count, pattern.errors),
+                       "caption", muted=True)
+        metrics.set_halign(Gtk.Align.END)
+        body.append(metrics)
+        return body
 
     def render(self, snapshot: Snapshot, query: str, filter: str,
                selected: Item | None) -> Gtk.Widget:
@@ -93,6 +99,12 @@ class LogsPage(Page):
         patterns = [item.data for item in items if isinstance(item.data, LogPattern)]
         occurrences = sum(pattern.count for pattern in patterns)
         top = max((pattern.count for pattern in patterns), default=0)
+        limit = self._limits.get("logs-patterns", PATTERN_LIMIT)
+        shown_items = items[:limit]
+        pattern_footer = cap_footer(
+            cap_note(len(shown_items), len(items), "patterns"),
+            widen_limit(self._limits, "logs-patterns", limit, len(items)),
+            remaining=len(items) - len(shown_items))
 
         def render_item(item: Item) -> Gtk.Widget:
             if isinstance(item.data, LogPattern):
@@ -105,22 +117,29 @@ class LogsPage(Page):
         if caption:
             section.append(text(caption, "caption", muted=True))
         section.append(select_list(
-            items, self._pick, selected, render_item, label="Log patterns",
-            key="logs-patterns",
-            header=table_line(_pattern_columns(),
-                              ("",) * len(_pattern_columns()), head=True),
-            empty_text=note("patterns", snapshot)))
+            shown_items, self._pick, selected, render_item, label="Log patterns",
+            key="logs-patterns", empty_text=note("patterns", snapshot)))
+        if pattern_footer is not None:
+            section.append(pattern_footer)
         page.append(Card(child=section))
 
+        matching_events = [event for event in snapshot.timeline
+                           if not query or matches(query, event.label,
+                                                   event.unit, event.detail)]
+        event_limit = self._limits.get("logs-events", EVENT_LIMIT)
+        shown_events = matching_events[:event_limit]
+        event_footer = cap_footer(
+            cap_note(len(shown_events), len(matching_events), "events"),
+            widen_limit(self._limits, "logs-events", event_limit,
+                        len(matching_events)),
+            remaining=len(matching_events) - len(shown_events))
         timeline = column(6)
-        highlights_heading = heading("Event highlights", len(snapshot.timeline))
+        highlights_heading = heading("Event highlights", len(matching_events))
         if busy():
             highlights_heading.append(pill("Refreshing", "busy"))
         timeline.append(highlights_heading)
         events = column(6)
-        for event in snapshot.timeline[:16]:
-            if query and not matches(query, event.label, event.unit, event.detail):
-                continue
+        for event in shown_events:
             line = row(10)
             line.append(text(format_time(event.t), "caption", muted=True))
             marker = pill(event.kind.title(), "bad" if event.kind in ("avc", "oom") else
@@ -136,6 +155,8 @@ class LogsPage(Page):
         if not events.get_first_child():
             events.append(ListEmptyState(note("timeline", snapshot)))
         timeline.append(events)
+        if event_footer is not None:
+            timeline.append(event_footer)
         page.append(Card(child=timeline))
         return page
 

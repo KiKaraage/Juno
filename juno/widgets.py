@@ -14,14 +14,14 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
-from gi.repository import Gtk, Pango  # noqa: E402
+from gi.repository import GLib, Gtk, Pango  # noqa: E402
 from luma_appkit import (  # noqa: E402
     Card, CountBadge, Inset, ListEmptyState, PageHeader, Selection, StatusPill,
     TwoColumnInset, TypeLabel, apply_type, lumaui_icon,
 )
 
 from .reconcile import reconcile_plan
-from .states import HeaderAction
+from .states import HeaderAction, widen_step
 
 
 @dataclass(frozen=True)
@@ -382,6 +382,30 @@ def show_more(label: str, on_click: Callable[[], None], *,
                         margin_top=0 if at_end else 6)
     button.connect("clicked", lambda _button: on_click())
     return button
+
+
+def widen_limit(limits: dict[str, int], key: str, current: int, total: int,
+                factor: int = 4) -> Callable[[], None]:
+    """A callback that grows one keyed list limit and re-renders the island."""
+    def widen() -> None:
+        from .window import active_window
+        limits[key] = widen_step(current, total, factor)
+        window = active_window()
+        if window is not None:
+            GLib.idle_add(window.rerender)
+    return widen
+
+
+def cap_footer(note: str, on_widen: Callable[[], None], *,
+               remaining: int | None = None) -> Gtk.Widget | None:
+    """An honest cap line with a quiet control to widen the list."""
+    if not note:
+        return None
+    line = row(8)
+    line.append(text(note, "caption", muted=True))
+    label = "Show %d more" % remaining if remaining is not None else "Show more"
+    line.append(show_more(label, on_widen, at_end=True))
+    return line
 
 
 def spark(values: Sequence[float], *, tone: str = "") -> Gtk.Box:

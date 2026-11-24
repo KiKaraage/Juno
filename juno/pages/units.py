@@ -12,11 +12,14 @@ from luma_appkit import Card, ListEmptyState  # noqa: E402
 
 from ..derive import LIFECYCLE_BUCKETS, classify_units  # noqa: E402
 from ..model import Snapshot, Unit  # noqa: E402
-from ..states import HeaderAction, header_subtitle  # noqa: E402
-from ..widgets import (Item, card_grid, collapsible_section,  # noqa: E402
+from ..states import HeaderAction, cap_note, header_subtitle  # noqa: E402
+from ..widgets import (Item, cap_footer, card_grid, collapsible_section,  # noqa: E402
                        column, fact_line, facts, format_time, heading, is_narrow,
-                       item_row, pill, row, select_list, stat_cell, table_rows, text)
+                       item_row, pill, row, select_list, stat_cell, table_rows, text,
+                       widen_limit)
 from .base import Page, copy_details_action, matches, note, refresh_action  # noqa: E402
+
+INVENTORY_LIMIT = 32
 
 
 class UnitsPage(Page):
@@ -30,6 +33,7 @@ class UnitsPage(Page):
 
     def __init__(self) -> None:
         self._bucket_open: dict[str, bool] = {}
+        self._limits: dict[str, int] = {}
 
     def header(self, snapshot: Snapshot, selected: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
@@ -116,15 +120,26 @@ class UnitsPage(Page):
         grouped = classify_units(units)
         for key, title in LIFECYCLE_BUCKETS:
             bucket = grouped[key]
+            list_key = "units-" + key
+            limit = self._limits.get(list_key, INVENTORY_LIMIT)
+            shown = bucket[:limit]
             listing = select_list(
                 [Item("unit", u.scope + ":" + u.name, u.name, u.description,
-                      u.active_state, self._tone(u)) for u in bucket],
+                      u.active_state, self._tone(u)) for u in shown],
                 self._pick, selected, item_row, label=title,
                 key="units-" + key, empty_text=note("list", snapshot))
+            body = column(6)
+            body.append(listing)
+            footer = cap_footer(
+                cap_note(len(shown), len(bucket), "units"),
+                widen_limit(self._limits, list_key, limit, len(bucket)),
+                remaining=len(bucket) - len(shown))
+            if footer is not None:
+                body.append(footer)
             section = column(6)
             if key == "inactive":
                 section.append(collapsible_section(
-                    title, listing, open=self._bucket_open.get(key, False),
+                    title, body, open=self._bucket_open.get(key, False),
                     count=len(bucket),
                     on_toggle=lambda opened, k=key: self._bucket_open.__setitem__(k, opened)))
             else:
@@ -133,7 +148,7 @@ class UnitsPage(Page):
                     label.append(pill(snapshot.mode.title(),
                                       "warn" if snapshot.mode == "partial" else "off"))
                 section.append(label)
-                section.append(listing)
+                section.append(body)
             page.append(Card(child=section))
         return page
 

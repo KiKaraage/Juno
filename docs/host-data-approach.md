@@ -399,3 +399,108 @@ repaint numbers above are **not** used as a before/after baseline.
   (still open from the helper section).
 - A browser-side feed review or new screenshot pair: no UI changed in this
   slice, so no captures were taken.
+
+## H16 caps: before and after, 2026-11-24 05:10 UTC
+
+The baseline above found two uncapped widget lists: the Units Inventory
+buckets and the Logs Analysis pattern list. This slice caps them and gives
+every capped long list an honest note plus a Show more control that widens the
+limit in steps of four, kept on the page instance for the session.
+
+- `INVENTORY_LIMIT = 32` for each lifecycle bucket in `juno/pages/units.py`.
+- `PATTERN_LIMIT = 40` for `juno/pages/logs.py`; the Event highlights list keeps
+  its 16-row cap, now with a note and a filtered count in its heading.
+- Logs Timeline (24), Installed/Desktop apps (20) already had notes; they now
+  also expose a Show more control through the same helper.
+- `cap_footer()` and `widen_limit()` in `juno/widgets.py` build the note and
+  widen button; `widen_step()` in `juno/states.py` is the pure limit step.
+  `JunoWindow.rerender()` is the public re-render entry the button calls.
+
+Same harness, same commands and settings as the 01:36 UTC baseline:
+`tools/bench_scroll.py` with `JUNO_WIDTH=500`, `JUNO_HEIGHT=900`,
+`JUNO_BENCH_SETTLE=120`, `JUNO_SCROLL_TICKS=12`, `GSK_RENDERER=cairo`.
+Host fixture runs used `JUNO_NO_REFRESH=1`; live runs used
+`JUNO_BENCH_LIVE=1` and `JUNO_PLACE=units` or `logs`. The full host
+invocation is in the harness docstring.
+
+### Row and widget counts (reliable, host)
+
+| Environment | Place / list | Before | After |
+| --- | --- | --- | --- |
+| fixture | Units Active bucket | 13 rows / 169 widgets | 13 / 169 (cap above size) |
+| live | Units Active bucket | 646 / 8 095 | 32 / 383 |
+| live | Units Not active bucket | 482 / 4 763 | 32 / 323 |
+| live | Units Disabled bucket | 166 / 1 270 | 32 / 236 |
+| live | Logs Analysis patterns | 158 / 2 212 | 41 / 574 (40 rows plus header) |
+| live | Sources providers | 9 rows | 9 (bounded by the fixed provider set) |
+
+The live snapshot sizes were 1 294 units / 530 logs / 157 patterns before and
+1 293 units / 530 logs / 157 patterns after, so the two runs are comparable.
+The largest widget tree in Units fell from about 8 000 to 383 descendants;
+the pattern tree fell from 2 212 to 574. No list with a variable number of
+records is left uncapped: the remaining long lists were already bounded and
+reported (Logs Timeline at 24, flapping at 8, occurrences at 24, apps at 20).
+
+### Repaint timing (measured after, no comparable before)
+
+Before the cap, the live Units tree returned no render node and every run was
+labelled `unmeasured`. After the cap the same harness rendered 12 of 12 ticks
+in each band in three consecutive host runs. The proxy numbers below are a
+single observation each, not a stable baseline:
+
+| Run | Band | Mean ms | p50 ms | p95 ms | Rendered |
+| --- | --- | --- | --- | --- | --- |
+| fixture Units | over list | 35.03 | 36.51 | 40.17 | 12/12 |
+| fixture Units | over padding | 42.12 | 42.10 | 47.48 | 12/12 |
+| live Units | over list | 33.69 | 34.36 | 42.99 | 12/12 |
+| live Units | over padding | 37.75 | 38.40 | 42.48 | 12/12 |
+| live Logs | over list | 31.69 | 30.98 | 40.68 | 12/12 |
+| live Logs | over padding | 37.40 | 37.80 | 45.96 | 12/12 |
+
+There is no before timing for the live tree, so these cannot be reported as a
+before/after improvement. In all three runs the padding band was **slower**
+than the list band, so the harness still does not confirm the original
+"scrolling over a widget tree is slower than over padding" direction. The
+honest conclusion is structural: the cap removes the large widget tree and the
+cost of allocating and reconciling it, not a measured fade-mask frame saving.
+
+### Sandbox after the cap (rebuilt Flatpak)
+
+The Flatpak was rebuilt from the capped tree with
+`flatpak run org.flatpak.Builder --user --install --force-clean
+/tmp/opencode/juno-flatpak/build flatpak/io.github.kikaraage.Juno.json`, then
+the same harness was piped in with `JUNO_PLACE=units` or `logs` and the live
+helper active. Exact commands are in the harness docstring.
+
+| Snapshot | Place / list | Before | After |
+| --- | --- | --- | --- |
+| fixture | Units Active bucket | 13 rows / 169 widgets | 13 / 169 |
+| helper live | Units Active bucket | 652 / 8 164 | 32 / 380 |
+| helper live | Units Not active bucket | 479 / 4 733 | 32 / 323 |
+| helper live | Units Disabled bucket | 166 / 1 270 | 32 / 236 |
+| helper live | Logs Analysis patterns | not measured before | 41 / 574 |
+
+The sandbox live snapshot held 1 297 units / 258 logs / 126 patterns after the
+cap, close to the 1 297 / 258 baseline. All three sandbox runs rendered 12 of
+12 ticks in both bands. Proxy repaint means: fixture Units 24.79 ms over list
+and 31.03 ms over padding; helper-live Units 24.04 / 26.10 ms; helper-live Logs
+26.63 / 36.46 ms. The padding band is again slower, so the direction remains
+unconfirmed. The sandbox baseline's intermittent 12/12 versus 2/12 runs are
+not reused as a timing baseline; only the row and widget counts are compared.
+
+### Functional check
+
+`/tmp/opencode/juno-h16/check_caps.py` (ephemeral) built a real `JunoWindow`
+with 100 synthetic units. It asserted the Active bucket renders 32 rows, the
+note reads `Showing 32 of 100 units`, and the button reads `Show 68 more`.
+Emitting `clicked` on that real button grew the reconciled list to 100 rows
+and removed the note. GNOME theme and a11y warnings in that run are host noise.
+
+### Not measured
+
+- Sandbox Logs Analysis pattern counts have no before number; the 01:36 UTC
+  baseline only measured Units. Sandbox before repaint timing is likewise
+  absent because those runs returned no render node for the live tree.
+- Frame pacing, vsync, compositor cost and the main-thread/GPU split.
+- Input-driven scrolling with a real pointer or touch device.
+- Helper IPC cost during scroll, concurrent callers and rotation/boot-ID change.

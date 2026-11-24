@@ -465,6 +465,10 @@ class JunoWindow(AppWindow):
     def show_place(self, key: str) -> None:
         self._go_place(key)
 
+    def rerender(self) -> None:
+        """Rebuild the current island after a page-level view control changes."""
+        self._render()
+
     def _clear_lookup(self) -> None:
         self.detail_lookup = "idle"
         self.detail_error = ""

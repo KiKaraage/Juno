@@ -80,11 +80,26 @@ def pattern_caption(groups: int, occurrences: int, top: int) -> str:
     return "%d groups · %d occurrences · top group %d×" % (groups, occurrences, top)
 
 
+def pattern_metric_line(count: int, errors: int) -> str:
+    """A compact row summary: reports, plus errors when there are any."""
+    line = "%d report%s" % (count, "" if count == 1 else "s")
+    if errors:
+        line += ", %d error%s" % (errors, "" if errors == 1 else "s")
+    return line
+
+
 def cap_note(shown: int, total: int, noun: str = "entries") -> str:
     """An honest 'showing N of M' line when a bounded list hides rows."""
     if total <= shown:
         return ""
     return "Showing %d of %d %s" % (shown, total, noun)
+
+
+def widen_step(current: int, total: int, factor: int = 4) -> int:
+    """The next visible-row limit for a capped list, never past the total."""
+    if total <= current:
+        return total
+    return min(max(1, current) * factor, total)
 
 
 def match_method_label(method: str, source: str = "flatpak") -> str:

@@ -12,7 +12,8 @@ from juno.model import (AppFootprint, Health, Identity, LogEntry, LogPattern,  #
                         Snapshot, SourceStatus, TimelineEvent, Unit)
 from juno.states import (HeaderAction, cap_note, empty_text, header_subtitle,  # noqa: E402
                          health_progress_tone, log_unavailable, match_method_label,
-                         pattern_caption, redaction_note)
+                         pattern_caption, pattern_metric_line, redaction_note,
+                         widen_step)
 
 
 class StateTests(unittest.TestCase):
@@ -47,10 +48,28 @@ class StateTests(unittest.TestCase):
         self.assertEqual(cap_note(24, 900), "Showing 24 of 900 entries")
         self.assertEqual(cap_note(8, 12, "patterns"), "Showing 8 of 12 patterns")
 
+    def test_widen_step_grows_but_never_passes_the_total(self):
+        self.assertEqual(widen_step(32, 646), 128)
+        self.assertEqual(widen_step(128, 646), 512)
+        self.assertEqual(widen_step(512, 646), 646)
+        self.assertEqual(widen_step(32, 32), 32)
+        self.assertEqual(widen_step(0, 6, factor=2), 2)
+
+    def test_widen_step_accepts_a_custom_factor(self):
+        self.assertEqual(widen_step(24, 60, factor=2), 48)
+        self.assertEqual(widen_step(24, 30, factor=2), 30)
+
     def test_pattern_caption_counts_only_visible_data(self):
         self.assertEqual(pattern_caption(8, 961, 412),
                          "8 groups · 961 occurrences · top group 412×")
         self.assertEqual(pattern_caption(0, 961, 0), "")
+
+    def test_pattern_metric_line_shows_reports_and_only_real_errors(self):
+        self.assertEqual(pattern_metric_line(200, 13), "200 reports, 13 errors")
+        self.assertEqual(pattern_metric_line(20, 0), "20 reports")
+        self.assertEqual(pattern_metric_line(20, 1), "20 reports, 1 error")
+        self.assertEqual(pattern_metric_line(1, 1), "1 report, 1 error")
+        self.assertEqual(pattern_metric_line(0, 0), "0 reports")
 
     def test_health_tone_stays_inside_runtime_44(self):
         valid = {"accent", "good", "neutral", "danger", "chart"}

@@ -10,10 +10,10 @@ from luma_appkit import Card, CountBadge, ListEmptyState  # noqa: E402
 from ..derive import started_in_boot  # noqa: E402
 from ..model import AppFootprint, Snapshot  # noqa: E402
 from ..states import HeaderAction, cap_note, header_subtitle, match_method_label  # noqa: E402
-from ..widgets import (Item, collapsible_section, column, facts,  # noqa: E402
+from ..widgets import (Item, cap_footer, collapsible_section, column, facts,  # noqa: E402
                        format_bytes, format_ns, format_seconds, format_time,
                        heading, item_row, leader, leader_header, leader_widths,
-                       pill, row, select_list, text)
+                       pill, row, select_list, text, widen_limit)
 from .base import Page, copy_details_action, matches, note, refresh_action  # noqa: E402
 
 
@@ -30,6 +30,7 @@ class AppsPage(Page):
     def __init__(self) -> None:
         self._installed_open = False
         self._desktop_open = False
+        self._limits: dict[str, int] = {}
 
     def header(self, snapshot: Snapshot, selected: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
@@ -150,14 +151,18 @@ class AppsPage(Page):
 
     def _listing(self, snapshot: Snapshot, items: list[Item], selected: Item | None,
                  key: str, limit: int) -> Gtk.Widget:
-        """A bounded app list with an honest cap note."""
+        """A bounded app list with an honest cap note and a widen control."""
+        limit = self._limits.get(key, limit)
         shown = items[:limit]
         body = column(4)
         body.append(select_list(shown, self._pick, selected, item_row, label="Apps",
                                 key=key, empty_text=note("list", snapshot)))
-        extra = cap_note(len(shown), len(items), "apps")
-        if extra:
-            body.append(text(extra, "caption", muted=True))
+        footer = cap_footer(
+            cap_note(len(shown), len(items), "apps"),
+            widen_limit(self._limits, key, limit, len(items)),
+            remaining=len(items) - len(shown))
+        if footer is not None:
+            body.append(footer)
         return body
 
     def _set_installed_open(self, opened: bool) -> None:

@@ -145,6 +145,19 @@ class ScaffoldTests(unittest.TestCase):
         widgets = (ROOT / "juno/widgets.py").read_text()
         self.assertIn("def collapsible_section", widgets)
 
+    def test_long_lists_are_capped_with_an_honest_widen_control(self):
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("def cap_footer", widgets)
+        self.assertIn("def widen_limit", widgets)
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn("def rerender", shell)
+        for name, key in (("units", "units-"), ("logs", "logs-patterns"),
+                          ("log_timeline", "logs-timeline-entries")):
+            source = (ROOT / ("juno/pages/%s.py" % name)).read_text()
+            self.assertIn("cap_footer(", source, name)
+            self.assertIn("widen_limit(", source, name)
+            self.assertIn(key, source, name)
+
     def test_apps_sections_separate_active_boot_and_installed(self):
         source = (ROOT / "juno/pages/apps.py").read_text()
         self.assertIn('heading("Active apps", len(active))', source)
