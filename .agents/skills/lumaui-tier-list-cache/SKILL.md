@@ -5,7 +5,7 @@ description: Drop keyed list caches when the narrow/wide state changes; otherwis
 
 # Clear keyed listings when narrow state changes
 
-**Trigger:** A page looks correct in captures that pin `JUNO_WIDTH`, but a manual `./run-app` run clips or widens cards at narrow width. Or selecting/resizing leaves table columns at their wide widths.
+**Trigger:** A page looks correct in captures that pin `JUNO_WIDTH`, but a manual `./run` run clips or widens cards at narrow width. Or selecting/resizing leaves table columns at their wide widths.
 
 ## Lesson
 

@@ -16,7 +16,7 @@ description: Make env-driven app screenshots deterministic and diagnose launches
 
 ```sh
 DISPLAY=:0 dbus-run-session -- env JUNO_SHOT=/tmp/shot.png JUNO_WIDTH=1024 \
-  JUNO_HEIGHT=1100 JUNO_PLACE=logs JUNO_SHOT_DELAY=6000 timeout 50 ./run-app 2>&1
+  JUNO_HEIGHT=1100 JUNO_PLACE=logs JUNO_SHOT_DELAY=6000 timeout 50 ./run 2>&1
 ```
 
 `size_from_env()` in `juno/application.py` pins the window size only when **both** `JUNO_WIDTH` and `JUNO_HEIGHT` are set. With `JUNO_WIDTH` alone the window keeps the monitor size, so a "360 px" and a "1280 px" capture come out identical (1366x768 on this host). Check the PNG dimensions before believing a width label.
@@ -29,7 +29,7 @@ Three setup details that cost a run each:
 
 - Put the **repo root** on `sys.path`, not `src/`. The `juno/` package is at the root and `src/` holds only `main.py`. Running `python3 -m juno` from the root hides this because the interpreter adds the working directory.
 - GTK4 has no `Gtk.main()`. Drive the timeout with `GLib.MainLoop().run()`.
-- Reuse `juno.application.screenshot(window, path)` instead of building a `Gtk.Snapshot` by hand, and keep `DISPLAY` and the appkit font env from `./run-app`.
+- Reuse `juno.application.screenshot(window, path)` instead of building a `Gtk.Snapshot` by hand, and keep `DISPLAY` and the appkit font env from `./run`.
 
 The private bus warnings about portals, a11y and `org.freedesktop.systemd1` are noise. Keep stderr long enough to catch a real traceback.
 

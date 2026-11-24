@@ -20,7 +20,7 @@ Each entry gives a plain meaning and, where useful, the file where the term is d
 | Platform 44 / runtime 44 | `org.projectluma.Platform//44`, the runtime that ships the appkit. Code must work against this installed runtime. |
 | SDK 44 | `org.projectluma.Sdk//44`, used for `luma lint`, `luma inspect` and `luma test`. |
 | API level 13 source tree | The local tree at `~/repo/luma`. It is newer than runtime 44, so a part may exist there and still be unusable in Juno. Read it as reference only. |
-| Flatpak | The delivery package. Milestone 8 builds it; visual work happens locally through `./run-app`. |
+| Flatpak | The delivery package. Milestone 8 builds it; visual work happens locally through `./run`. |
 | portal | A Flatpak permission mechanism. `luma-app.toml` currently declares none. |
 | token | A named colour such as `@luma_accent` or `@luma_muted`. Literal colours in Juno CSS are a defect. |
 | type role | A named text role such as `body` or `caption`, applied through `TypeLabel`. It is not a font size. |

@@ -1,13 +1,13 @@
 ---
 name: juno-widget-logic-check
-description: Verify GTK widget logic that cannot be unit tested, using a one-off script with the run-app environment. Use when a Juno change adds checkboxes, panels or other widget state and the plain unittest suite cannot import luma_appkit.
+description: Verify GTK widget logic that cannot be unit tested, using a one-off script with the run environment. Use when a Juno change adds checkboxes, panels or other widget state and the plain unittest suite cannot import luma_appkit.
 ---
 
 # Test widget state outside the headless unit suite
 
 **Trigger:** You added widget logic (a panel, checkboxes, a bar chip tooltip) and `python3 -m unittest discover -s tests` cannot cover it.
 
-Plain `python3` has no `luma_appkit` on `sys.path`, so `juno/widgets.py`, `juno/window.py` and the page modules cannot be imported by the unit suite. Keep pure wording and derived values in `juno/states.py`, `juno/model.py` or `juno/derive.py` and test those normally. For the remaining widget logic, run a throwaway script with the same environment as `run-app`:
+Plain `python3` has no `luma_appkit` on `sys.path`, so `juno/widgets.py`, `juno/window.py` and the page modules cannot be imported by the unit suite. Keep pure wording and derived values in `juno/states.py`, `juno/model.py` or `juno/derive.py` and test those normally. For the remaining widget logic, run a throwaway script with the same environment as `run`:
 
 ```sh
 DISPLAY=:0 \
