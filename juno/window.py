@@ -28,8 +28,8 @@ from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
 from .derive import BOOT_RANGE_LIMIT, boot_ranges, scope_snapshot  # noqa: E402
 from .host_client import collect_via_helper, with_helper_status  # noqa: E402
-from .model import (RANGE_PRESETS, BootRange, Query, Redaction, Snapshot,  # noqa: E402
-                    entry_copy_text, find_entry)
+from .model import (RANGE_PRESETS, VIEWS, BootRange, Query, Redaction, Snapshot,  # noqa: E402
+                    entry_copy_text, find_entry, view_counts)
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
@@ -41,11 +41,12 @@ from .pages.logs import LogsPage  # noqa: E402
 from .pages.overview import OverviewPage  # noqa: E402
 from .pages.sources import SourcesPage  # noqa: E402
 from .pages.units import UnitsPage  # noqa: E402
-from .widgets import (Item, clear_list_cache, column, descendants, page_header,  # noqa: E402
-                      text)
+from .widgets import (Item, clear_list_cache, collapsible_section, column,  # noqa: E402
+                      descendants, page_header, text)
 
 PAGES: tuple[Page, ...] = (OverviewPage(), LogsTimelinePage(), LogsPage(),
                            UnitsPage(), AppsPage(), SourcesPage())
+LOG_PLACES = frozenset({"logs", "logs-timeline"})
 _ACTIVE: weakref.ReferenceType[JunoWindow] | None = None
 
 
@@ -96,6 +97,7 @@ class JunoWindow(AppWindow):
         self.query = Query()
         self.snapshot: Snapshot = scope_snapshot(self.raw_snapshot, self.query)
         self.place = PAGES[0].key
+        self.views_open = os.environ.get("JUNO_VIEWS_OPEN") == "1"
         self.trail = NavigationTrail(
             Place(self.place, PAGES[0].title), on_change=self._trail_changed)
         self.selected: Item | None = None
@@ -125,6 +127,9 @@ class JunoWindow(AppWindow):
         self.sidebar = NavigationSidebar(variant="resources")
         self.sidebar.set_name("juno-sidebar")
         self.sidebar.list.connect("row-activated", self._place_activated)
+        self.views_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.views_host.set_name("juno-views")
+        self.sidebar.append_header(self.views_host)
         self.foot = self._make_foot()
         self.sidebar.append_footer(self.foot)
 
@@ -206,6 +211,8 @@ class JunoWindow(AppWindow):
         page = next(p for p in PAGES if p.key == self.place)
         if self.query.filter not in {f[0] for f in page.filters}:
             self.query = self.query.with_filter("all")
+        if self.place not in LOG_PLACES:
+            self.query = self.query.with_view("all")
         foot = SidebarFoot(
             search="Search", on_search=self._search,
             filters=page.filters, filter=self.query.filter, on_filter=self._filter,
@@ -299,6 +306,33 @@ class JunoWindow(AppWindow):
         self.sidebar.list.set_margin_top(1)
         if self.foot.entry is not None and self.foot.entry.get_text() != self.query.text:
             self.foot.entry.set_text(self.query.text)
+        self._views()
+
+    def _views(self) -> None:
+        """Pin a collapsible Views group above the places list on log places."""
+        host = self.views_host
+        while child := host.get_first_child():
+            host.remove(child)
+        visible = self.place in LOG_PLACES
+        host.set_visible(visible)
+        if not visible:
+            return
+        counts = view_counts(self.raw_snapshot.logs, self.query)
+        body = column(2)
+        for key, label, icon_name in VIEWS:
+            body.append(PanelRow(
+                label, icon=icon_name, count=counts[key],
+                current=self.query.view == key,
+                on_activate=lambda value=key: self._set_view(value)))
+        body.append(text("Counts are records in this range and search.",
+                         "caption", muted=True))
+        section = collapsible_section(
+            "Views", body, open=self.views_open, on_toggle=self._set_views_open)
+        section.add_css_class("juno-sidebar-views")
+        host.append(section)
+
+    def _set_views_open(self, opened: bool) -> None:
+        self.views_open = opened
 
     def _detail_view(self, page: Page) -> Gtk.Widget:
         """The in-island detail page shared by every place on the phone tier."""
@@ -596,6 +630,10 @@ class JunoWindow(AppWindow):
         self.query = self.query.with_filter(key)
         self._render()
         self._note_activity()
+
+    def _set_view(self, key: str) -> None:
+        self.query = self.query.with_view(key)
+        self._rescope()
 
     def _toggle_pause(self) -> None:
         self.poll.set_paused(not self.poll.paused)

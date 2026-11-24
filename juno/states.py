@@ -10,7 +10,7 @@ import datetime
 from dataclasses import dataclass
 from typing import Callable
 
-from .model import RANGE_PRESETS, BootRange, Query
+from .model import RANGE_PRESETS, VIEWS, BootRange, Query
 
 LOG_SOURCE_NAMES = frozenset({"journalctl", "*.log files"})
 
@@ -28,6 +28,11 @@ def boot_range_label(boot: BootRange, current_boot_id: str = "") -> str:
     if boot.boot_id == current_boot_id:
         label += " · current"
     return label
+
+
+def view_label(view: str) -> str:
+    """The name of a semantic view, or a quiet fallback for an unknown key."""
+    return next((label for key, label, _icon in VIEWS if key == view), "All")
 
 
 def query_window_label(query: Query) -> str:
