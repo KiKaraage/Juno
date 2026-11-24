@@ -166,6 +166,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | read window | One bounded log read: `limit`, `max_bytes`, `since`, `until`, `boot_id` (`juno/model.py:36`). |
 | retention | The maximum number of entries kept in memory, currently 8000. |
 | sampled | A status flag meaning a read hit its row or byte budget. A labelled sample is honest; an unlabelled one is not. |
+| classification method | How a security, hardware or origin label was decided: `field` from captured journal fields or `heuristic` from message text. Shown in entry details. |
 
 ## 6. Juno's own concepts
 

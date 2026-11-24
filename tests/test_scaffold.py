@@ -288,6 +288,14 @@ class ScaffoldTests(unittest.TestCase):
                           else "unit_details_action()",
                           (ROOT / ("juno/pages/%s.py" % name)).read_text(), name)
 
+    def test_classification_method_is_visible_in_entry_details(self):
+        timeline = (ROOT / "juno/pages/log_timeline.py").read_text()
+        self.assertIn("classify_entry(entry)", timeline)
+        self.assertIn("classification_method_label(item.method)", timeline)
+        source = (ROOT / "juno/derive.py").read_text()
+        self.assertIn("def classify_entry(entry: LogEntry)", source)
+        self.assertIn("Security events come from captured fields", source)
+
     def test_stable_grouping_key_is_visible_in_details(self):
         source = (ROOT / "juno/pages/logs.py").read_text()
         self.assertIn('("Grouped by", "MESSAGE_ID" if stable', source)

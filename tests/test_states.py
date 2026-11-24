@@ -10,13 +10,18 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import (AppFootprint, Health, Identity, LogEntry, LogPattern,  # noqa: E402
                         Snapshot, SourceStatus, TimelineEvent, Unit)
-from juno.states import (HeaderAction, cap_note, empty_text, header_subtitle,  # noqa: E402
-                         health_progress_tone, log_unavailable, match_method_label,
-                         pattern_caption, pattern_metric_line, redaction_note,
-                         widen_step)
+from juno.states import (HeaderAction, cap_note, classification_method_label,  # noqa: E402
+                         empty_text, header_subtitle, health_progress_tone,
+                         log_unavailable, match_method_label, pattern_caption,
+                         pattern_metric_line, redaction_note, widen_step)
 
 
 class StateTests(unittest.TestCase):
+    def test_classification_method_names_the_evidence(self):
+        self.assertEqual(classification_method_label("field"), "Captured field")
+        self.assertEqual(classification_method_label("heuristic"), "Message text")
+        self.assertEqual(classification_method_label(""), "Not recorded")
+
     def test_busy_takes_precedence(self):
         text = empty_text("entries", unavailable=True, busy=True)
         self.assertIn("Refreshing", text)

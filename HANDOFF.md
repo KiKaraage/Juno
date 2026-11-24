@@ -16,7 +16,8 @@ Start with B3.
 - [x] **C2 make the leaderboard actionable.** Shipped with `FieldPredicate` on the composed `Query`, a dismissible filter chip and a View entries action. Plan: PLAN.md section 13.
 - [x] **C3 cross-place drill-down.** Shipped with `unit_predicates()`, `app_predicates()` and `unit_for_entry()`; Show logs and Unit details actions use the one `Query` and a Back action restores the origin. Plan: PLAN.md section 13.
 - [x] **C4 stable grouping keys.** Patterns group on `MESSAGE_ID` when supplied, else on the template; details name the method. Plan: PLAN.md section 13.
-- [ ] **Phase 3 structural work, only when benchmarks justify it.** A1 long-lived journal reader with the command-based fallback, A7 lazy batches for long lists, A10 deferred panels and formatted-value cache, C5 trusted-field classification, then the D guidance and E presentation items. Do not start these before the Phase 2 queue is done. Plan: PLAN.md sections 11, 13, 14 and 15.
+- [x] **C5 trusted-field classification.** Security events require captured fields; hardware and origin labels record `field` or `heuristic` and details show the method. Plan: PLAN.md section 13.
+- [ ] **Phase 3 structural work, only when benchmarks justify it.** A1 long-lived journal reader with the command-based fallback, A7 lazy batches for long lists and A10 deferred panels with a formatted-value cache, then the D guidance and E presentation items. Do not start these before the Phase 2 queue is done. Plan: PLAN.md sections 11, 14 and 15.
 - [ ] **H17 slice 2, optional.** Spike LumaUI `ListFirst` against the existing `select_list` activation callback and the shared trail. H11 and slice 1 already shipped; do not rebuild them. Plan: PLAN.md section 8.
 
 ## Slice shape

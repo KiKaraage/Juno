@@ -8,11 +8,11 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card  # noqa: E402
 
-from ..derive import entry_matches, unit_for_entry  # noqa: E402
+from ..derive import classify_entry, entry_matches, unit_for_entry  # noqa: E402
 from ..model import (LogEntry, Query, Snapshot, entry_copy_text,  # noqa: E402
                      entry_identity, find_entry, format_full_time)
-from ..states import (HeaderAction, cap_note, header_subtitle,  # noqa: E402
-                      predicate_label, query_window_label)
+from ..states import (HeaderAction, cap_note, classification_method_label,  # noqa: E402
+                      header_subtitle, predicate_label, query_window_label)
 from ..widgets import (Item, cap_footer, collapsible_section, column, facts,  # noqa: E402
                        format_time, heading, pill, row, select_list, text, widen_limit)
 from .base import (Page, busy, copy_details_action, note, refresh_action,  # noqa: E402
@@ -148,6 +148,13 @@ class LogsTimelinePage(Page):
             ("Boot ID", entry.boot_id),
             ("Cursor", entry.cursor),
         ])))
+        labels = classify_entry(entry)
+        if labels:
+            body.append(Card(child=facts([
+                ("%s classification" % item.category.title(),
+                 "%s · %s" % (item.label, classification_method_label(item.method)))
+                for item in labels
+            ])))
         if entry.fields:
             body.append(Card(child=facts(sorted(entry.fields.items()))))
         body.append(collapsible_section(

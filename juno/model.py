@@ -501,12 +501,22 @@ class LogPattern:
 
 
 @dataclass
+class Classification:
+    """One labelled fact about a record, with the method that produced it."""
+    category: str                      # security | hardware | origin
+    label: str
+    method: str                        # field | heuristic
+    detail: str = ""
+
+
+@dataclass
 class TimelineEvent:
     t: float
     kind: str                          # unit | session | wifi | dns | ntp | oom | avc | app
     label: str
     unit: str = ""
     detail: str = ""
+    method: str = ""                   # field | heuristic | ""
 
 
 @dataclass
@@ -549,6 +559,7 @@ class SecurityEvent:
     label: str
     detail: str = ""
     context: str = ""
+    method: str = ""                   # field | ""
 
 
 @dataclass

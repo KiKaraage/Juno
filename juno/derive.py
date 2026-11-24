@@ -13,10 +13,20 @@ from typing import Iterable
 
 from . import model
 from .model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, BootRange,
-                    Connectivity, FieldPredicate, LogEntry, LogPattern,
-                    SecurityEvent, Snapshot, TimelineEvent, Unit, entry_identity)
+                    Classification, Connectivity, FieldPredicate, LogEntry,
+                    LogPattern, SecurityEvent, Snapshot, TimelineEvent, Unit,
+                    entry_identity)
 
 BOOT_RANGE_LIMIT = 8
+
+SECURITY_IDENTIFIERS = frozenset({
+    "auditd", "sudo", "pkexec", "sshd", "firewalld", "nftables", "polkitd",
+})
+SECURITY_KINDS = {
+    "AVC denial": "avc", "Failed authentication": "auth",
+    "Privilege use": "privilege", "Firewall": "firewall",
+}
+HARDWARE_TOKENS = ("udev", "kernel", "firmware")
 
 LIFECYCLE_BUCKETS = (
     ("active", "Active"),
@@ -186,6 +196,55 @@ def field_values(entry: LogEntry, field: str) -> tuple[str, ...]:
     return values
 
 
+def audit_context(entry: LogEntry) -> str:
+    """A captured SELinux or audit context, never inferred from message text."""
+    return (entry.fields.get("SELINUX_CONTEXT", "") or
+            entry.fields.get("AUDIT_CONTEXT", ""))
+
+
+def trusted_identifier(entry: LogEntry) -> str:
+    """The emitting process named by a journal field, lowercased."""
+    return (entry.identifier or entry.fields.get("SYSLOG_IDENTIFIER", "") or
+            entry.fields.get("_COMM", "")).lower()
+
+
+def classify_entry(entry: LogEntry) -> tuple[Classification, ...]:
+    """Label security, hardware and origin, recording how each was decided."""
+    result: list[Classification] = []
+    low = entry.message.lower()
+    context = audit_context(entry)
+    ident = trusted_identifier(entry)
+    if context and ("avc" in low or "denied" in low):
+        result.append(Classification("security", "AVC denial", "field", context))
+    elif ident in SECURITY_IDENTIFIERS:
+        if "failed password" in low or "authentication failure" in low:
+            result.append(Classification("security", "Failed authentication",
+                                         "field", ident))
+        elif "sudo:" in low or "pkexec" in low:
+            result.append(Classification("security", "Privilege use", "field", ident))
+        elif "firewall" in low or "nftables" in low:
+            result.append(Classification("security", "Firewall", "field", ident))
+
+    origins = (ident, entry.unit.lower(),
+               entry.fields.get("_SYSTEMD_UNIT", "").lower())
+    if any(token in name for name in origins for token in HARDWARE_TOKENS):
+        result.append(Classification("hardware", "Hardware event", "field",
+                                     ident or entry.unit))
+    elif any(word in low for word in ("wifi", "wlan", "associate", "firmware")):
+        result.append(Classification("hardware", "Hardware event", "heuristic",
+                                     entry.message))
+
+    user_unit = entry.fields.get("_SYSTEMD_USER_UNIT")
+    system_unit = entry.fields.get("_SYSTEMD_UNIT")
+    if user_unit or system_unit:
+        result.append(Classification(
+            "origin", "User unit" if user_unit else "System unit", "field",
+            user_unit or system_unit))
+    elif entry.unit:
+        result.append(Classification("origin", "Unit", "field", entry.unit))
+    return tuple(result)
+
+
 def matches_predicates(entry: LogEntry, query) -> bool:
     """Every field predicate must match a value the record actually carries."""
     for predicate in query.predicates:
@@ -246,23 +305,28 @@ def timeline_for_entry(entry: LogEntry) -> list[TimelineEvent]:
     low = msg.lower()
     events: list[TimelineEvent] = []
     if "started " in low or entry.fields.get("JOB_TYPE") == "start":
-        events.append(TimelineEvent(entry.t, "unit", "Started", unit, msg))
+        field = entry.fields.get("JOB_TYPE") == "start"
+        events.append(TimelineEvent(entry.t, "unit", "Started", unit, msg,
+                                    "field" if field else "heuristic"))
     elif "stopped " in low or "consumed" in low:
-        events.append(TimelineEvent(entry.t, "unit", "Stopped", unit, msg))
+        events.append(TimelineEvent(entry.t, "unit", "Stopped", unit, msg, "heuristic"))
     elif "failed" in low or (entry.error and unit):
-        events.append(TimelineEvent(entry.t, "unit", "Failed", unit, msg))
+        events.append(TimelineEvent(entry.t, "unit", "Failed", unit, msg, "heuristic"))
     if "session" in low and ("opened" in low or "new session" in low):
-        events.append(TimelineEvent(entry.t, "session", "Session opened", "", msg))
+        events.append(TimelineEvent(entry.t, "session", "Session opened", "", msg,
+                                    "heuristic"))
     if "wifi" in low or "wlan" in low or "associate" in low:
-        events.append(TimelineEvent(entry.t, "wifi", "Network change", "", msg))
+        events.append(TimelineEvent(entry.t, "wifi", "Network change", "", msg,
+                                    "heuristic"))
     if "dns" in low and ("fallback" in low or "server" in low):
-        events.append(TimelineEvent(entry.t, "dns", "DNS change", "", msg))
+        events.append(TimelineEvent(entry.t, "dns", "DNS change", "", msg, "heuristic"))
     if "clock" in low and ("synchron" in low or "ntp" in low):
-        events.append(TimelineEvent(entry.t, "ntp", "Clock sync", "", msg))
+        events.append(TimelineEvent(entry.t, "ntp", "Clock sync", "", msg, "heuristic"))
     if "out of memory" in low or "oom" in low or "killed process" in low:
-        events.append(TimelineEvent(entry.t, "oom", "Out of memory", unit, msg))
-    if "avc" in low and "denied" in low:
-        events.append(TimelineEvent(entry.t, "avc", "AVC denial", unit, msg))
+        events.append(TimelineEvent(entry.t, "oom", "Out of memory", unit, msg,
+                                    "heuristic"))
+    if audit_context(entry) and ("avc" in low or "denied" in low):
+        events.append(TimelineEvent(entry.t, "avc", "AVC denial", unit, msg, "field"))
     return events
 
 
@@ -337,18 +401,11 @@ def build_connectivity(logs: Iterable[LogEntry]) -> Connectivity:
 
 
 def security_for_entry(entry: LogEntry) -> list[SecurityEvent]:
-    low = entry.message.lower()
-    if "avc" in low and "denied" in low:
-        return [SecurityEvent(entry.t, "avc", "AVC denial", entry.message,
-                              entry.fields.get("SELINUX_CONTEXT", ""))]
-    if "failed password" in low or "authentication failure" in low:
-        return [SecurityEvent(entry.t, "auth", "Failed authentication",
-                              entry.message)]
-    if "sudo:" in low or "pkexec" in low:
-        return [SecurityEvent(entry.t, "privilege", "Privilege use", entry.message)]
-    if "firewall" in low or "nftables" in low:
-        return [SecurityEvent(entry.t, "firewall", "Firewall", entry.message)]
-    return []
+    """Security events come from captured fields, never from a bare keyword."""
+    return [SecurityEvent(entry.t, SECURITY_KINDS[item.label], item.label,
+                          entry.message, item.detail, "field")
+            for item in classify_entry(entry)
+            if item.category == "security" and item.label in SECURITY_KINDS]
 
 
 def _security_sort(event: SecurityEvent):

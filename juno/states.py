@@ -145,6 +145,12 @@ def widen_step(current: int, total: int, factor: int = 4) -> int:
     return min(max(1, current) * factor, total)
 
 
+def classification_method_label(method: str) -> str:
+    """Name how a record was classified, without implying a field that was absent."""
+    return {"field": "Captured field", "heuristic": "Message text"}.get(
+        method, "Not recorded")
+
+
 def match_method_label(method: str, source: str = "flatpak") -> str:
     """Name how a footprint was linked, without implying a match that did not happen."""
     if source != "desktop":

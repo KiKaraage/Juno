@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, app_predicates,  # noqa: E402
                          build_connectivity, build_patterns, build_security,
-                         build_timeline, classify_units, entry_matches, extract_after,
+                         build_timeline, classify_entry, classify_units, entry_matches, extract_after,
                          field_values, lifecycle_bucket, pattern_occurrences,
                          pattern_identity, stable_message_id, started_in_boot,
                          template_of, unit_for_entry, unit_predicates)
@@ -32,7 +32,9 @@ SPECIAL = [
     entry(101, message="fallback dns server 192.0.2.1"),
     entry(102, message="tailscale down, derp relay error"),
     entry(103, message="chrony system clock synchronized, rate limit"),
-    entry(104, message="avc denied for sshd"),
+    LogEntry(t=104, unit="unit.service", priority=6, message="avc denied for sshd",
+             identifier="unit.service", boot_id="boot-a", cursor="cursor-104",
+             fields={"SELINUX_CONTEXT": "system_u:system_r:sshd_t:s0"}),
     entry(105, message="failed password for root"),
     entry(106, message="sudo: session opened"),
     entry(107, message="nftables firewall reload"),
@@ -246,6 +248,54 @@ class PredicateTests(unittest.TestCase):
         self.assertFalse(entry_matches(log, query.with_filter("all").with_text("wifi")))
 
 
+class ClassificationTests(unittest.TestCase):
+    def test_bare_denied_word_is_not_a_security_event(self):
+        log = LogEntry(t=1, unit="u", priority=6, message="access denied")
+        security = [item for item in classify_entry(log)
+                    if item.category == "security"]
+        self.assertEqual(security, [])
+        self.assertEqual(build_security([log]), [])
+        self.assertFalse(any(e.kind == "avc" for e in build_timeline([log])))
+
+    def test_audit_context_makes_an_avc_classification_trusted(self):
+        log = LogEntry(t=1, unit="sshd.service", priority=3,
+                       message="avc denied for sshd",
+                       fields={"SELINUX_CONTEXT": "system_u:system_r:sshd_t:s0"})
+        security = [item for item in classify_entry(log)
+                    if item.category == "security"]
+        self.assertEqual([item.label for item in security], ["AVC denial"])
+        self.assertEqual(security[0].method, "field")
+        self.assertEqual(build_security([log])[0].method, "field")
+        avc = [e for e in build_timeline([log]) if e.kind == "avc"]
+        self.assertEqual([e.method for e in avc], ["field"])
+
+    def test_trusted_identifier_classifies_privilege_use(self):
+        log = LogEntry(t=1, unit="u", priority=6, message="sudo: session opened",
+                       identifier="sudo")
+        labels = [item for item in classify_entry(log)
+                  if item.category == "security"]
+        self.assertEqual(labels[0].label, "Privilege use")
+        self.assertEqual(labels[0].method, "field")
+
+    def test_text_only_hardware_label_says_it_is_a_heuristic(self):
+        log = LogEntry(t=1, unit="u", priority=6, message="wifi associate failed")
+        labels = [item for item in classify_entry(log)
+                  if item.category == "hardware"]
+        self.assertEqual(labels[0].method, "heuristic")
+
+    def test_job_type_start_is_a_field_event(self):
+        log = LogEntry(t=1, unit="u", priority=6, message="started",
+                       fields={"JOB_TYPE": "start"})
+        self.assertEqual([e.method for e in build_timeline([log])], ["field"])
+
+    def test_origin_comes_from_a_captured_unit_field(self):
+        log = LogEntry(t=1, unit="u", priority=6, message="anything",
+                       fields={"_SYSTEMD_USER_UNIT": "app.service"})
+        labels = [item for item in classify_entry(log)
+                  if item.category == "origin"]
+        self.assertEqual((labels[0].label, labels[0].method), ("User unit", "field"))
+
+
 class StableKeyTests(unittest.TestCase):
     @staticmethod
     def identified(t: float, message: str) -> LogEntry:
@@ -355,8 +405,11 @@ class FullValueTests(unittest.TestCase):
 
     def test_security_detail_keeps_the_full_message(self):
         message = "avc denied " + "y" * 300
-        events = build_security([LogEntry(t=1, unit="u", priority=6, message=message)])
+        events = build_security([LogEntry(
+            t=1, unit="u", priority=6, message=message,
+            fields={"SELINUX_CONTEXT": "system_u:system_r:sshd_t:s0"})])
         self.assertEqual(events[0].detail, message)
+        self.assertEqual(events[0].method, "field")
 
     def test_extract_after_keeps_the_full_token(self):
         token = "z" * 120
