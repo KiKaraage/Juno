@@ -8,13 +8,15 @@ paths must produce equal results on the same input.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Iterable
 
 from . import model
-from .model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, Connectivity,
-                    LogEntry, LogPattern, SecurityEvent, TimelineEvent, Unit,
-                    entry_identity)
+from .model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, BootRange,
+                    Connectivity, LogEntry, LogPattern, SecurityEvent, Snapshot,
+                    TimelineEvent, Unit, entry_identity)
+
+BOOT_RANGE_LIMIT = 8
 
 LIFECYCLE_BUCKETS = (
     ("active", "Active"),
@@ -48,6 +50,27 @@ def started_in_boot(apps: Iterable[AppFootprint], boots: Iterable[BootInfo],
     if boot is None or not boot.kernel_start:
         return []
     return [app for app in apps if app.started and app.started >= boot.kernel_start]
+
+
+def boot_ranges(logs: Iterable[LogEntry], *, limit: int = BOOT_RANGE_LIMIT
+                ) -> list[BootRange]:
+    """Discover boots from the records actually present in the read window.
+
+    Newest last-record first. Records without a boot ID or a time are skipped:
+    they cannot be attributed to a boot, so inventing a range for them would
+    break the honest-gap rule.
+    """
+    spans: dict[str, list] = {}
+    for entry in logs:
+        if not entry.boot_id or not entry.t:
+            continue
+        span = spans.setdefault(entry.boot_id, [entry.t, entry.t, 0])
+        span[0] = min(span[0], entry.t)
+        span[1] = max(span[1], entry.t)
+        span[2] += 1
+    ordered = sorted(spans.items(), key=lambda pair: -pair[1][1])
+    return [BootRange(boot_id=boot_id, first=span[0], last=span[1], count=span[2])
+            for boot_id, span in ordered[:limit]]
 
 
 _TEMPLATE_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -241,6 +264,24 @@ def build_security(logs: Iterable[LogEntry]) -> list[SecurityEvent]:
     for entry in logs:
         events.extend(security_for_entry(entry))
     return sorted(events, key=_security_sort)[:80]
+
+
+def scope_snapshot(snapshot: Snapshot, query) -> Snapshot:
+    """Apply one composed query to the log-derived views of a snapshot.
+
+    The collector already narrows its reads on the direct path; scoping here
+    makes the helper path and every client-side range or boot change obey the
+    same query. When the window selects everything, the very same snapshot is
+    returned and no derivation work happens.
+    """
+    logs = [entry for entry in snapshot.logs if query.includes(entry)]
+    if logs == snapshot.logs:
+        return snapshot
+    return replace(snapshot, logs=logs,
+                   patterns=build_patterns(logs),
+                   timeline=build_timeline(logs),
+                   connectivity=build_connectivity(logs),
+                   security=build_security(logs))
 
 
 @dataclass

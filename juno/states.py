@@ -6,10 +6,42 @@ current range has nothing to show.
 """
 from __future__ import annotations
 
+import datetime
 from dataclasses import dataclass
 from typing import Callable
 
+from .model import RANGE_PRESETS, BootRange, Query
+
 LOG_SOURCE_NAMES = frozenset({"journalctl", "*.log files"})
+
+
+def _clock(timestamp: float) -> str:
+    if not timestamp:
+        return "—"
+    return datetime.datetime.fromtimestamp(timestamp).strftime("%m-%d %H:%M")
+
+
+def boot_range_label(boot: BootRange, current_boot_id: str = "") -> str:
+    """A human-readable boot window, marking the current boot explicitly."""
+    label = "%s to %s · %d records" % (_clock(boot.first), _clock(boot.last),
+                                       boot.count)
+    if boot.boot_id == current_boot_id:
+        label += " · current"
+    return label
+
+
+def query_window_label(query: Query) -> str:
+    """The active range for a section heading, including any boot scope."""
+    preset = next((label for key, label, _icon in RANGE_PRESETS
+                   if key == query.range), "Custom range")
+    parts = [preset]
+    if query.boot_id:
+        parts.append("one boot")
+    if query.since:
+        parts.append("from " + _clock(query.since))
+    if query.until:
+        parts.append("to " + _clock(query.until))
+    return " · ".join(parts)
 
 
 @dataclass(frozen=True)

@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime
 import re
 import time
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, Iterable
 
 # Field groups an export can remove independently. Boot IDs are kept unless
@@ -75,6 +75,9 @@ RANGE_PRESETS = (
     ("15m", "Past 15 minutes", "clock"),
     ("1h", "Past hour", "clock"),
     ("today", "Today", "calendar-days"),
+    ("yesterday", "Yesterday", "calendar"),
+    ("3d", "Last three days", "calendar-range"),
+    ("boot", "Selected boot", "cpu"),
 )
 
 
@@ -89,7 +92,86 @@ def range_window(preset: str, now: float | None = None) -> ReadWindow:
         start = datetime.datetime.fromtimestamp(moment).replace(
             hour=0, minute=0, second=0, microsecond=0)
         return ReadWindow(since=start.timestamp())
+    if preset == "yesterday":
+        today = datetime.datetime.fromtimestamp(moment).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+        return ReadWindow(since=(today - datetime.timedelta(days=1)).timestamp(),
+                          until=today.timestamp())
+    if preset == "3d":
+        return ReadWindow(since=moment - 3 * 86400)
     return ReadWindow()
+
+
+@dataclass(frozen=True)
+class BootRange:
+    """The first and last record of one boot inside the active read window."""
+    boot_id: str
+    first: float
+    last: float
+    count: int = 0
+
+
+@dataclass(frozen=True)
+class Query:
+    """One composed filter: free text, place filter, time range and boot.
+
+    A preset is resolved into a fixed window when the Query is built, so a
+    later render cannot silently move the "past hour" boundary. Text and the
+    place filter stay here too, which makes one object the single input to the
+    collector, the derived views and every page.
+    """
+    text: str = ""
+    filter: str = "all"
+    range: str = "all"
+    boot_id: str = ""
+    since: float = 0.0
+    until: float = 0.0
+
+    @classmethod
+    def build(cls, *, text: str = "", filter: str = "all", range: str = "all",
+              now: float | None = None, boot_id: str = "",
+              boot: BootRange | None = None, since: float = 0.0,
+              until: float = 0.0) -> "Query":
+        """Resolve a range preset and a boot range into fixed bounds."""
+        bounds = range_window(range, now)
+        if range == "boot" and boot is not None and boot.boot_id == boot_id:
+            since, until = boot.first, boot.last
+        elif range != "custom":
+            since, until = bounds.since, bounds.until
+        return cls(text=text, filter=filter, range=range, boot_id=boot_id,
+                   since=since, until=until)
+
+    def window(self) -> ReadWindow:
+        return ReadWindow(since=self.since, until=self.until,
+                          boot_id=self.boot_id)
+
+    def includes(self, entry: LogEntry) -> bool:
+        """Whether a record is inside this query's time and boot window."""
+        return in_window(entry, self.window())
+
+    def matches(self, *fields: object) -> bool:
+        needle = self.text.strip().lower()
+        return not needle or any(needle in str(field or "").lower()
+                                 for field in fields)
+
+    def with_text(self, value: str) -> "Query":
+        return replace(self, text=value or "")
+
+    def with_filter(self, value: str) -> "Query":
+        return replace(self, filter=value or "all")
+
+    def with_range(self, key: str, *, now: float | None = None,
+                   boot: BootRange | None = None) -> "Query":
+        return Query.build(text=self.text, filter=self.filter, range=key,
+                           now=now, boot_id=self.boot_id, boot=boot)
+
+    def with_boot(self, boot_id: str, *, boot: BootRange | None = None) -> "Query":
+        if self.range == "boot":
+            if not boot_id:
+                return Query.build(text=self.text, filter=self.filter, range="all")
+            return Query.build(text=self.text, filter=self.filter, range="boot",
+                               boot_id=boot_id, boot=boot)
+        return replace(self, boot_id=boot_id)
 
 
 def in_window(entry: LogEntry, window: ReadWindow) -> bool:
