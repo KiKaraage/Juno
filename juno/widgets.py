@@ -487,10 +487,16 @@ def collapsible_section(title: str, body: Gtk.Widget, *, open: bool = False,
         child=body, reveal_child=open,
         transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
 
+    def set_state(name: str, active: bool) -> None:
+        if active:
+            section.add_css_class(name)
+        else:
+            section.remove_css_class(name)
+
     def toggled(button: Gtk.ToggleButton) -> None:
         opened = button.get_active()
-        section.toggle_css_class("juno-collapsed", not opened)
-        section.toggle_css_class("juno-expanded", opened)
+        set_state("juno-collapsed", not opened)
+        set_state("juno-expanded", opened)
         revealer.set_reveal_child(opened)
         chevron.set_from_icon_name(lumaui_icon(
             "chevron-down" if opened else "chevron-right"))

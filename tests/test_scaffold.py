@@ -210,6 +210,12 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("clear_list_cache()", shell)
         self.assertIn("self._rendered_narrow = narrow", shell)
 
+    def test_collapsible_uses_portable_css_class_calls(self):
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertNotIn("toggle_css_class", widgets)
+        self.assertIn("section.add_css_class(name)", widgets)
+        self.assertIn("section.remove_css_class(name)", widgets)
+
     def test_log_places_share_one_composed_query(self):
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn("self.query = Query()", shell)

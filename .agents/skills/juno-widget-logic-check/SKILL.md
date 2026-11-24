@@ -28,5 +28,6 @@ Harness details that cost time to rediscover:
 - Do not name an `Adw.Application` subclass method `run`. It shadows `Application.run(argv)`, so a callback passed to `GLib.timeout_add` receives the wrong argument. Name it `_run_bench` or similar.
 - `widget.translate_coordinates(dest, 0, 0)` returns two values in this binding, though older docs show three. Handle both shapes instead of unpacking three.
 - `Gtk.Widget.do_snapshot(window, snapshot)` is not callable the way the vfunc name suggests. For an offscreen render use `Gtk.WidgetPaintable`; see `luma-scroll-lag-diagnosis` for the settle and warm-up it needs.
+- The host GTK binding has no `Gtk.Widget.toggle_css_class()`. Use a pair of `add_css_class()` / `remove_css_class()` calls; `toggle_css_class()` fails at runtime with `AttributeError` even though newer GTK docs list it.
 
 Assert the concrete facts: number of `Gtk.CheckButton`s, their labels and active states, toggling updates the backing dataclass, and `ActionCenter.grown` is a property, not a method. Report this as a functional check, not a screenshot check. See `screenshot-capture` for why grown panels are absent from offscreen PNGs.
