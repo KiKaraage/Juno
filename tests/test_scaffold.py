@@ -246,7 +246,7 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("page.render(self.snapshot, self.query, self.selected)", shell)
         self.assertIn("window=query.window()", shell)
         self.assertIn("return scope_snapshot(result, query)", shell)
-        self.assertIn("self.query = self.query.with_text(value)", shell)
+        self.assertIn("self.query = self.query.with_search_value(value)", shell)
         self.assertIn("self.query = self.query.with_filter(key)", shell)
         self.assertIn('if self.place in ("logs-timeline", "logs"):', shell)
         self.assertIn('BarAction("cpu", "Boot", key="boot", panel=self._boot_panel)', shell)

@@ -89,6 +89,35 @@ VIEWS: tuple[tuple[str, str, str], ...] = (
 )
 VIEW_KEYS = frozenset(key for key, _label, _icon in VIEWS)
 VIEW_METHODS = {"field": "Captured field", "text": "Message text"}
+MATCH_METHODS = {"contains": "Contains", "exact": "Exact"}
+SEARCH_FIELDS: tuple[tuple[str, str, str], ...] = (
+    ("message", "Message", "MESSAGE"),
+    ("unit", "Unit", "_SYSTEMD_UNIT"),
+    ("user_unit", "User unit", "_SYSTEMD_USER_UNIT"),
+    ("identifier", "Process", "SYSLOG_IDENTIFIER"),
+    ("executable", "Executable", "_COMM"),
+    ("boot", "Boot", "_BOOT_ID"),
+    ("audit_context", "Audit context", "SELINUX_CONTEXT"),
+    ("pid", "Process ID", "_PID"),
+    ("job_type", "Job type", "JOB_TYPE"),
+    ("code_func", "Code function", "CODE_FUNC"),
+    ("message_id", "Message ID", "MESSAGE_ID"),
+    ("source_file", "Source file", "SOURCE_FILE"),
+)
+SEARCH_FIELD_LABELS = {key: label for key, label, _journal in SEARCH_FIELDS}
+FIELD_JOURNAL_KEYS = {key: journal for key, _label, journal in SEARCH_FIELDS}
+FIELD_ALIASES = {
+    "process": "identifier",
+    "syslog_identifier": "identifier",
+    "systemd_unit": "unit",
+    "systemd_user_unit": "user_unit",
+    "selinux_context": "audit_context",
+    "boot_id": "boot",
+}
+
+
+def normalize_field(field: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", (field or "").strip().lower()).strip("_")
 
 SECURITY_IDENTIFIERS = frozenset({
     "audit", "auditd", "sudo", "pkexec", "sshd", "firewalld", "nftables", "polkitd",
@@ -140,6 +169,29 @@ class BootRange:
 
 
 @dataclass(frozen=True)
+class FieldPredicate:
+    """One structured search term against a captured field of a log record."""
+    field: str
+    match: str = "contains"
+    value: str = ""
+
+    @property
+    def case_sensitive(self) -> bool:
+        """An uppercase letter in the value is an explicit case-sensitive hint."""
+        return any(char.isupper() for char in self.value)
+
+    @property
+    def journal_field(self) -> str:
+        key = normalize_field(self.field)
+        key = FIELD_ALIASES.get(key, key)
+        known = FIELD_JOURNAL_KEYS.get(key)
+        if known:
+            return known
+        raw = self.field.strip()
+        return raw if re.fullmatch(r"[A-Z][A-Z0-9_]*", raw) else ""
+
+
+@dataclass(frozen=True)
 class Query:
     """One composed filter: free text, place filter, view, time range and boot.
 
@@ -155,12 +207,14 @@ class Query:
     boot_id: str = ""
     since: float = 0.0
     until: float = 0.0
+    predicates: tuple[FieldPredicate, ...] = ()
 
     @classmethod
     def build(cls, *, text: str = "", filter: str = "all", range: str = "all",
               now: float | None = None, boot_id: str = "",
               boot: BootRange | None = None, since: float = 0.0,
-              until: float = 0.0, view: str = "all") -> "Query":
+              until: float = 0.0, view: str = "all",
+              predicates: tuple[FieldPredicate, ...] = ()) -> "Query":
         """Resolve a range preset and a boot range into fixed bounds."""
         bounds = range_window(range, now)
         if range == "boot" and boot is not None and boot.boot_id == boot_id:
@@ -168,7 +222,8 @@ class Query:
         elif range != "custom":
             since, until = bounds.since, bounds.until
         return cls(text=text, filter=filter, range=range, view=normalize_view(view),
-                   boot_id=boot_id, since=since, until=until)
+                   boot_id=boot_id, since=since, until=until,
+                   predicates=tuple(predicates))
 
     def window(self) -> ReadWindow:
         return ReadWindow(since=self.since, until=self.until,
@@ -178,10 +233,18 @@ class Query:
         """Whether a record is inside this query's time and boot window."""
         return in_window(entry, self.window())
 
+    @property
+    def free_text(self) -> str:
+        """Free text is inactive while structured predicates own the entry value."""
+        return "" if self.predicates else self.text
+
     def matches(self, *fields: object) -> bool:
-        needle = self.text.strip().lower()
+        needle = self.free_text.strip().lower()
         return not needle or any(needle in str(field or "").lower()
                                  for field in fields)
+
+    def matches_fields(self, entry: "LogEntry") -> bool:
+        return all(field_matches(entry, predicate) for predicate in self.predicates)
 
     def with_text(self, value: str) -> "Query":
         return replace(self, text=value or "")
@@ -192,6 +255,18 @@ class Query:
     def with_view(self, value: str) -> "Query":
         return replace(self, view=normalize_view(value))
 
+    def with_predicates(self, values: tuple[FieldPredicate, ...]) -> "Query":
+        return replace(self, predicates=tuple(values))
+
+    def with_search_value(self, value: str) -> "Query":
+        value = value or ""
+        return replace(self, text=value,
+                       predicates=tuple(replace(predicate, value=value)
+                                        for predicate in self.predicates))
+
+    def clear(self) -> "Query":
+        return Query()
+
     def matches_view(self, entry: "LogEntry") -> bool:
         return in_view(entry, self.view)
 
@@ -199,15 +274,16 @@ class Query:
                    boot: BootRange | None = None) -> "Query":
         return Query.build(text=self.text, filter=self.filter, range=key,
                            now=now, boot_id=self.boot_id, boot=boot,
-                           view=self.view)
+                           view=self.view, predicates=self.predicates)
 
     def with_boot(self, boot_id: str, *, boot: BootRange | None = None) -> "Query":
         if self.range == "boot":
             if not boot_id:
                 return Query.build(text=self.text, filter=self.filter, range="all",
-                                   view=self.view)
+                                   view=self.view, predicates=self.predicates)
             return Query.build(text=self.text, filter=self.filter, range="boot",
-                               boot_id=boot_id, boot=boot, view=self.view)
+                               boot_id=boot_id, boot=boot, view=self.view,
+                                predicates=self.predicates)
         return replace(self, boot_id=boot_id)
 
 
@@ -467,6 +543,54 @@ def in_view(entry: LogEntry, view: str) -> bool:
     return view == "all" or view in classify_entry(entry).views
 
 
+def _captured(entry: LogEntry, *keys: str) -> tuple[str, ...]:
+    values: list[str] = []
+    for key in keys:
+        value = entry.fields.get(key)
+        if value:
+            values.append(value)
+    return tuple(values)
+
+
+def field_values(entry: LogEntry, field: str) -> tuple[str, ...]:
+    """Values of one searchable field, preferring the captured journal field."""
+    key = normalize_field(field)
+    if key == "message":
+        values = _captured(entry, "MESSAGE") or (entry.message,)
+    elif key in ("unit", "systemd_unit"):
+        journal_record = "_SYSTEMD_UNIT" in entry.fields or "SYSLOG_IDENTIFIER" in entry.fields
+        values = (_captured(entry, "_SYSTEMD_UNIT") if journal_record else (entry.unit,))
+    elif key in ("user_unit", "systemd_user_unit"):
+        values = _captured(entry, "_SYSTEMD_USER_UNIT", "USER_UNIT") or (entry.user_unit,)
+    elif key in ("identifier", "process", "syslog_identifier"):
+        values = _captured(entry, "SYSLOG_IDENTIFIER") or (entry.identifier,)
+    elif key == "executable":
+        values = _captured(entry, "_COMM", "COMM", "EXE", "EXECUTABLE")
+    elif key in ("boot", "boot_id"):
+        values = _captured(entry, "_BOOT_ID") or (entry.boot_id,)
+    elif key in ("audit_context", "selinux_context"):
+        values = _captured(entry, "SELINUX_CONTEXT", "AUDIT_CONTEXT")
+    else:
+        values = tuple(value for name, value in entry.fields.items()
+                       if normalize_field(name) == key)
+    return tuple(value for value in values if value)
+
+
+def field_matches(entry: LogEntry, predicate: FieldPredicate) -> bool:
+    """Whether one record satisfies a field predicate."""
+    values = field_values(entry, predicate.field)
+    if not values:
+        return False
+    needle = predicate.value
+    if not needle:
+        return True
+    if predicate.match == "exact":
+        return any(needle == value if predicate.case_sensitive
+                   else needle.lower() == value.lower() for value in values)
+    return any(needle in value if predicate.case_sensitive
+               else needle.lower() in value.lower() for value in values)
+
+
 def entry_matches(entry: LogEntry, query: Query) -> bool:
     """One entry-level predicate shared by the timeline and the view counts.
 
@@ -477,7 +601,8 @@ def entry_matches(entry: LogEntry, query: Query) -> bool:
         return False
     if query.filter == "errors" and not entry.error:
         return False
-    return query.matches(entry.message, entry.unit, entry.identifier)
+    return (query.matches(entry.message, entry.unit, entry.identifier)
+            and query.matches_fields(entry))
 
 
 def view_counts(entries: Iterable[LogEntry], query: Query) -> dict[str, int]:

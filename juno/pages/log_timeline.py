@@ -12,7 +12,7 @@ from ..model import (VIEW_METHODS, LogEntry, Query, Snapshot, classify_entry,  #
                      entry_copy_text, entry_identity, entry_matches, find_entry,
                      format_full_time)
 from ..states import (HeaderAction, cap_note, header_subtitle,  # noqa: E402
-                      query_window_label, view_label)
+                      predicate_caption, query_window_label, view_label)
 from ..widgets import (Item, cap_footer, collapsible_section, column, facts,  # noqa: E402
                        format_time, heading, pill, row, select_list, text, widen_limit)
 from .base import Page, busy, copy_details_action, note, refresh_action  # noqa: E402
@@ -105,6 +105,9 @@ class LogsTimelinePage(Page):
         section.append(heading_line)
         section.append(text("Newest first, from a bounded read window.",
                             "caption", muted=True))
+        active = predicate_caption(query)
+        if active:
+            section.append(text(active, "caption", muted=True))
         if query.view != "all":
             section.append(text("View: %s · %d entries in this window" %
                                 (view_label(query.view), len(items)),

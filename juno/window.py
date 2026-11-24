@@ -28,12 +28,13 @@ from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
 from .derive import BOOT_RANGE_LIMIT, boot_ranges, scope_snapshot  # noqa: E402
 from .host_client import collect_via_helper, with_helper_status  # noqa: E402
-from .model import (RANGE_PRESETS, VIEWS, BootRange, Query, Redaction, Snapshot,  # noqa: E402
-                    entry_copy_text, find_entry, view_counts)
+from .model import (MATCH_METHODS, RANGE_PRESETS, SEARCH_FIELDS, VIEWS, BootRange,  # noqa: E402
+                    FieldPredicate, Query, Redaction, Snapshot, entry_copy_text,
+                    find_entry, view_counts)
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
-from .states import boot_range_label, cap_note  # noqa: E402
+from .states import boot_range_label, cap_note, case_hint  # noqa: E402
 from .pages.apps import AppsPage  # noqa: E402
 from .pages.base import Page  # noqa: E402
 from .pages.log_timeline import LogsTimelinePage  # noqa: E402
@@ -52,6 +53,43 @@ _ACTIVE: weakref.ReferenceType[JunoWindow] | None = None
 
 def active_window() -> JunoWindow | None:
     return _ACTIVE() if _ACTIVE is not None else None
+
+
+class _SearchField(Gtk.Box):
+    """Search entry with an options button; SidebarFoot reads its ``entry``."""
+
+    def __init__(self, placeholder: str, on_search, on_options) -> None:
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.add_css_class("lumaui-foot-search")
+        glyph = Gtk.Image.new_from_icon_name(lumaui_icon("search"))
+        glyph.add_css_class("lumaui-foot-search-icon")
+        self.append(glyph)
+        self.entry = Gtk.Text(hexpand=True, placeholder_text=placeholder,
+                              valign=Gtk.Align.CENTER,
+                              accessible_role=Gtk.AccessibleRole.SEARCH_BOX)
+        self.entry.set_width_chars(12)
+        self.entry.set_max_width_chars(12)
+        self.entry.add_css_class("lumaui-foot-search-text")
+        self.entry.connect("changed", lambda entry: on_search(entry.get_text()))
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._key)
+        self.entry.add_controller(keys)
+        self.append(self.entry)
+        self.options_button = Gtk.Button(
+            child=Gtk.Image.new_from_icon_name(lumaui_icon("sliders-horizontal")))
+        self.options_button.add_css_class("lumaui-foot-square")
+        self.options_button.set_valign(Gtk.Align.CENTER)
+        self.options_button.set_tooltip_text("Search options")
+        self.options_button.update_property([Gtk.AccessibleProperty.LABEL],
+                                            ["Search options"])
+        self.options_button.connect("clicked", lambda _b: on_options(self.options_button))
+        self.append(self.options_button)
+
+    def _key(self, _controller, keyval: int, _code: int, _state) -> bool:
+        if keyval == Gdk.KEY_Escape and self.entry.get_text():
+            self.entry.set_text("")
+            return True
+        return False
 
 
 class JunoWindow(AppWindow):
@@ -112,6 +150,7 @@ class JunoWindow(AppWindow):
         self._drawn_tier = self.tier
         self._render_key: tuple = ()
         self._rendered_snapshot: Snapshot | None = None
+        self._options_popover: Gtk.Popover | None = None
 
         self._build_shell()
         self._render()
@@ -212,9 +251,10 @@ class JunoWindow(AppWindow):
         if self.query.filter not in {f[0] for f in page.filters}:
             self.query = self.query.with_filter("all")
         if self.place not in LOG_PLACES:
-            self.query = self.query.with_view("all")
+            self.query = self.query.with_view("all").with_predicates(())
+        field = _SearchField("Search", self._search, self._open_search_options)
         foot = SidebarFoot(
-            search="Search", on_search=self._search,
+            search=field,
             filters=page.filters, filter=self.query.filter, on_filter=self._filter,
             add=("Refresh", "refresh-cw", lambda: self.refresh(force=True)),
         )
@@ -225,6 +265,7 @@ class JunoWindow(AppWindow):
 
     def _rebuild_foot(self) -> None:
         old = self.foot
+        self._close_search_options()
         self.foot = self._make_foot()
         self.sidebar.footer.remove(old)
         self.sidebar.append_footer(self.foot)
@@ -427,16 +468,84 @@ class JunoWindow(AppWindow):
                                  on_activate=lambda k=key: self._filter(k)))
         return panel_list(rows, label="Filter")
 
+    def _range_row(self, key: str, label: str, glyph: str, *, on_pick) -> PanelRow:
+        return PanelRow(label, icon=glyph, current=self.query.range == key,
+                        on_activate=lambda: on_pick(key))
+
     def _range_panel(self) -> Gtk.Widget:
-        rows = []
-        for key, label, glyph in RANGE_PRESETS:
-            rows.append(PanelRow(label, icon=glyph, current=self.query.range == key,
-                                 on_activate=lambda k=key: self._set_range(k)))
+        rows = [self._range_row(key, label, glyph, on_pick=self._set_range)
+                for key, label, glyph in RANGE_PRESETS]
         return panel_list(rows, label="Range")
 
     def _set_range(self, key: str) -> None:
         self.query = self.query.with_range(
             key or "all", now=time.time(), boot=self._selected_boot())
+        self._rescope()
+
+    def _close_search_options(self) -> None:
+        popover = self._options_popover
+        if popover is None:
+            return
+        self._options_popover = None
+        popover.popdown()
+        popover.unparent()
+
+    def _open_search_options(self, button: Gtk.Button) -> None:
+        self._close_search_options()
+        popover = Gtk.Popover()
+        popover.set_parent(button)
+        popover.set_size_request(260, -1)
+        active = self.query.predicates[0] if self.query.predicates else None
+        field_rows = [PanelRow("Any field", current=active is None,
+                               on_activate=lambda: self._set_search_field(""))]
+        for key, label, _journal in SEARCH_FIELDS:
+            field_rows.append(PanelRow(
+                label, current=active is not None and active.field == key,
+                on_activate=lambda selected=key: self._set_search_field(selected)))
+        match_rows = [PanelRow(label, current=active is not None and active.match == mode,
+                               on_activate=lambda selected=mode: self._set_search_match(selected))
+                      for mode, label in MATCH_METHODS.items()]
+
+        def pick_range(key: str) -> None:
+            self._set_range(key)
+            self._close_search_options()
+
+        range_rows = [self._range_row(key, label, glyph, on_pick=pick_range)
+                      for key, label, glyph in RANGE_PRESETS]
+        body = column(8)
+        body.append(panel_list(field_rows, label="Field"))
+        body.append(panel_list(match_rows, label="Match"))
+        body.append(panel_list(range_rows, label="Range"))
+        body.append(text(case_hint(), "caption", muted=True, wrap=True))
+        body.append(PanelRow("Clear search", icon="x", on_activate=self._clear_search))
+        popover.set_child(body)
+        self._options_popover = popover
+        popover.popup()
+
+    def _set_search_field(self, field: str) -> None:
+        active = self.query.predicates[0] if self.query.predicates else None
+        match = active.match if active else "contains"
+        if field:
+            predicate = FieldPredicate(field, match, self.query.text)
+            self.query = self.query.with_predicates((predicate,))
+        else:
+            self.query = self.query.with_predicates(())
+        self._close_search_options()
+        self._rebuild_foot()
+        self._rescope()
+
+    def _set_search_match(self, match: str) -> None:
+        field = self.query.predicates[0].field if self.query.predicates else "message"
+        predicate = FieldPredicate(field, match, self.query.text)
+        self.query = self.query.with_predicates((predicate,))
+        self._close_search_options()
+        self._rebuild_foot()
+        self._rescope()
+
+    def _clear_search(self) -> None:
+        self.query = Query()
+        self._close_search_options()
+        self._rebuild_foot()
         self._rescope()
 
     def _boot_panel(self) -> Gtk.Widget:
@@ -622,9 +731,8 @@ class JunoWindow(AppWindow):
         self.deselect()
 
     def _search(self, value: str) -> None:
-        self.query = self.query.with_text(value)
-        self._render()
-        self._note_activity()
+        self.query = self.query.with_search_value(value)
+        self._rescope()
 
     def _filter(self, key: str) -> None:
         self.query = self.query.with_filter(key)
@@ -702,7 +810,8 @@ class JunoWindow(AppWindow):
                 result = collect_via_helper()
             except Exception as error:  # noqa: BLE001 - fall back honestly
                 fallback = self.collector.collect(
-                    previous=previous, window=query.window(), force=force)
+                    previous=previous, window=query.window(), force=force,
+                    matches=query.predicates)
                 result = with_helper_status(fallback, ok=False, detail=str(error))
             return scope_snapshot(result, query)
 
