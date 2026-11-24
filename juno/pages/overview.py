@@ -148,8 +148,7 @@ class OverviewPage(Page):
         if window is not None:
             window.open_metric_page(key)
 
-    @classmethod
-    def _table_page(cls, snapshot: Snapshot, query: Query, key: str,
+    def _table_page(self, snapshot: Snapshot, query: Query, key: str,
                     selected: Item | None) -> Gtk.Widget:
         definition = next((m for m in LEADER_METRICS if m[0] == key), None)
         page = column(14)
@@ -159,7 +158,7 @@ class OverviewPage(Page):
         page.set_margin_bottom(96)
         from ..window import active_window
         window = active_window()
-        subtitle, actions = cls.header(snapshot, selected)
+        subtitle, actions = self.header(snapshot, selected)
         header = (page_header(window.trail, subtitle=subtitle, actions=actions)
                   if window is not None else Gtk.Box())
         page.append(header)
@@ -181,15 +180,15 @@ class OverviewPage(Page):
             section.append(select_list(
                 [Item("unit", r.unit, r.unit, r.slice, label(values[r.unit]))
                  for r in matching],
-                cls._pick, selected,
-                lambda item: cls._leader_row(
+                self._pick, selected,
+                lambda item: self._leader_row(
                     item, values.get(item.key, 0) / peak,
                     label(values.get(item.key, 0)),
                     label(peaks.get(item.key, 0)), key, widths),
                 key="table-" + key, empty_text=note("list", snapshot),
                 header=leader_header(widths)))
         else:
-            section.append(select_list([], cls._pick, selected,
+            section.append(select_list([], self._pick, selected,
                                        lambda item: Gtk.Box(),
                                        key="table-" + key,
                                        empty_text=note("list", snapshot)))

@@ -210,6 +210,13 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("clear_list_cache()", shell)
         self.assertIn("self._rendered_narrow = narrow", shell)
 
+    def test_leader_table_page_uses_the_page_instance(self):
+        source = (ROOT / "juno/pages/overview.py").read_text()
+        self.assertNotIn("cls.header(", source)
+        self.assertNotIn("cls._pick", source)
+        self.assertNotIn("cls._leader_row", source)
+        self.assertIn("def _table_page(self, snapshot: Snapshot", source)
+
     def test_collapsible_uses_portable_css_class_calls(self):
         widgets = (ROOT / "juno/widgets.py").read_text()
         self.assertNotIn("toggle_css_class", widgets)
