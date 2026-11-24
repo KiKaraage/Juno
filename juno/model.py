@@ -79,34 +79,6 @@ RANGE_PRESETS = (
     ("3d", "Last three days", "calendar-range"),
     ("boot", "Selected boot", "cpu"),
 )
-VIEWS: tuple[tuple[str, str, str], ...] = (
-    ("all", "All", "list"),
-    ("important", "Important", "triangle-alert"),
-    ("system", "System", "server"),
-    ("security", "Security", "shield"),
-    ("hardware", "Hardware", "cpu"),
-    ("applications", "Applications", "layout-grid"),
-)
-VIEW_KEYS = frozenset(key for key, _label, _icon in VIEWS)
-VIEW_METHODS = {"field": "Captured field", "text": "Message text"}
-
-SECURITY_IDENTIFIERS = frozenset({
-    "audit", "auditd", "sudo", "pkexec", "sshd", "firewalld", "nftables", "polkitd",
-})
-HARDWARE_IDENTIFIERS = frozenset({
-    "kernel", "systemd-udevd", "systemd-modules-load", "systemd-fsckd", "thermald",
-})
-SECURITY_TEXT = (
-    ("avc", "denied"), ("failed password",), ("authentication failure",),
-    ("sudo:",), ("pkexec",), ("firewall",),
-)
-HARDWARE_TEXT = ("firmware", "pci", "usb", "thermal", "disk error",
-                 "bad blocks", "memory error", "smart attribute")
-APP_SCOPE_RE = re.compile(r"^app-[a-z0-9.-]+-\d+\.scope$", re.IGNORECASE)
-
-
-def normalize_view(view: str) -> str:
-    return view if view in VIEW_KEYS else "all"
 
 
 def range_window(preset: str, now: float | None = None) -> ReadWindow:
@@ -141,17 +113,16 @@ class BootRange:
 
 @dataclass(frozen=True)
 class Query:
-    """One composed filter: free text, place filter, view, time range and boot.
+    """One composed filter: free text, place filter, time range and boot.
 
     A preset is resolved into a fixed window when the Query is built, so a
-    later render cannot silently move the "past hour" boundary. Text, the
-    place filter and the semantic view stay here too, which makes one object
-    the single input to the collector, the derived views and every page.
+    later render cannot silently move the "past hour" boundary. Text and the
+    place filter stay here too, which makes one object the single input to the
+    collector, the derived views and every page.
     """
     text: str = ""
     filter: str = "all"
     range: str = "all"
-    view: str = "all"
     boot_id: str = ""
     since: float = 0.0
     until: float = 0.0
@@ -160,15 +131,15 @@ class Query:
     def build(cls, *, text: str = "", filter: str = "all", range: str = "all",
               now: float | None = None, boot_id: str = "",
               boot: BootRange | None = None, since: float = 0.0,
-              until: float = 0.0, view: str = "all") -> "Query":
+              until: float = 0.0) -> "Query":
         """Resolve a range preset and a boot range into fixed bounds."""
         bounds = range_window(range, now)
         if range == "boot" and boot is not None and boot.boot_id == boot_id:
             since, until = boot.first, boot.last
         elif range != "custom":
             since, until = bounds.since, bounds.until
-        return cls(text=text, filter=filter, range=range, view=normalize_view(view),
-                   boot_id=boot_id, since=since, until=until)
+        return cls(text=text, filter=filter, range=range, boot_id=boot_id,
+                   since=since, until=until)
 
     def window(self) -> ReadWindow:
         return ReadWindow(since=self.since, until=self.until,
@@ -189,25 +160,17 @@ class Query:
     def with_filter(self, value: str) -> "Query":
         return replace(self, filter=value or "all")
 
-    def with_view(self, value: str) -> "Query":
-        return replace(self, view=normalize_view(value))
-
-    def matches_view(self, entry: "LogEntry") -> bool:
-        return in_view(entry, self.view)
-
     def with_range(self, key: str, *, now: float | None = None,
                    boot: BootRange | None = None) -> "Query":
         return Query.build(text=self.text, filter=self.filter, range=key,
-                           now=now, boot_id=self.boot_id, boot=boot,
-                           view=self.view)
+                           now=now, boot_id=self.boot_id, boot=boot)
 
     def with_boot(self, boot_id: str, *, boot: BootRange | None = None) -> "Query":
         if self.range == "boot":
             if not boot_id:
-                return Query.build(text=self.text, filter=self.filter, range="all",
-                                   view=self.view)
+                return Query.build(text=self.text, filter=self.filter, range="all")
             return Query.build(text=self.text, filter=self.filter, range="boot",
-                               boot_id=boot_id, boot=boot, view=self.view)
+                               boot_id=boot_id, boot=boot)
         return replace(self, boot_id=boot_id)
 
 
@@ -408,89 +371,6 @@ class LogEntry:
     @property
     def tone(self) -> str:
         return "bad" if self.priority <= 3 else "warn" if self.priority <= 4 else "good"
-
-
-@dataclass(frozen=True)
-class ViewClassification:
-    """Which views claim one record, and which of them used a text heuristic."""
-    views: tuple[str, ...]
-    trusted: tuple[str, ...]
-    heuristic: tuple[str, ...]
-
-
-def classify_entry(entry: LogEntry) -> ViewClassification:
-    """Assign semantic views from captured fields first, then labelled text rules."""
-    views: list[str] = []
-    trusted: list[str] = []
-    heuristic: list[str] = []
-
-    def add(view: str, method: str) -> None:
-        if view not in views:
-            views.append(view)
-            (trusted if method == "field" else heuristic).append(view)
-
-    message = entry.message.lower()
-    identifier = entry.identifier.lower()
-    unit = entry.unit.lower()
-    user_unit = entry.user_unit.lower()
-    fields = {key.lower(): value for key, value in entry.fields.items()}
-
-    if entry.priority <= 3:
-        add("important", "field")
-
-    if (fields.get("selinux_context") or identifier in SECURITY_IDENTIFIERS
-            or unit in SECURITY_IDENTIFIERS):
-        add("security", "field")
-    elif any(all(part in message for part in parts) for parts in SECURITY_TEXT):
-        add("security", "text")
-
-    if (identifier in HARDWARE_IDENTIFIERS or unit in HARDWARE_IDENTIFIERS
-            or any(key in fields for key in ("device", "subsystem", "udev"))):
-        add("hardware", "field")
-    elif any(part in message for part in HARDWARE_TEXT):
-        add("hardware", "text")
-
-    app_scope = bool(APP_SCOPE_RE.match(unit) or APP_SCOPE_RE.match(user_unit))
-    if user_unit or app_scope:
-        add("applications", "field")
-    elif "app-flatpak-" in message:
-        add("applications", "text")
-
-    if not user_unit and not app_scope and not unit.startswith("user@") and (unit or identifier):
-        add("system", "field")
-
-    return ViewClassification(tuple(views), tuple(trusted), tuple(heuristic))
-
-
-def in_view(entry: LogEntry, view: str) -> bool:
-    """Whether a record belongs to a view; the All view never narrows."""
-    return view == "all" or view in classify_entry(entry).views
-
-
-def entry_matches(entry: LogEntry, query: Query) -> bool:
-    """One entry-level predicate shared by the timeline and the view counts.
-
-    The ``attention`` filter is pattern-level in Logs Analysis, so it does not
-    narrow individual records here; view counts stay counts of records.
-    """
-    if not query.includes(entry):
-        return False
-    if query.filter == "errors" and not entry.error:
-        return False
-    return query.matches(entry.message, entry.unit, entry.identifier)
-
-
-def view_counts(entries: Iterable[LogEntry], query: Query) -> dict[str, int]:
-    """How many records each view would show for the current query."""
-    counts = {key: 0 for key, _label, _icon in VIEWS}
-    for entry in entries:
-        if not entry_matches(entry, query):
-            continue
-        counts["all"] += 1
-        for view in classify_entry(entry).views:
-            if view in counts:
-                counts[view] += 1
-    return counts
 
 
 def entry_identity(entry: LogEntry) -> tuple[Any, ...]:

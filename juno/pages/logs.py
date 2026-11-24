@@ -9,12 +9,12 @@ from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, ListEmptyState  # noqa: E402
 
 from ..derive import pattern_occurrences  # noqa: E402
-from ..model import LogPattern, Query, Snapshot, view_counts  # noqa: E402
+from ..model import LogPattern, Query, Snapshot  # noqa: E402
 from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
                        is_narrow, pill, row, select_list, table_rows, text,
                        widen_limit)
 from ..states import (HeaderAction, cap_note, header_subtitle, pattern_caption,  # noqa: E402
-                      pattern_metric_line, query_window_label, view_label)
+                      pattern_metric_line, query_window_label)
 from .base import Page, busy, copy_details_action, note, refresh_action  # noqa: E402
 
 PATTERN_LIMIT = 40
@@ -116,11 +116,6 @@ class LogsPage(Page):
         caption = pattern_caption(len(items), occurrences, top)
         if caption:
             section.append(text(caption, "caption", muted=True))
-        if query.view != "all":
-            section.append(text("View: %s · %d entries in this window" %
-                                (view_label(query.view),
-                                 view_counts(snapshot.logs, query)[query.view]),
-                                "caption", muted=True))
         if query.range != "all" or query.boot_id:
             section.append(text(query_window_label(query), "caption", muted=True))
         section.append(select_list(

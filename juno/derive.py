@@ -270,12 +270,11 @@ def scope_snapshot(snapshot: Snapshot, query) -> Snapshot:
     """Apply one composed query to the log-derived views of a snapshot.
 
     The collector already narrows its reads on the direct path; scoping here
-    makes the helper path and every client-side range, boot or view change obey
-    the same query. When the window selects everything, the very same snapshot
-    is returned and no derivation work happens.
+    makes the helper path and every client-side range or boot change obey the
+    same query. When the window selects everything, the very same snapshot is
+    returned and no derivation work happens.
     """
-    logs = [entry for entry in snapshot.logs
-            if query.includes(entry) and query.matches_view(entry)]
+    logs = [entry for entry in snapshot.logs if query.includes(entry)]
     if logs == snapshot.logs:
         return snapshot
     return replace(snapshot, logs=logs,

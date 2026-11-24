@@ -72,8 +72,6 @@
 /* A closed section only shows its header; cancel the card's lower inset so it
    does not leave a strip of empty space under the single row. */
 .juno-collapsible.juno-collapsed { margin-bottom: -10px; }
-/* The generic offset cancels a card's lower inset; the sidebar has none. */
-.juno-sidebar-views.juno-collapsed { margin-bottom: 0; }
 
 /* Status hints on our own rows. */
 .juno-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background: @luma_muted; }

@@ -71,9 +71,6 @@ def maybe_screenshot(window: JunoWindow) -> None:
     boot = os.environ.get("JUNO_BOOT")
     if boot:
         window._set_boot(boot)
-    view = os.environ.get("JUNO_VIEW")
-    if view:
-        window._set_view(view)
     wanted = os.environ.get("JUNO_SELECT")
     if wanted:
         page = next(p for p in PAGES if p.key == window.place)
