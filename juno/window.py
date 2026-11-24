@@ -620,8 +620,10 @@ class JunoWindow(AppWindow):
         self._clear_lookup()
         self._balance_chrome()
         if (previous is not None and isinstance(previous.data, LogPattern) and
-                self.query.predicate("template") is not None):
-            self.query = self.query.without_predicates("template", "unit")
+                (self.query.predicate("template") is not None or
+                 self.query.predicate("message_id") is not None)):
+            self.query = self.query.without_predicates(
+                "template", "message_id", "unit")
         if self.detail_page is not None and self.trail.back():
             return
         self._render()
@@ -647,9 +649,13 @@ class JunoWindow(AppWindow):
         self._note_activity()
 
     def _pattern_query(self, pattern: LogPattern) -> Query:
-        return (self.query
-                .with_predicate("unit", pattern.unit, match="exact")
-                .with_predicate("template", pattern.template, match="exact"))
+        """A stable ID narrows translated variants; text is the fallback."""
+        query = (self.query
+                 .without_predicates("unit", "template", "message_id")
+                 .with_predicate("unit", pattern.unit, match="exact"))
+        if pattern.key_method == "id" and pattern.key:
+            return query.with_predicate("message_id", pattern.key)
+        return query.with_predicate("template", pattern.template, match="exact")
 
     def filter_pattern(self, pattern: LogPattern) -> None:
         """Narrow every entry view to one global pattern without breaking grouping."""
@@ -677,7 +683,7 @@ class JunoWindow(AppWindow):
             self._drill_return = (self.place, self.selected,
                                   self.query.text, self.query.filter)
         self.query = self.query.without_predicates(
-            "unit", "template", "identifier").with_text("").with_filter("all")
+            "unit", "template", "message_id", "identifier").with_text("").with_filter("all")
         for predicate in predicates:
             self.query = self.query.with_predicate(
                 predicate.field, predicate.value, match=predicate.match)
@@ -693,7 +699,7 @@ class JunoWindow(AppWindow):
         key, item, text, filter_key = self._drill_return
         self._drill_return = None
         self.query = (self.query
-                      .without_predicates("unit", "template", "identifier")
+                      .without_predicates("unit", "template", "message_id", "identifier")
                       .with_text(text).with_filter(filter_key))
         self._note_activity()
         self.show_place(key)

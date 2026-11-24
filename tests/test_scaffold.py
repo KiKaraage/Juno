@@ -288,6 +288,13 @@ class ScaffoldTests(unittest.TestCase):
                           else "unit_details_action()",
                           (ROOT / ("juno/pages/%s.py" % name)).read_text(), name)
 
+    def test_stable_grouping_key_is_visible_in_details(self):
+        source = (ROOT / "juno/pages/logs.py").read_text()
+        self.assertIn('("Grouped by", "MESSAGE_ID" if stable', source)
+        self.assertIn('("Message ID", pattern.key)', source)
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn('if pattern.key_method == "id" and pattern.key:', shell)
+
     def test_range_presets_cover_boot_and_recent_days(self):
         source = (ROOT / "juno/model.py").read_text()
         for key in ('"all"', '"15m"', '"1h"', '"today"', '"yesterday"',

@@ -46,7 +46,7 @@ def query_window_label(query: Query) -> str:
 
 def predicate_label(query: Query) -> str:
     """A short name for the active drill-down, used by the bar chip."""
-    pattern = query.predicate("template")
+    pattern = query.predicate("template") or query.predicate("message_id")
     if pattern is not None:
         return "Pattern: " + pattern.value
     unit = query.predicate("unit")

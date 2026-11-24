@@ -93,8 +93,21 @@ def template_of(message: str) -> str:
     return text or "(empty)"
 
 
-def _pattern_key(entry: LogEntry) -> tuple[str, str]:
-    return (entry.unit or entry.identifier or "system", template_of(entry.message))
+def stable_message_id(entry: LogEntry) -> str:
+    """MESSAGE_ID as captured from the journal, empty when not supplied."""
+    for key, value in entry.fields.items():
+        if key.upper() == "MESSAGE_ID" and value:
+            return value
+    return ""
+
+
+def pattern_identity(entry: LogEntry) -> tuple[str, str, str]:
+    """Group on a supplied MESSAGE_ID first, else on the template text."""
+    unit = entry.unit or entry.identifier or "system"
+    message_id = stable_message_id(entry)
+    if message_id:
+        return ("id", unit, message_id)
+    return ("text", unit, template_of(entry.message))
 
 
 def _pattern_sort(pattern: LogPattern):
@@ -112,19 +125,22 @@ def _member_keys(entries: Iterable[LogEntry]) -> tuple[str, ...]:
 
 
 def build_patterns(logs: Iterable[LogEntry]) -> list[LogPattern]:
-    groups: dict[tuple[str, str], list[LogEntry]] = {}
+    groups: dict[tuple[str, str, str], list[LogEntry]] = {}
     for entry in logs:
-        groups.setdefault(_pattern_key(entry), []).append(entry)
-    return sorted(
-        (LogPattern(
-            template=template, unit=unit, count=len(items),
+        groups.setdefault(pattern_identity(entry), []).append(entry)
+    result = []
+    for (method, unit, key), items in groups.items():
+        representative = min(items, key=lambda e: (
+            -len(e.message), -e.t, repr(entry_identity(e))))
+        sample = representative.message
+        result.append(LogPattern(
+            template=template_of(sample), unit=unit, count=len(items),
             errors=sum(1 for e in items if e.error),
             first_seen=min(e.t for e in items), last_seen=max(e.t for e in items),
-            sample=max(items, key=lambda e: len(e.message)).message,
-            member_keys=_member_keys(items),
-        ) for (unit, template), items in groups.items()),
-        key=_pattern_sort,
-    )
+            sample=sample, member_keys=_member_keys(items),
+            key=key if method == "id" else "", key_method=method,
+        ))
+    return sorted(result, key=_pattern_sort)
 
 
 def pattern_occurrences(pattern: LogPattern,
@@ -140,7 +156,12 @@ def pattern_occurrences(pattern: LogPattern,
         by_key = {repr(entry_identity(entry)): entry for entry in logs}
         shown = [by_key[key] for key in pattern.member_keys if key in by_key]
         return shown, pattern.count
-    matched = [entry for entry in logs if _pattern_key(entry) == (pattern.unit, pattern.template)]
+    if pattern.key_method == "id" and pattern.key:
+        matched = [entry for entry in logs
+                   if pattern_identity(entry) == ("id", pattern.unit, pattern.key)]
+    else:
+        matched = [entry for entry in logs
+                   if pattern_identity(entry) == ("text", pattern.unit, pattern.template)]
     return sorted(matched, key=_entry_order)[:PATTERN_MEMBER_LIMIT], pattern.count
 
 
@@ -368,6 +389,9 @@ class _PatternGroup:
     sample: str = ""
     sample_canon: tuple = ()
     sample_ident: tuple | None = None
+    template: str = ""
+    key: str = ""
+    method: str = "text"
     members: dict[tuple, tuple[float, str, bool]] = field(default_factory=dict)
 
 
@@ -385,7 +409,7 @@ class DerivedViews:
 
     def reset(self) -> None:
         self._entries: dict[tuple, LogEntry] = {}
-        self._pattern_keys: dict[tuple, tuple[str, str]] = {}
+        self._pattern_keys: dict[tuple, tuple[str, str, str]] = {}
         self._groups: dict[tuple[str, str], _PatternGroup] = {}
         self._timeline: dict[tuple, list[TimelineEvent]] = {}
         self._connectivity: dict[tuple, Connectivity] = {}
@@ -428,9 +452,12 @@ class DerivedViews:
         if ident in self._entries:
             return
         self._entries[ident] = entry
-        key = _pattern_key(entry)
+        key = pattern_identity(entry)
         self._pattern_keys[ident] = key
-        group = self._groups.setdefault(key, _PatternGroup())
+        group = self._groups.get(key)
+        if group is None:
+            group = _PatternGroup(method=key[0], key=key[2] if key[0] == "id" else "")
+            self._groups[key] = group
         group.members[ident] = (entry.t, entry.message, entry.error)
         group.count += 1
         group.errors += int(entry.error)
@@ -444,6 +471,7 @@ class DerivedViews:
                 (len(entry.message) == len(group.sample) and canon < group.sample_canon)):
             group.sample, group.sample_canon, group.sample_ident = (
                 entry.message, canon, ident)
+            group.template = template_of(group.sample)
         self._timeline[ident] = timeline_for_entry(entry)
         self._connectivity[ident] = connectivity_for_entry(entry)
         self._security[ident] = security_for_entry(entry)
@@ -479,6 +507,7 @@ class DerivedViews:
         group.sample_ident = best_ident
         group.sample_canon = ((-group.members[best_ident][0], repr(best_ident))
                               if best_ident is not None else ())
+        group.template = template_of(group.sample)
 
     def _result(self, name: str, build):
         if name not in self._cache:
@@ -491,14 +520,15 @@ class DerivedViews:
 
     def _build_patterns(self) -> list[LogPattern]:
         result = []
-        for (unit, template), group in self._groups.items():
+        for (_method, unit, _key), group in self._groups.items():
             ordered = sorted(group.members.items(),
                              key=lambda pair: (-pair[1][0], repr(pair[0])))
             keys = tuple(repr(ident) for ident, _ in ordered[:PATTERN_MEMBER_LIMIT])
-            result.append(LogPattern(template=template, unit=unit, count=group.count,
-                                     errors=group.errors, first_seen=group.first,
-                                     last_seen=group.last, sample=group.sample,
-                                     member_keys=keys))
+            result.append(LogPattern(template=group.template, unit=unit,
+                                     count=group.count, errors=group.errors,
+                                     first_seen=group.first, last_seen=group.last,
+                                     sample=group.sample, member_keys=keys,
+                                     key=group.key, key_method=group.method))
         return sorted(result, key=_pattern_sort)
 
     @property

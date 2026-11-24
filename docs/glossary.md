@@ -150,7 +150,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | `__CURSOR` | An opaque, portable marker for one journal position. Juno validates it before use and drops it on boot change. |
 | `__REALTIME_TIMESTAMP` | Wall-clock time in microseconds since the epoch. |
 | priority | Syslog severity from 0 (emergency) to 7 (debug). Priority 3 or lower counts as an error in Juno. |
-| `MESSAGE_ID` | A stable identifier for a message type when the emitter supplies one. |
+| `MESSAGE_ID` | A stable identifier for a message type when the emitter supplies one. Juno's primary grouping key; without it, grouping falls back to the template text and says so in details. |
 | field allow-list | The explicit `JOURNAL_FIELDS` list passed with `--output-fields=`. It bounds how much the journal returns. |
 | journal tail | A bounded recent read using `-n` plus a byte budget. Juno samples the tail instead of reading a whole boot. |
 | `--after-cursor` | Reads only entries newer than a stored cursor. This is how an incremental refresh avoids rereading history. |

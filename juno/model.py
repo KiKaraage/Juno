@@ -480,6 +480,9 @@ class LogPattern:
     They let the details view show real occurrences without retaining another
     copy of each record; the full and folded derive paths build them the same
     way. Fixtures without references fall back to a key match over the logs.
+    ``key_method`` names the grouping basis: a supplied MESSAGE_ID is stable
+    across locales and numbering, otherwise the template text is the honest
+    fallback. ``template`` is always a representative sample, not the key.
     """
     template: str
     unit: str
@@ -489,6 +492,8 @@ class LogPattern:
     last_seen: float = 0.0
     sample: str = ""
     member_keys: tuple[str, ...] = ()
+    key: str = ""                      # MESSAGE_ID when the emitter supplied one
+    key_method: str = "text"           # id | text
 
     @property
     def ratio(self) -> float:

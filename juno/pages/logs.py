@@ -184,14 +184,22 @@ class LogsPage(Page):
         body.append(text(selected.title, "title-2", wrap=True))
         if pattern is None:
             return body
+        stable = pattern.key_method == "id" and bool(pattern.key)
         body.append(Card(child=facts([
             ("Unit", pattern.unit),
+            ("Grouped by", "MESSAGE_ID" if stable else "Message template"),
+            *([("Message ID", pattern.key)] if stable else []),
             ("Occurrences", pattern.count),
             ("Errors", pattern.errors),
             ("Error ratio", "%.0f%%" % (pattern.ratio * 100)),
             ("First seen", format_time(pattern.first_seen)),
             ("Last seen", format_time(pattern.last_seen)),
         ])))
+        body.append(text(
+            "A supplied message ID keeps translated and renumbered variants "
+            "in one group." if stable else
+            "No message ID was supplied, so the message text is the grouping key.",
+            "caption", muted=True, wrap=True))
         shown, total = pattern_occurrences(pattern, snapshot.logs)
         section = column(6)
         section.append(heading("Occurrences in this window", total))

@@ -12,7 +12,8 @@ from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, app_predicates,  # noq
                          build_connectivity, build_patterns, build_security,
                          build_timeline, classify_units, entry_matches, extract_after,
                          field_values, lifecycle_bucket, pattern_occurrences,
-                         started_in_boot, template_of, unit_for_entry, unit_predicates)
+                         pattern_identity, stable_message_id, started_in_boot,
+                         template_of, unit_for_entry, unit_predicates)
 from juno.model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, LogEntry,  # noqa: E402
                         LogPattern, Query, Unit, entry_identity, find_entry, merge_logs)
 
@@ -243,6 +244,61 @@ class PredicateTests(unittest.TestCase):
                  .with_filter("errors"))
         self.assertTrue(entry_matches(log, query))
         self.assertFalse(entry_matches(log, query.with_filter("all").with_text("wifi")))
+
+
+class StableKeyTests(unittest.TestCase):
+    @staticmethod
+    def identified(t: float, message: str) -> LogEntry:
+        return LogEntry(t=t, unit="unit.service", priority=6, message=message,
+                        cursor="id-%s" % t,
+                        fields={"MESSAGE_ID": "d9f4a4b6"})
+
+    def test_message_id_groups_translated_and_renumbered_variants(self):
+        logs = [self.identified(1, "Falló al conectar 42"),
+                self.identified(2, "Failed to connect 961")]
+        patterns = build_patterns(logs)
+        self.assertEqual(len(patterns), 1)
+        self.assertEqual(patterns[0].key, "d9f4a4b6")
+        self.assertEqual(patterns[0].key_method, "id")
+        self.assertEqual(patterns[0].count, 2)
+
+    def test_groups_without_an_id_keep_the_template_key(self):
+        logs = [LogEntry(t=1, unit="u", priority=6, message="Failed for 1"),
+                LogEntry(t=2, unit="u", priority=6, message="Started with 2")]
+        patterns = build_patterns(logs)
+        self.assertEqual(len(patterns), 2)
+        self.assertTrue(all(p.key_method == "text" and p.key == "" for p in patterns))
+        self.assertTrue(all(template_of(e.message) == p.template
+                            for p, e in zip(patterns, logs)))
+
+    def test_occurrences_fall_back_to_the_message_id(self):
+        logs = [self.identified(1, "One variant"), self.identified(2, "Another")]
+        pattern = build_patterns(logs)[0]
+        fixture_style = LogPattern(template=pattern.template, unit=pattern.unit,
+                                   count=2, key=pattern.key, key_method="id")
+        shown, total = pattern_occurrences(fixture_style, logs)
+        self.assertEqual([e.t for e in shown], [2.0, 1.0])
+        self.assertEqual(total, 2)
+
+    def test_folded_patterns_match_a_full_build_with_stable_keys(self):
+        logs = [self.identified(1, "One"), self.identified(2, "Two"),
+                LogEntry(t=3, unit="u", priority=6, message="Plain 12")]
+        views = DerivedViews()
+        self.assertTrue(views.update(logs))
+        self.assertEqual(views.patterns, build_patterns(logs))
+        grown = list(logs) + [self.identified(4, "Three"),
+                              LogEntry(t=5, unit="u", priority=6, message="Plain 13")]
+        self.assertTrue(views.update(grown))
+        self.assertEqual(views.patterns, build_patterns(grown))
+
+    def test_identity_names_which_key_was_used(self):
+        identified = self.identified(1, "Anything")
+        plain = LogEntry(t=2, unit="u", priority=6, message="Anything")
+        self.assertEqual(pattern_identity(identified),
+                         ("id", "unit.service", "d9f4a4b6"))
+        self.assertEqual(pattern_identity(plain), ("text", "u", "Anything"))
+        self.assertEqual(stable_message_id(identified), "d9f4a4b6")
+        self.assertEqual(stable_message_id(plain), "")
 
 
 class DrillDownTests(unittest.TestCase):
