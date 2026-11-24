@@ -11,13 +11,13 @@ from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, ListEmptyState  # noqa: E402
 
 from ..derive import LIFECYCLE_BUCKETS, classify_units  # noqa: E402
-from ..model import Snapshot, Unit  # noqa: E402
+from ..model import Query, Snapshot, Unit  # noqa: E402
 from ..states import HeaderAction, cap_note, header_subtitle  # noqa: E402
 from ..widgets import (Item, cap_footer, card_grid, collapsible_section,  # noqa: E402
                        column, fact_line, facts, format_time, heading, is_narrow,
                        item_row, pill, row, select_list, stat_cell, table_rows, text,
                        widen_limit)
-from .base import Page, copy_details_action, matches, note, refresh_action  # noqa: E402
+from .base import Page, copy_details_action, note, refresh_action  # noqa: E402
 
 INVENTORY_LIMIT = 32
 
@@ -60,24 +60,24 @@ class UnitsPage(Page):
             return unit.failing
         return True
 
-    def filtered_units(self, snapshot: Snapshot, query: str = "",
-                       filter: str = "all") -> list[Unit]:
+    def filtered_units(self, snapshot: Snapshot,
+                       query: Query = Query()) -> list[Unit]:
         result = []
         for unit in snapshot.units:
-            if not self._keep(unit, filter):
+            if not self._keep(unit, query.filter):
                 continue
-            if not matches(query, unit.name, unit.description, unit.active_state,
-                           unit.load_state, unit.enabled):
+            if not query.matches(unit.name, unit.description, unit.active_state,
+                                 unit.load_state, unit.enabled):
                 continue
             result.append(unit)
         return result
 
-    def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
+    def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
         return [Item("unit", unit.scope + ":" + unit.name, unit.name,
                      unit.description, unit.active_state, self._tone(unit))
-                for unit in self.filtered_units(snapshot, query, filter)]
+                for unit in self.filtered_units(snapshot, query)]
 
-    def render(self, snapshot: Snapshot, query: str, filter: str,
+    def render(self, snapshot: Snapshot, query: Query,
                selected: Item | None) -> Gtk.Widget:
         page = column(14)
         page.set_margin_start(24)
@@ -116,7 +116,7 @@ class UnitsPage(Page):
                       format_time(u.state_change_ts)] for u in top]))
             page.append(Card(child=section))
 
-        units = self.filtered_units(snapshot, query, filter)
+        units = self.filtered_units(snapshot, query)
         grouped = classify_units(units)
         for key, title in LIFECYCLE_BUCKETS:
             bucket = grouped[key]

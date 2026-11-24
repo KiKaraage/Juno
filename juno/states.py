@@ -18,7 +18,7 @@ LOG_SOURCE_NAMES = frozenset({"journalctl", "*.log files"})
 def _clock(timestamp: float) -> str:
     if not timestamp:
         return "—"
-    return datetime.datetime.fromtimestamp(timestamp).strftime("%m-%d %H:%M")
+    return datetime.datetime.fromtimestamp(timestamp).strftime("%m-%d %H:%M:%S")
 
 
 def boot_range_label(boot: BootRange, current_boot_id: str = "") -> str:

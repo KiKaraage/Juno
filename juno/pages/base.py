@@ -8,7 +8,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
-from ..model import Snapshot  # noqa: E402
+from ..model import Query, Snapshot  # noqa: E402
 from ..states import HeaderAction, empty_text, log_unavailable  # noqa: E402
 from ..widgets import Item  # noqa: E402
 
@@ -65,7 +65,7 @@ class Page(ABC):
     filters: tuple[tuple[str, str, str], ...] = FILTERS
 
     @abstractmethod
-    def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
+    def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
         """Selectable items for this place, already filtered."""
 
     def header(self, snapshot: Snapshot, selected: Item | None
@@ -74,7 +74,7 @@ class Page(ABC):
         return "", ()
 
     @abstractmethod
-    def render(self, snapshot: Snapshot, query: str, filter: str,
+    def render(self, snapshot: Snapshot, query: Query,
                selected: Item | None) -> Gtk.Widget:
         """The island's content for this place."""
 

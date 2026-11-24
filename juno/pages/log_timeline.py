@@ -8,12 +8,13 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card  # noqa: E402
 
-from ..model import (LogEntry, Snapshot, entry_copy_text, entry_identity,  # noqa: E402
-                     find_entry, format_full_time)
-from ..states import HeaderAction, cap_note, header_subtitle  # noqa: E402
+from ..model import (LogEntry, Query, Snapshot, entry_copy_text,  # noqa: E402
+                     entry_identity, find_entry, format_full_time)
+from ..states import (HeaderAction, cap_note, header_subtitle,  # noqa: E402
+                      query_window_label)
 from ..widgets import (Item, cap_footer, collapsible_section, column, facts,  # noqa: E402
                        format_time, heading, pill, row, select_list, text, widen_limit)
-from .base import Page, busy, copy_details_action, matches, note, refresh_action  # noqa: E402
+from .base import Page, busy, copy_details_action, note, refresh_action  # noqa: E402
 
 TIMELINE_CAP = 24
 
@@ -34,19 +35,20 @@ class LogsTimelinePage(Page):
         return subtitle, (refresh_action(), copy_details_action(selected is not None))
 
     @classmethod
-    def _filtered(cls, snapshot: Snapshot, query: str = "",
-                  filter: str = "all") -> list[LogEntry]:
+    def _filtered(cls, snapshot: Snapshot,
+                  query: Query = Query()) -> list[LogEntry]:
         return [entry for entry in snapshot.logs
-                if not (filter == "errors" and not entry.error)
-                and matches(query, entry.message, entry.unit, entry.identifier)]
+                if query.includes(entry)
+                and not (query.filter == "errors" and not entry.error)
+                and query.matches(entry.message, entry.unit, entry.identifier)]
 
     @staticmethod
     def entry_item(entry: LogEntry) -> Item:
         return Item("entry", repr(entry_identity(entry)), entry.message, entry.unit,
                     format_time(entry.t), entry.tone)
 
-    def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
-        return [self.entry_item(entry) for entry in self._filtered(snapshot, query, filter)]
+    def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
+        return [self.entry_item(entry) for entry in self._filtered(snapshot, query)]
 
     @staticmethod
     def _entry_row(entry: LogEntry) -> Gtk.Widget:
@@ -75,9 +77,9 @@ class LogsTimelinePage(Page):
         if window:
             window.select(item)
 
-    def render(self, snapshot: Snapshot, query: str, filter: str,
+    def render(self, snapshot: Snapshot, query: Query,
                selected: Item | None) -> Gtk.Widget:
-        entries = self._filtered(snapshot, query, filter)
+        entries = self._filtered(snapshot, query)
         items = [self.entry_item(entry) for entry in entries]
         limit = self._limits.get("logs-timeline-entries", TIMELINE_CAP)
         shown = items[:limit]
@@ -105,6 +107,8 @@ class LogsTimelinePage(Page):
         section.append(heading_line)
         section.append(text("Newest first, from a bounded read window.",
                             "caption", muted=True))
+        if query.range != "all" or query.boot_id:
+            section.append(text(query_window_label(query), "caption", muted=True))
         section.append(select_list(
             shown, self._pick, selected, render_item, label="Log entries",
             key="logs-timeline-entries", empty_text=note("entries", snapshot)))

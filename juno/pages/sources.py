@@ -7,11 +7,11 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 from luma_appkit import Card  # noqa: E402
 
-from ..model import Snapshot, SourceStatus  # noqa: E402
+from ..model import Query, Snapshot, SourceStatus  # noqa: E402
 from ..states import HeaderAction, header_subtitle, redaction_note  # noqa: E402
 from ..widgets import (Item, column, facts, format_seconds,  # noqa: E402
                        heading, pill, row, select_list, text)
-from .base import Page, busy, copy_details_action, matches, note, refresh_action  # noqa: E402
+from .base import Page, busy, copy_details_action, note, refresh_action  # noqa: E402
 
 
 class SourcesPage(Page):
@@ -42,16 +42,16 @@ class SourcesPage(Page):
         age = max(0, (snapshot.taken or 0) - status.sampled_at)
         return format_seconds(age)
 
-    def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
+    def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
         result = []
         for status in snapshot.sources:
-            if filter == "running" and not status.ok:
+            if query.filter == "running" and not status.ok:
                 continue
-            if filter == "errors" and status.ok:
+            if query.filter == "errors" and status.ok:
                 continue
-            if filter == "attention" and status.ok:
+            if query.filter == "attention" and status.ok:
                 continue
-            if not matches(query, status.name, status.detail, status.mode):
+            if not query.matches(status.name, status.detail, status.mode):
                 continue
             age = self._sample_age(snapshot, status)
             meta = status.mode.title() + (" · cached" if status.cached else "")
@@ -61,7 +61,7 @@ class SourcesPage(Page):
                                meta, self._tone(status)))
         return result
 
-    def render(self, snapshot: Snapshot, query: str, filter: str,
+    def render(self, snapshot: Snapshot, query: Query,
                selected: Item | None) -> Gtk.Widget:
         page = column(14)
         page.set_margin_start(24)
@@ -91,7 +91,7 @@ class SourcesPage(Page):
 
         section = column(6)
         section.append(heading("Providers"))
-        section.append(select_list(self.items(snapshot, query, filter), self._pick,
+        section.append(select_list(self.items(snapshot, query), self._pick,
                                    selected, self._source_row, label="Sources",
                                    key="sources-list", empty_text=note("list", snapshot)))
         page.append(Card(child=section))

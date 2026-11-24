@@ -8,14 +8,14 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, ProgressLine  # noqa: E402
 
-from ..model import Resource, Snapshot  # noqa: E402
+from ..model import Query, Resource, Snapshot  # noqa: E402
 from ..states import HeaderAction, header_subtitle, health_progress_tone  # noqa: E402
 from ..widgets import (Item, card_grid, column, fact_line,  # noqa: E402
                        fact_table, facts, format_bytes, format_duration, format_ns,
                        format_seconds, format_time, heading, is_narrow, leader,
                        leader_header, leader_widths, page_header, pill, row,
                        select_list, show_more, spark, stat_cell, text)
-from .base import Page, copy_details_action, matches, note, refresh_action  # noqa: E402
+from .base import Page, copy_details_action, note, refresh_action  # noqa: E402
 
 LEADER_LIMIT = 5
 
@@ -45,14 +45,14 @@ class OverviewPage(Page):
         subtitle = header_subtitle("overview", snapshot)
         return subtitle, (refresh_action(), copy_details_action(selected is not None))
 
-    def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
+    def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
         result = []
         for resource in snapshot.resources:
             item = Item("unit", resource.unit, resource.unit, resource.slice,
                         format_ns(resource.cpu_total_ns), self._tone(resource))
-            if not self._keep(item, filter, resource, snapshot):
+            if not self._keep(item, query.filter, resource, snapshot):
                 continue
-            if matches(query, item.title, item.subtitle, item.meta):
+            if query.matches(item.title, item.subtitle, item.meta):
                 result.append(item)
         return result[:12]
 
@@ -74,7 +74,7 @@ class OverviewPage(Page):
             return bool(unit and (unit.failing or unit.restarting))
         return True
 
-    def render(self, snapshot: Snapshot, query: str, filter: str,
+    def render(self, snapshot: Snapshot, query: Query,
                selected: Item | None) -> Gtk.Widget:
         from ..window import active_window
         window = active_window()
@@ -96,7 +96,7 @@ class OverviewPage(Page):
             ranked = sorted(snapshot.resources, key=metric, reverse=True)
             if not ranked:
                 continue
-            matching = [r for r in ranked if matches(query, r.unit, r.slice)]
+            matching = [r for r in ranked if query.matches(r.unit, r.slice)]
             top = matching[:LEADER_LIMIT]
             peak = max((metric(r) for r in matching), default=0) or 1
             remaining = len(matching) - len(top)
@@ -149,7 +149,7 @@ class OverviewPage(Page):
             window.open_metric_page(key)
 
     @classmethod
-    def _table_page(cls, snapshot: Snapshot, query: str, key: str,
+    def _table_page(cls, snapshot: Snapshot, query: Query, key: str,
                     selected: Item | None) -> Gtk.Widget:
         definition = next((m for m in LEADER_METRICS if m[0] == key), None)
         page = column(14)
@@ -168,7 +168,7 @@ class OverviewPage(Page):
             return page
         _key, title, metric, label, peak_of = definition
         ranked = sorted(snapshot.resources, key=metric, reverse=True)
-        matching = [r for r in ranked if matches(query, r.unit, r.slice)]
+        matching = [r for r in ranked if query.matches(r.unit, r.slice)]
         peak = max((metric(r) for r in matching), default=0) or 1
         section = column(6)
         section.append(heading(title, len(matching)))

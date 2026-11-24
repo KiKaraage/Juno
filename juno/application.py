@@ -64,6 +64,13 @@ def maybe_screenshot(window: JunoWindow) -> None:
     place = os.environ.get("JUNO_PLACE")
     if place:
         window.show_place(place)
+    # Dev-only: capture a scoped read without clicking through the bar panels.
+    scope = os.environ.get("JUNO_RANGE")
+    if scope:
+        window._set_range(scope)
+    boot = os.environ.get("JUNO_BOOT")
+    if boot:
+        window._set_boot(boot)
     wanted = os.environ.get("JUNO_SELECT")
     if wanted:
         page = next(p for p in PAGES if p.key == window.place)

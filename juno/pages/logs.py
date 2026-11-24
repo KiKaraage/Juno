@@ -9,13 +9,13 @@ from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, ListEmptyState  # noqa: E402
 
 from ..derive import pattern_occurrences  # noqa: E402
-from ..model import LogPattern, Snapshot  # noqa: E402
+from ..model import LogPattern, Query, Snapshot  # noqa: E402
 from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
                        is_narrow, pill, row, select_list, table_rows, text,
                        widen_limit)
 from ..states import (HeaderAction, cap_note, header_subtitle, pattern_caption,  # noqa: E402
-                      pattern_metric_line)
-from .base import Page, busy, copy_details_action, matches, note, refresh_action  # noqa: E402
+                      pattern_metric_line, query_window_label)
+from .base import Page, busy, copy_details_action, note, refresh_action  # noqa: E402
 
 PATTERN_LIMIT = 40
 EVENT_LIMIT = 16
@@ -53,16 +53,16 @@ class LogsPage(Page):
             return "warn"
         return "good"
 
-    def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
+    def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
         result = []
         for pattern in snapshot.patterns:
-            if filter == "errors" and not pattern.errors:
+            if query.filter == "errors" and not pattern.errors:
                 continue
-            if filter == "attention" and pattern.ratio <= 0.5:
+            if query.filter == "attention" and pattern.ratio <= 0.5:
                 continue
-            if filter == "running":
+            if query.filter == "running":
                 continue
-            if not matches(query, pattern.template, pattern.unit):
+            if not query.matches(pattern.template, pattern.unit):
                 continue
             result.append(Item("pattern", pattern.template, pattern.template,
                                pattern.unit, "%d×" % pattern.count,
@@ -87,7 +87,7 @@ class LogsPage(Page):
         body.append(metrics)
         return body
 
-    def render(self, snapshot: Snapshot, query: str, filter: str,
+    def render(self, snapshot: Snapshot, query: Query,
                selected: Item | None) -> Gtk.Widget:
         page = column(14)
         page.set_margin_start(24)
@@ -95,7 +95,7 @@ class LogsPage(Page):
         page.set_margin_top(24)
         page.set_margin_bottom(96)
 
-        items = self.items(snapshot, query, filter)
+        items = self.items(snapshot, query)
         patterns = [item.data for item in items if isinstance(item.data, LogPattern)]
         occurrences = sum(pattern.count for pattern in patterns)
         top = max((pattern.count for pattern in patterns), default=0)
@@ -116,6 +116,8 @@ class LogsPage(Page):
         caption = pattern_caption(len(items), occurrences, top)
         if caption:
             section.append(text(caption, "caption", muted=True))
+        if query.range != "all" or query.boot_id:
+            section.append(text(query_window_label(query), "caption", muted=True))
         section.append(select_list(
             shown_items, self._pick, selected, render_item, label="Log patterns",
             key="logs-patterns", empty_text=note("patterns", snapshot)))
@@ -124,8 +126,7 @@ class LogsPage(Page):
         page.append(Card(child=section))
 
         matching_events = [event for event in snapshot.timeline
-                           if not query or matches(query, event.label,
-                                                   event.unit, event.detail)]
+                           if query.matches(event.label, event.unit, event.detail)]
         event_limit = self._limits.get("logs-events", EVENT_LIMIT)
         shown_events = matching_events[:event_limit]
         event_footer = cap_footer(
@@ -138,6 +139,8 @@ class LogsPage(Page):
         if busy():
             highlights_heading.append(pill("Refreshing", "busy"))
         timeline.append(highlights_heading)
+        if query.range != "all" or query.boot_id:
+            timeline.append(text(query_window_label(query), "caption", muted=True))
         events = column(6)
         for event in shown_events:
             line = row(10)

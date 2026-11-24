@@ -26,12 +26,14 @@ from luma_appkit import (  # noqa: E402
 
 from . import APP_ID  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
+from .derive import BOOT_RANGE_LIMIT, boot_ranges, scope_snapshot  # noqa: E402
 from .host_client import collect_via_helper, with_helper_status  # noqa: E402
-from .model import (RANGE_PRESETS, Redaction, Snapshot, entry_copy_text,  # noqa: E402
-                    find_entry, range_window)
+from .model import (RANGE_PRESETS, BootRange, Query, Redaction, Snapshot,  # noqa: E402
+                    entry_copy_text, find_entry)
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
+from .states import boot_range_label, cap_note  # noqa: E402
 from .pages.apps import AppsPage  # noqa: E402
 from .pages.base import Page  # noqa: E402
 from .pages.log_timeline import LogsTimelinePage  # noqa: E402
@@ -90,14 +92,13 @@ class JunoWindow(AppWindow):
         self._poll_source: int | None = None
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="juno-io")
         self.collector = Collector()
-        self.snapshot: Snapshot = load_fixture()
+        self.raw_snapshot: Snapshot = load_fixture()
+        self.query = Query()
+        self.snapshot: Snapshot = scope_snapshot(self.raw_snapshot, self.query)
         self.place = PAGES[0].key
         self.trail = NavigationTrail(
             Place(self.place, PAGES[0].title), on_change=self._trail_changed)
         self.selected: Item | None = None
-        self.query = ""
-        self.filter = "all"
-        self.range = "all"
         self.metric_page: str | None = None
         self.detail_page: tuple[str, str] | None = None
         self.redaction = Redaction()
@@ -202,16 +203,16 @@ class JunoWindow(AppWindow):
     def _make_foot(self) -> SidebarFoot:
         """The search/filter foot belongs to the current place."""
         page = next(p for p in PAGES if p.key == self.place)
-        if self.filter not in {f[0] for f in page.filters}:
-            self.filter = "all"
+        if self.query.filter not in {f[0] for f in page.filters}:
+            self.query = self.query.with_filter("all")
         foot = SidebarFoot(
             search="Search", on_search=self._search,
-            filters=page.filters, filter=self.filter, on_filter=self._filter,
+            filters=page.filters, filter=self.query.filter, on_filter=self._filter,
             add=("Refresh", "refresh-cw", lambda: self.refresh(force=True)),
         )
         foot.set_name("juno-foot")
-        if self.query and foot.entry is not None:
-            foot.entry.set_text(self.query)
+        if self.query.text and foot.entry is not None:
+            foot.entry.set_text(self.query.text)
         return foot
 
     def _rebuild_foot(self) -> None:
@@ -240,8 +241,8 @@ class JunoWindow(AppWindow):
     # -- rendering ---------------------------------------------------------
 
     def _render(self, *, refresh: bool = False) -> None:
-        key = (self.place, self.query, self.filter, self.range, self._drawn_tier,
-               self.metric_page, self.detail_page,
+        key = (self.place, self.query, self._drawn_tier, self.metric_page,
+               self.detail_page,
                (self.selected.kind, self.selected.key) if self.selected else None)
         if (refresh and key == self._render_key and
                 self.snapshot.visible_equal(self._rendered_snapshot, scope=self.place)):
@@ -258,7 +259,7 @@ class JunoWindow(AppWindow):
         self._sidebar()
         page = next(p for p in PAGES if p.key == self.place)
         content = (self._detail_view(page) if self.detail_page else
-                   page.render(self.snapshot, self.query, self.filter, self.selected))
+                   page.render(self.snapshot, self.query, self.selected))
         self._tune_margins(content)
         self.clamps[self.place].set_child(content)
         self.stack.set_visible_child_name(self.place)
@@ -295,8 +296,8 @@ class JunoWindow(AppWindow):
         # first row's selected chip room so it is not shaved off (worst in the
         # phone drawer, but visible on the desktop too).
         self.sidebar.list.set_margin_top(1)
-        if self.foot.entry is not None and self.foot.entry.get_text() != self.query:
-            self.foot.entry.set_text(self.query)
+        if self.foot.entry is not None and self.foot.entry.get_text() != self.query.text:
+            self.foot.entry.set_text(self.query.text)
 
     def _detail_view(self, page: Page) -> Gtk.Widget:
         """The in-island detail page shared by every place on the phone tier."""
@@ -369,9 +370,11 @@ class JunoWindow(AppWindow):
                           on_activate=lambda: self.refresh(force=True), primary=True),
                 BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
             ]
-            if self.place == "logs-timeline":
-                actions.append(BarAction("clock", "Range", key="range",
-                                         panel=self._range_panel))
+            if self.place in ("logs-timeline", "logs"):
+                actions.extend((
+                    BarAction("clock", "Range", key="range", panel=self._range_panel),
+                    BarAction("cpu", "Boot", key="boot", panel=self._boot_panel),
+                ))
             actions.extend((
                 BarAction("download", "Export", key="export", panel=self._export_panel),
                 BarAction("copy", "Copy summary", on_activate=self.copy),
@@ -392,12 +395,47 @@ class JunoWindow(AppWindow):
     def _range_panel(self) -> Gtk.Widget:
         rows = []
         for key, label, glyph in RANGE_PRESETS:
-            rows.append(PanelRow(label, icon=glyph, current=self.range == key,
+            rows.append(PanelRow(label, icon=glyph, current=self.query.range == key,
                                  on_activate=lambda k=key: self._set_range(k)))
         return panel_list(rows, label="Range")
 
     def _set_range(self, key: str) -> None:
-        self.range = key or "all"
+        self.query = self.query.with_range(
+            key or "all", now=time.time(), boot=self._selected_boot())
+        self._rescope()
+
+    def _boot_panel(self) -> Gtk.Widget:
+        """Recent boots discovered from the current read window, newest first."""
+        ranges = boot_ranges(self.snapshot.logs)
+        shown = ranges[:BOOT_RANGE_LIMIT]
+        rows = [PanelRow("Unscoped · all boots", icon="list",
+                         current=not self.query.boot_id,
+                         on_activate=lambda: self._set_boot(""))]
+        for boot in shown:
+            rows.append(PanelRow(
+                boot_range_label(boot, self.snapshot.boot_id), icon="cpu",
+                current=self.query.boot_id == boot.boot_id,
+                on_activate=lambda b=boot: self._set_boot(b.boot_id)))
+        panel = column(6)
+        panel.append(panel_list(rows, label="Boot"))
+        note = cap_note(len(shown), len(ranges), "boots")
+        if note:
+            panel.append(text(note, "caption", muted=True))
+        return panel
+
+    def _selected_boot(self) -> BootRange | None:
+        return next((boot for boot in boot_ranges(self.snapshot.logs)
+                     if boot.boot_id == self.query.boot_id), None)
+
+    def _set_boot(self, boot_id: str) -> None:
+        boot = next((b for b in boot_ranges(self.snapshot.logs)
+                     if b.boot_id == boot_id), None)
+        self.query = self.query.with_boot(boot_id, boot=boot)
+        self._rescope()
+
+    def _rescope(self) -> None:
+        """Apply a range or boot change to the snapshot before re-rendering."""
+        self.snapshot = scope_snapshot(self.raw_snapshot, self.query)
         self._render()
         self._note_activity()
 
@@ -549,12 +587,12 @@ class JunoWindow(AppWindow):
         self.deselect()
 
     def _search(self, value: str) -> None:
-        self.query = value or ""
+        self.query = self.query.with_text(value)
         self._render()
         self._note_activity()
 
     def _filter(self, key: str) -> None:
-        self.filter = key or "all"
+        self.query = self.query.with_filter(key)
         self._render()
         self._note_activity()
 
@@ -616,17 +654,18 @@ class JunoWindow(AppWindow):
             self._launch(token, lookup=lookup, force=force)
 
     def _launch(self, token: int, *, lookup: bool, force: bool) -> None:
-        previous = self.snapshot if self.snapshot.mode == "live" else None
+        previous = self.raw_snapshot if self.raw_snapshot.mode == "live" else None
+        query = self.query
 
         def operation() -> Snapshot:
             # Call directly so D-Bus can activate the helper on first use.
             try:
-                return collect_via_helper()
+                result = collect_via_helper()
             except Exception as error:  # noqa: BLE001 - fall back honestly
                 fallback = self.collector.collect(
-                    previous=previous,
-                    window=range_window(self.range, time.time()), force=force)
-                return with_helper_status(fallback, ok=False, detail=str(error))
+                    previous=previous, window=query.window(), force=force)
+                result = with_helper_status(fallback, ok=False, detail=str(error))
+            return scope_snapshot(result, query)
 
         if not lookup and self._refresh_progress is None:
             self._refresh_progress = Toast.progress(
@@ -662,7 +701,8 @@ class JunoWindow(AppWindow):
 
     def _apply(self, result: Snapshot, *, lookup: bool) -> None:
         before = self.snapshot
-        self.snapshot = result
+        self.raw_snapshot = result
+        self.snapshot = scope_snapshot(result, self.query)
         if lookup:
             if self.selected is not None:
                 if self._item_resolvable(self.selected):
@@ -676,7 +716,7 @@ class JunoWindow(AppWindow):
             self.selected = None
             if self.detail_page is not None:
                 self.trail.back()
-        changed = not before.visible_equal(result, scope=self.place)
+        changed = not before.visible_equal(self.snapshot, scope=self.place)
         self.poll.record(changed)
         self._render(refresh=True)
         self._schedule_poll()
@@ -714,7 +754,7 @@ class JunoWindow(AppWindow):
         path = Path(GLib.get_user_data_dir()) / "juno" / "snapshot.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(
-            self.snapshot.to_dict(redact=True, choices=self.redaction), indent=2))
+            self.raw_snapshot.to_dict(redact=True, choices=self.redaction), indent=2))
         Toast.show(self.host, "Redacted snapshot exported", kind="saved")
 
     def copy(self) -> None:

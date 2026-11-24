@@ -210,6 +210,32 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("clear_list_cache()", shell)
         self.assertIn("self._rendered_narrow = narrow", shell)
 
+    def test_log_places_share_one_composed_query(self):
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn("self.query = Query()", shell)
+        self.assertIn("page.render(self.snapshot, self.query, self.selected)", shell)
+        self.assertIn("window=query.window()", shell)
+        self.assertIn("return scope_snapshot(result, query)", shell)
+        self.assertIn("self.query = self.query.with_text(value)", shell)
+        self.assertIn("self.query = self.query.with_filter(key)", shell)
+        self.assertIn('if self.place in ("logs-timeline", "logs"):', shell)
+        self.assertIn('BarAction("cpu", "Boot", key="boot", panel=self._boot_panel)', shell)
+        self.assertIn("def _boot_panel(self)", shell)
+        self.assertIn("def _set_boot(self, boot_id: str)", shell)
+        for name in ("overview", "units", "logs", "log_timeline", "apps", "sources"):
+            source = (ROOT / ("juno/pages/%s.py" % name)).read_text()
+            self.assertIn("query: Query", source, name)
+            self.assertNotIn("query: str", source, name)
+            self.assertNotIn("matches(query,", source, name)
+
+    def test_range_presets_cover_boot_and_recent_days(self):
+        source = (ROOT / "juno/model.py").read_text()
+        for key in ('"all"', '"15m"', '"1h"', '"today"', '"yesterday"',
+                    '"3d"', '"boot"'):
+            self.assertIn("(%s," % key, source)
+        self.assertIn('if preset == "yesterday":', source)
+        self.assertIn('if preset == "3d":', source)
+
     def test_phone_detail_page_is_a_shared_shell_view(self):
         shell = (ROOT / "juno/window.py").read_text()
         overview = (ROOT / "juno/pages/overview.py").read_text()

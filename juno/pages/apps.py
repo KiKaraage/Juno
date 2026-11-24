@@ -8,13 +8,13 @@ from gi.repository import Gtk  # noqa: E402
 from luma_appkit import Card, CountBadge, ListEmptyState  # noqa: E402
 
 from ..derive import started_in_boot  # noqa: E402
-from ..model import AppFootprint, Snapshot  # noqa: E402
+from ..model import AppFootprint, Query, Snapshot  # noqa: E402
 from ..states import HeaderAction, cap_note, header_subtitle, match_method_label  # noqa: E402
 from ..widgets import (Item, cap_footer, collapsible_section, column, facts,  # noqa: E402
                        format_bytes, format_ns, format_seconds, format_time,
                        heading, item_row, leader, leader_header, leader_widths,
                        pill, row, select_list, text, widen_limit)
-from .base import Page, copy_details_action, matches, note, refresh_action  # noqa: E402
+from .base import Page, copy_details_action, note, refresh_action  # noqa: E402
 
 
 class AppsPage(Page):
@@ -45,23 +45,23 @@ class AppsPage(Page):
             return "good"
         return "off"
 
-    def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
+    def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
         result = []
         for app in snapshot.apps:
-            if filter == "running" and not app.running:
+            if query.filter == "running" and not app.running:
                 continue
-            if filter == "errors" and not app.errors:
+            if query.filter == "errors" and not app.errors:
                 continue
-            if filter == "attention" and not (app.running or app.errors):
+            if query.filter == "attention" and not (app.running or app.errors):
                 continue
-            if not matches(query, app.app_id, app.name, app.scope):
+            if not query.matches(app.app_id, app.name, app.scope):
                 continue
             result.append(Item("app", app.app_id, app.name or app.app_id, app.app_id,
                                format_bytes(app.memory_peak) if app.memory_peak else "—",
                                self._tone(app), data=app))
         return result
 
-    def render(self, snapshot: Snapshot, query: str, filter: str,
+    def render(self, snapshot: Snapshot, query: Query,
                selected: Item | None) -> Gtk.Widget:
         page = column(14)
         page.set_margin_start(24)
@@ -119,7 +119,7 @@ class AppsPage(Page):
                 else "Boot times are unavailable in this snapshot."))
         page.append(Card(child=section))
 
-        items = self.items(snapshot, query, filter)
+        items = self.items(snapshot, query)
         flatpak = [item for item in items if item.data.source == "flatpak"]
         desktop = [item for item in items if item.data.source == "desktop"]
         section = column(6)
