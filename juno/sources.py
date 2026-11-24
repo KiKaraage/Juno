@@ -18,8 +18,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from .model import (DEFAULT_LOG_WINDOW, FieldPredicate, LogEntry, ReadWindow, Resource,
-                    SourceResult, SourceStatus, in_window)
+from .model import (DEFAULT_LOG_WINDOW, LogEntry, ReadWindow, Resource, SourceResult,
+                    SourceStatus, in_window)
 
 Runner = Callable[[list[str], int], tuple[int, str, str]]
 
@@ -389,8 +389,7 @@ class Sources:
 
     def journal(self, *, after_cursor: str | None = None, unit: str | None = None,
                 user_unit: str | None = None, limit: int | None = None,
-                window: ReadWindow = DEFAULT_LOG_WINDOW,
-                matches: tuple[FieldPredicate, ...] = ()) -> SourceResult:
+                window: ReadWindow = DEFAULT_LOG_WINDOW) -> SourceResult:
         name = "journalctl"
         safe_cursor = after_cursor or ""
         invalid = bool(after_cursor and not valid_cursor(after_cursor))
@@ -407,12 +406,6 @@ class Sources:
             if user_unit:
                 # Plain -u misses user units; match the field instead.
                 argv.append("_SYSTEMD_USER_UNIT=" + user_unit)
-            for predicate in matches:
-                key = predicate.journal_field
-                if key and predicate.match == "exact" and predicate.case_sensitive:
-                    argument = key + "=" + predicate.value
-                    if argument not in argv:
-                        argv.append(argument)
             argv += ["-n", str(argv_limit)]
             try:
                 code, out, err = self._run(argv)

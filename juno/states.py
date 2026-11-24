@@ -10,8 +10,7 @@ import datetime
 from dataclasses import dataclass
 from typing import Callable
 
-from .model import (MATCH_METHODS, RANGE_PRESETS, SEARCH_FIELD_LABELS, VIEWS,
-                    BootRange, Query, normalize_field)
+from .model import RANGE_PRESETS, VIEWS, BootRange, Query
 
 LOG_SOURCE_NAMES = frozenset({"journalctl", "*.log files"})
 
@@ -34,29 +33,6 @@ def boot_range_label(boot: BootRange, current_boot_id: str = "") -> str:
 def view_label(view: str) -> str:
     """The name of a semantic view, or a quiet fallback for an unknown key."""
     return next((label for key, label, _icon in VIEWS if key == view), "All")
-
-
-def field_label(field: str) -> str:
-    """The picker name of a searchable field, or the raw key for captured fields."""
-    return SEARCH_FIELD_LABELS.get(normalize_field(field), field)
-
-
-def predicate_caption(query: Query) -> str:
-    """A short account of the active field predicates, or nothing when there are none."""
-    parts = []
-    for predicate in query.predicates:
-        verb = MATCH_METHODS.get(predicate.match, "Contains").lower()
-        part = "%s %s: %s" % (field_label(predicate.field), verb,
-                              predicate.value or "any")
-        if predicate.case_sensitive:
-            part += " (case-sensitive)"
-        parts.append(part)
-    return " · ".join(parts)
-
-
-def case_hint() -> str:
-    """The one case-sensitivity rule shown in the search options popover."""
-    return "An uppercase letter makes the value case-sensitive."
 
 
 def query_window_label(query: Query) -> str:

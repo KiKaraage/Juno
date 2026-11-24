@@ -275,8 +275,7 @@ def scope_snapshot(snapshot: Snapshot, query) -> Snapshot:
     is returned and no derivation work happens.
     """
     logs = [entry for entry in snapshot.logs
-            if query.includes(entry) and query.matches_view(entry)
-            and query.matches_fields(entry)]
+            if query.includes(entry) and query.matches_view(entry)]
     if logs == snapshot.logs:
         return snapshot
     return replace(snapshot, logs=logs,

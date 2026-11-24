@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.derive import build_patterns, build_timeline, scope_snapshot  # noqa: E402
-from juno.model import (BootRange, FieldPredicate, LogEntry, Query, Snapshot,  # noqa: E402
-                        VIEW_KEYS, VIEW_METHODS, VIEWS, classify_entry, entry_matches,
+from juno.model import (BootRange, LogEntry, Query, Snapshot, VIEW_KEYS,  # noqa: E402
+                        VIEW_METHODS, VIEWS, classify_entry, entry_matches,
                         in_view, normalize_view, view_counts)
 from juno.states import view_label  # noqa: E402
 
@@ -167,58 +167,6 @@ class ViewCountTests(unittest.TestCase):
         self.assertEqual(sum(p.count for p in scoped.patterns), 1)
         self.assertEqual(len(snapshot.logs), 2)
         self.assertIs(scope_snapshot(snapshot, Query()), snapshot)
-
-
-class FieldPredicateViewTests(unittest.TestCase):
-    @staticmethod
-    def records() -> list[LogEntry]:
-        return [
-            entry(100.0, priority=3, unit="sshd.service", identifier="sshd",
-                  message="Failed password for root", cursor="a",
-                  fields={"_SYSTEMD_UNIT": "sshd.service", "SYSLOG_IDENTIFIER": "sshd"}),
-            entry(101.0, unit="sshd.service", identifier="sshd",
-                  message="Accepted password for root", cursor="b",
-                  fields={"_SYSTEMD_UNIT": "sshd.service", "SYSLOG_IDENTIFIER": "sshd"}),
-            entry(102.0, unit="nginx.service", identifier="nginx",
-                  message="Failed password for guest", cursor="c",
-                  fields={"_SYSTEMD_UNIT": "nginx.service", "SYSLOG_IDENTIFIER": "nginx"}),
-        ]
-
-    def test_one_predicate_agrees_across_entries_patterns_and_counts(self):
-        logs = self.records()
-        query = Query(predicates=(FieldPredicate("unit", "exact", "sshd.service"),))
-        matched = [record for record in logs if entry_matches(record, query)]
-        self.assertEqual([record.cursor for record in matched], ["a", "b"])
-
-        counts = view_counts(logs, query)
-        self.assertEqual(counts["all"], 2)
-        self.assertEqual(counts["important"], 1)
-        self.assertEqual(view_counts(logs, Query())["all"], 3)
-
-        snapshot = replace(Snapshot(logs=logs, mode="live", taken=200.0),
-                           patterns=build_patterns(logs),
-                           timeline=build_timeline(logs))
-        scoped = scope_snapshot(snapshot, query)
-        self.assertEqual([record.cursor for record in scoped.logs], ["a", "b"])
-        self.assertEqual(sum(pattern.count for pattern in scoped.patterns), 2)
-        self.assertEqual(scoped.timeline, build_timeline(matched))
-        self.assertEqual(len(snapshot.logs), 3)
-
-    def test_case_sensitive_message_predicate_keeps_only_the_exact_case(self):
-        logs = [entry(100.0, message="Fallback DNS server", cursor="a"),
-                entry(101.0, message="Using fallback DNS server", cursor="b")]
-        query = Query(predicates=(FieldPredicate("message", "exact", "Fallback DNS server"),))
-        scoped = scope_snapshot(Snapshot(logs=logs, mode="live"), query)
-        self.assertEqual([record.cursor for record in scoped.logs], ["a"])
-        insensitive = Query(predicates=(FieldPredicate("message", "exact",
-                                                       "fallback dns server"),))
-        self.assertEqual([record.cursor for record in
-                          scope_snapshot(Snapshot(logs=logs), insensitive).logs], ["a"])
-
-    def test_predicate_matching_everything_keeps_the_same_snapshot(self):
-        snapshot = Snapshot(logs=self.records(), mode="live")
-        query = Query(predicates=(FieldPredicate("unit", "contains", "service"),))
-        self.assertIs(scope_snapshot(snapshot, query), snapshot)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import sys
 import unittest
-from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -12,11 +11,9 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, build_connectivity,  # noqa: E402
                          build_patterns, build_security, build_timeline,
                          classify_units, extract_after, lifecycle_bucket,
-                         pattern_occurrences, scope_snapshot, started_in_boot,
-                         template_of)
-from juno.model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, FieldPredicate,  # noqa: E402
-                        LogEntry, LogPattern, Query, Snapshot, Unit, entry_identity,
-                        find_entry, merge_logs)
+                         pattern_occurrences, started_in_boot, template_of)
+from juno.model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, LogEntry,  # noqa: E402
+                        LogPattern, Unit, entry_identity, find_entry, merge_logs)
 
 
 def entry(index: int, *, unit: str = "unit.service", message: str = "") -> LogEntry:
@@ -236,29 +233,6 @@ class FullValueTests(unittest.TestCase):
     def test_extract_after_keeps_the_full_token(self):
         token = "z" * 120
         self.assertEqual(extract_after("SSID " + token, ("SSID",)), token)
-
-
-class FieldScopeTests(unittest.TestCase):
-    def test_field_predicate_rebuilds_every_derived_view(self):
-        logs = list(SPECIAL)
-        snapshot = replace(Snapshot(logs=logs, mode="live", taken=200.0),
-                           patterns=build_patterns(logs),
-                           timeline=build_timeline(logs),
-                           connectivity=build_connectivity(logs),
-                           security=build_security(logs))
-        query = Query(predicates=(FieldPredicate("message", "contains", "avc"),))
-        scoped = scope_snapshot(snapshot, query)
-        matched = [logs[4]]
-        self.assertEqual([entry.cursor for entry in scoped.logs], ["cursor-104"])
-        self.assertEqual(scoped.patterns, build_patterns(matched))
-        self.assertEqual(scoped.timeline, build_timeline(matched))
-        self.assertEqual(scoped.connectivity, build_connectivity(matched))
-        self.assertEqual(scoped.security, build_security(matched))
-        self.assertEqual(snapshot.security, build_security(logs))
-
-        views = DerivedViews()
-        views.update(scoped.logs)
-        assert_views_equal(self, views, matched)
 
 
 if __name__ == "__main__":

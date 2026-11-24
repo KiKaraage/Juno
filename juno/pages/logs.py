@@ -14,8 +14,7 @@ from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  #
                        is_narrow, pill, row, select_list, table_rows, text,
                        widen_limit)
 from ..states import (HeaderAction, cap_note, header_subtitle, pattern_caption,  # noqa: E402
-                      pattern_metric_line, predicate_caption, query_window_label,
-                      view_label)
+                      pattern_metric_line, query_window_label, view_label)
 from .base import Page, busy, copy_details_action, note, refresh_action  # noqa: E402
 
 PATTERN_LIMIT = 40
@@ -117,9 +116,6 @@ class LogsPage(Page):
         caption = pattern_caption(len(items), occurrences, top)
         if caption:
             section.append(text(caption, "caption", muted=True))
-        active = predicate_caption(query)
-        if active:
-            section.append(text(active, "caption", muted=True))
         if query.view != "all":
             section.append(text("View: %s · %d entries in this window" %
                                 (view_label(query.view),

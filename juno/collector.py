@@ -18,8 +18,8 @@ from typing import Any, Iterable
 
 from . import model
 from .derive import DerivedViews
-from .model import (DEFAULT_LOG_WINDOW, AppFootprint, BootInfo, FieldPredicate, Health,
-                    Identity, LogEntry, ReadWindow, Resource, SecurityEvent, Snapshot,
+from .model import (DEFAULT_LOG_WINDOW, AppFootprint, BootInfo, Health, Identity,
+                    LogEntry, ReadWindow, Resource, SecurityEvent, Snapshot,
                     TimelineEvent, Unit, in_window, merge_logs, timestamp_us)
 from .sources import Sources
 
@@ -78,8 +78,7 @@ class Collector:
 
     def collect(self, previous: Snapshot | None = None, *,
                 window: ReadWindow = DEFAULT_LOG_WINDOW,
-                force: bool = False,
-                matches: tuple[FieldPredicate, ...] = ()) -> Snapshot:
+                force: bool = False) -> Snapshot:
         report = self.sources.systemd_report()
         user_report = self.sources.systemd_report(user=True)
         units_live = self.sources.systemctl(force=force)
@@ -98,8 +97,7 @@ class Collector:
         cursor = previous.cursor if previous else None
         if previous and previous.boot_id and boot_id and previous.boot_id != boot_id:
             cursor = None  # cursors are boot-scoped; a reboot makes the old one stale
-        journal = (self.sources.journal(after_cursor=cursor, window=window,
-                                        matches=matches)
+        journal = (self.sources.journal(after_cursor=cursor, window=window)
                    if want_journal else None)
         log_results = [file_logs] + ([journal] if journal is not None else [])
         log_statuses = ([r.status for r in log_results if self.sources.log_roots] or

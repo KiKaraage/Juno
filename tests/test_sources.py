@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.model import FieldPredicate, ReadWindow, SourceStatus, field_matches  # noqa: E402
+from juno.model import ReadWindow, SourceStatus  # noqa: E402
 from juno.sources import (DESKTOP_FILE_LIMIT, Sources, decode_unit, desktop_exec_name,  # noqa: E402
                           match_name, parse_desktop_file, parse_log_line, valid_cursor)
 
@@ -443,48 +443,6 @@ class DesktopAppsTests(unittest.TestCase):
             self.assertTrue(result.status.sampled)
             self.assertEqual(len(result.value), DESKTOP_FILE_LIMIT)
             self.assertIn("capped at", result.status.detail)
-
-
-class FieldPushdownTests(unittest.TestCase):
-    def test_only_case_sensitive_exact_predicates_reach_journalctl(self):
-        fake = FakeRunner()
-        Sources(fake).journal(matches=(
-            FieldPredicate("unit", "exact", "Sshd.service"),
-            FieldPredicate("message", "contains", "Failed"),
-            FieldPredicate("unit", "exact", "sshd.service"),
-            FieldPredicate("CUSTOM_FIELD", "exact", "Value"),
-        ))
-        argv = fake.calls[-1]
-        self.assertIn("_SYSTEMD_UNIT=Sshd.service", argv)
-        self.assertIn("CUSTOM_FIELD=Value", argv)
-        self.assertFalse(any(argument.startswith("MESSAGE=") for argument in argv))
-        self.assertNotIn("_SYSTEMD_UNIT=sshd.service", argv)
-
-    def test_source_rows_match_the_local_field_filter(self):
-        rows = [
-            {"MESSAGE": "Fallback DNS server", "PRIORITY": "6",
-             "_SYSTEMD_UNIT": "Fallback.service", "SYSLOG_IDENTIFIER": "fallback",
-             "__CURSOR": "c1", "__REALTIME_TIMESTAMP": "1000000"},
-            {"MESSAGE": "Started DNS relay", "PRIORITY": "6",
-             "_SYSTEMD_UNIT": "Other.service", "SYSLOG_IDENTIFIER": "other",
-             "__CURSOR": "c2", "__REALTIME_TIMESTAMP": "2000000"},
-        ]
-
-        def runner(argv, timeout):
-            terms = [arg.split("=", 1) for arg in argv
-                     if "=" in arg and not arg.startswith("-")]
-            selected = [row for row in rows
-                        if all(str(row.get(key, "")) == value for key, value in terms)]
-            return 0, "".join(json.dumps(row) + "\n" for row in selected), ""
-
-        predicates = (FieldPredicate("unit", "exact", "Fallback.service"),
-                      FieldPredicate("message", "contains", "dns"))
-        pushed = Sources(runner).journal(matches=predicates).value
-        local = [entry for entry in Sources(runner).journal().value
-                 if all(field_matches(entry, predicate) for predicate in predicates)]
-        self.assertEqual([entry.cursor for entry in pushed], ["c1"])
-        self.assertEqual([entry.cursor for entry in pushed],
-                         [entry.cursor for entry in local])
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.collector import (Collector, FixtureSnapshot, MetricView,  # noqa: E402
                             load_fixture, wall_clock_seconds)
 from juno.derive import build_patterns, template_of  # noqa: E402
-from juno.model import FieldPredicate, LogEntry, ReadWindow, Snapshot  # noqa: E402
+from juno.model import LogEntry, ReadWindow, Snapshot  # noqa: E402
 from juno.sources import Sources  # noqa: E402
 
 DIRS: list[str] = []
@@ -122,19 +122,6 @@ def make_sources(fake: CollectFake) -> Sources:
     # the desktop provider available without pulling in real desktop files.
     return Sources(fake, proc_root=tmp, cgroup_root=tmp, log_roots=[],
                    desktop_roots=[str(root / "applications")])
-
-
-class MatchRecordingFake(CollectFake):
-    """Records the journal argv used by one collect."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.journal_argv: list[str] = []
-
-    def __call__(self, argv, timeout):
-        if argv[0].rsplit("/", 1)[-1] == "journalctl":
-            self.journal_argv = list(argv)
-        return super().__call__(argv, timeout)
 
 
 class CountingFake(CollectFake):
@@ -289,12 +276,6 @@ class CollectorTests(unittest.TestCase):
         metrics = [m for m in METRICS if m["name"] != "io.systemd.Manager.NRestarts"]
         snap = Collector(make_sources(CollectFake(metrics=metrics))).collect()
         self.assertEqual(snap.health.level, "good")
-
-    def test_field_predicates_reach_the_journal_call(self):
-        fake = MatchRecordingFake()
-        Collector(make_sources(fake)).collect(
-            matches=(FieldPredicate("unit", "exact", "SSHD.service"),))
-        self.assertIn("_SYSTEMD_UNIT=SSHD.service", fake.journal_argv)
 
     def test_incremental_read_and_cpu_delta(self):
         fake = CollectFake()

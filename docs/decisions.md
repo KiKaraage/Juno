@@ -38,14 +38,6 @@ This is the authoritative record of settled decisions, current behaviour and the
 - The Views group is pinned above the places list through `NavigationSidebar.append_header()`, rebuilt in place on render, and independently collapsible with session-only state on the window. It is hidden outside the log places. See `.agents/skills/juno-sidebar-groups/SKILL.md`.
 - `JUNO_VIEW=<key>` selects a view and `JUNO_VIEWS_OPEN=1` expands the group for local captures. An offscreen PNG at 360 or 500 px cannot show the sidebar drawer at all; the group was checked there with `juno-widget-logic-check` instead.
 
-## Structured search
-
-- Field predicates live in the one composed `Query` as a hashable tuple of frozen `FieldPredicate` values (`juno/model.py`). The registry covers message, unit, user unit, process, executable, boot, audit context and common captured keys; any uppercase captured field key also works. Free text stays as `Query.text` and is ignored while predicates are active, so the sidebar entry carries the predicate value without a second query language.
-- The case rule is one direction: free text is case-insensitive, and an uppercase letter anywhere in a predicate value is an explicit case-sensitive hint. The hint is shown in the search options popover and in the active-predicate caption. A lowercase value cannot ask for case sensitivity; add an uppercase letter instead of a toggle.
-- `with_range()` and both `with_boot()` branches forward predicates, and `with_search_value()` updates their values in place. `clear()` returns a fresh `Query` and is the one reset action. Leaving either log place clears predicates as well as the view.
-- `scope_snapshot()` applies field predicates before rebuilding patterns, timeline, connectivity and security, so entries, event highlights, view counts and both log places agree. The collector forwards predicates to `Sources.journal()`, which emits `journalctl` field arguments only for case-sensitive exact predicates. Contains matches and case-insensitive exact matches stay local, so a pushed-down read and the local filter agree on the same captured fields.
-- Runtime 44's `SidebarFoot` uses a supplied widget's `.entry`, so the foot gets a small search field with an options button. The options button opens a `Gtk.Popover` with `panel_list` groups for Field, Match and Range, plus the case hint and a Clear row. The range rows come from the same helper as the bar's Range panel. No offscreen PNG can show an open popover; its state was checked with the `juno-widget-logic-check` procedure instead.
-
 ## Health and display
 
 - `Health.reasons` is a computed property from the trigger fields. A bare `SystemState` outside `running`, `ok` and empty is "Needs a look" with a visible reason. Failed units, nonzero `StatusErrno` and an error rate above 1.0/min still produce "Degraded". Active unit count only feeds the progress ratio, never the badge.

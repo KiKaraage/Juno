@@ -152,9 +152,6 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | priority | Syslog severity from 0 (emergency) to 7 (debug). Priority 3 or lower counts as an error in Juno. |
 | `MESSAGE_ID` | A stable identifier for a message type when the emitter supplies one. |
 | field allow-list | The explicit `JOURNAL_FIELDS` list passed with `--output-fields=`. It bounds how much the journal returns. |
-| field predicate | One structured search term: a field, a match type (`contains` or `exact`) and a value. Predicates live in the composed `Query` as a hashable tuple (`juno/model.py`). |
-| case-sensitive hint | An uppercase letter anywhere in a predicate value. Free text stays case-insensitive; an uppercase letter is the only way to ask for a case-sensitive field match. |
-| pushdown | Emitting a `journalctl` field argument for a case-sensitive exact predicate. Contains and case-insensitive exact matches stay in the local filter over captured fields. |
 | journal tail | A bounded recent read using `-n` plus a byte budget. Juno samples the tail instead of reading a whole boot. |
 | `--after-cursor` | Reads only entries newer than a stored cursor. This is how an incremental refresh avoids rereading history. |
 | log file provider | `log_files()` reads windowed tails of `*.log` files and is the primary log source; the journal is the fallback. |
@@ -187,7 +184,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | `select_list` | The helper that builds a reused `Gtk.ListBox` inside an `Inset` well. |
 | `facts` | The two-column fact grid used in details panes and cards. |
 | leader | One leaderboard row: label, proportional track and formatted value (`juno/widgets.py:113`). |
-| query / filter | The composed filter: free text, the per-place filter key, range, boot, semantic view and field predicates. One frozen object is read by the collector, the derived views and every page. |
+| query / filter | The free-text search and the per-place filter key that narrow what a place shows. |
 | view / semantic view | A named starting point over log records, such as Important, System, Security, Hardware, Applications or All. A view lives in `Query`, overlaps other views, and is pinned in the sidebar on the log places. |
 | classification method | How a record earned a view: `field` for a captured journal field, or `text` for a labelled message-text heuristic. The details pane names the method beside each view. |
 | render key | The tuple of place, query, view, filter, tier and selection. With `visible_equal()` it lets Juno skip a render when nothing visible changed. |
@@ -236,7 +233,6 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | "repeated logs" | A pattern: entries grouped by unit and template. |
 | "raw logs" | Log entries in the journal or log-file provider, including members of repeated patterns. |
 | "time filter" | A `ReadWindow` range with `since` and `until`, shown as a range preset control. |
-| "search by field" | A field predicate in the composed `Query`, chosen in the sidebar foot's options popover and named in the active-predicate caption. |
 | "it is slow" | A scroll-cost or refresh-cost symptom that needs a measured before and after. |
 | "it says 120 records" | A `SourceStatus.detail` count with the wrong noun for flatpak apps. |
 | "mobile" | The `phone` tier, under 560 px. |

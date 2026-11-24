@@ -12,8 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.derive import (BOOT_RANGE_LIMIT, boot_ranges, build_connectivity,  # noqa: E402
                          build_patterns, build_security, build_timeline,
                          scope_snapshot)
-from juno.model import (BootRange, FieldPredicate, LogEntry, Query, Snapshot,  # noqa: E402
-                        SourceStatus, field_matches, field_values, normalize_field)
+from juno.model import (BootRange, LogEntry, Query, Snapshot, SourceStatus)  # noqa: E402
 from juno.states import boot_range_label, query_window_label  # noqa: E402
 
 NOW = 1_795_149_000.0
@@ -171,108 +170,6 @@ class ScopeTests(unittest.TestCase):
     def test_time_scope_drops_records_outside_the_window(self):
         scoped = scope_snapshot(self.snapshot(), Query(since=25.0))
         self.assertEqual([e.cursor for e in scoped.logs], ["c"])
-
-
-class StructuredPredicateTests(unittest.TestCase):
-    @staticmethod
-    def record() -> LogEntry:
-        return LogEntry(
-            t=100.0, unit="sshd.service", identifier="sshd", priority=3,
-            message="Fallback DNS server 192.0.2.1", boot_id="boot-a",
-            fields={"SYSLOG_IDENTIFIER": "sshd", "_SYSTEMD_UNIT": "sshd.service",
-                    "_BOOT_ID": "boot-a", "_PID": "42", "JOB_TYPE": "start",
-                    "SELINUX_CONTEXT": "system_u:system_r:sshd_t:s0",
-                    "_COMM": "sshd"},
-        )
-
-    def test_uppercase_value_is_the_case_sensitive_hint(self):
-        self.assertTrue(FieldPredicate("message", "exact", "Fallback").case_sensitive)
-        self.assertTrue(FieldPredicate("message", "exact", "fAllback").case_sensitive)
-        self.assertFalse(FieldPredicate("message", "exact", "fallback").case_sensitive)
-
-    def test_journal_fields_come_from_the_registry_or_a_captured_key(self):
-        self.assertEqual(FieldPredicate("unit").journal_field, "_SYSTEMD_UNIT")
-        self.assertEqual(FieldPredicate("user unit").journal_field,
-                         "_SYSTEMD_USER_UNIT")
-        self.assertEqual(FieldPredicate("process").journal_field,
-                         "SYSLOG_IDENTIFIER")
-        self.assertEqual(FieldPredicate("audit context").journal_field,
-                         "SELINUX_CONTEXT")
-        self.assertEqual(FieldPredicate("CUSTOM_FIELD").journal_field, "CUSTOM_FIELD")
-        self.assertEqual(FieldPredicate("not a field").journal_field, "")
-        self.assertEqual(normalize_field("_SYSTEMD_UNIT"), "systemd_unit")
-
-    def test_contains_and_exact_respect_the_case_hint(self):
-        record = self.record()
-        self.assertTrue(field_matches(record, FieldPredicate("message", "contains", "fallback")))
-        self.assertTrue(field_matches(record, FieldPredicate("message", "exact",
-                                                             "fallback dns server 192.0.2.1")))
-        self.assertFalse(field_matches(record, FieldPredicate("message", "exact",
-                                                              "Fallback DNS")))
-        self.assertTrue(field_matches(record, FieldPredicate("message", "exact",
-                                                             "Fallback DNS server 192.0.2.1")))
-        self.assertTrue(field_matches(record, FieldPredicate("unit", "exact",
-                                                             "sshd.service")))
-        self.assertTrue(FieldPredicate("unit", "exact", "SSHD.SERVICE").case_sensitive)
-        self.assertFalse(field_matches(record, FieldPredicate("unit", "exact",
-                                                              "SSHD.SERVICE")))
-
-    def test_captured_fields_and_aliases_are_searchable(self):
-        record = self.record()
-        self.assertEqual(field_values(record, "pid"), ("42",))
-        self.assertEqual(field_values(record, "job type"), ("start",))
-        self.assertEqual(field_values(record, "executable"), ("sshd",))
-        self.assertTrue(field_matches(record, FieldPredicate("audit_context", "contains",
-                                                             "sshd_t")))
-        self.assertTrue(field_matches(record, FieldPredicate("_PID", "exact", "42")))
-        self.assertFalse(field_matches(record, FieldPredicate("user_unit", "contains", "app")))
-
-    def test_missing_field_never_matches_but_empty_value_is_unconstrained(self):
-        record = self.record()
-        self.assertFalse(field_matches(record,
-                                       FieldPredicate("missing_field", "contains", "x")))
-        self.assertTrue(field_matches(record, FieldPredicate("message", "exact", "")))
-
-    def test_free_text_yields_to_predicates(self):
-        from juno.model import entry_matches
-        query = Query(text="192.0.2.1",
-                      predicates=(FieldPredicate("unit", "exact", "sshd.service"),))
-        self.assertEqual(query.free_text, "")
-        self.assertTrue(Query(text="192.0.2.1").matches("Fallback DNS server 192.0.2.1"))
-        matching_text = replace(
-            self.record(), unit="nginx.service", message="only 192.0.2.1",
-            fields={"_SYSTEMD_UNIT": "nginx.service", "SYSLOG_IDENTIFIER": "nginx"})
-        matching_field = replace(self.record(), message="unrelated text")
-        self.assertFalse(entry_matches(matching_text, query))
-        self.assertTrue(entry_matches(matching_field, query))
-
-    def test_predicates_survive_every_composed_change(self):
-        predicate = FieldPredicate("unit", "exact", "sshd.service")
-        query = Query.build(text="x", filter="errors", range="1h", now=NOW,
-                            boot_id="boot-a", view="security",
-                            predicates=(predicate,))
-        self.assertEqual(query.with_text("y").predicates, (predicate,))
-        self.assertEqual(query.with_filter("all").predicates, (predicate,))
-        self.assertEqual(query.with_view("hardware").predicates, (predicate,))
-        self.assertEqual(query.with_range("3d", now=NOW).predicates, (predicate,))
-        self.assertEqual(query.with_boot("").predicates, (predicate,))
-        boot = BootRange("boot-b", 10.0, 20.0, 2)
-        self.assertEqual(query.with_boot("boot-b", boot=boot).predicates, (predicate,))
-        self.assertEqual(query.with_boot("boot-a", boot=boot).predicates, (predicate,))
-        self.assertEqual(query.with_search_value("Other").predicates,
-                         (FieldPredicate("unit", "exact", "Other"),))
-        self.assertEqual(query.with_search_value("Other").text, "Other")
-        self.assertEqual(query.clear(), Query())
-        self.assertIsInstance(hash(query), int)
-
-    def test_predicate_matching_is_shared_with_entry_matches(self):
-        from juno.model import entry_matches
-        record = self.record()
-        query = Query(predicates=(FieldPredicate("unit", "exact", "sshd.service"),))
-        self.assertTrue(query.matches_fields(record))
-        self.assertTrue(entry_matches(record, query))
-        self.assertFalse(entry_matches(record, Query(
-            predicates=(FieldPredicate("unit", "exact", "nginx.service"),))))
 
 
 if __name__ == "__main__":
