@@ -57,6 +57,24 @@ For the local half, put the repo root on `PYTHONPATH`, not `src/`; see `screensh
 3. Build long lists lazily in idle batches.
 4. Only then consider a cell-rendered table, checking runtime-44 API support first.
 
+## The cap is page state, not model state
+
+In Juno, keep a `dict[str, int]` of limits on the page instance, next to other
+session-only state such as collapsible open flags. Slice the items at that
+limit before calling `select_list`; the keyed `Gtk.ListBox` is reused, so
+widening reconciles new rows instead of rebuilding the well. Pair the honest
+`cap_note()` with a quiet `Show N more` button (`cap_footer()` and
+`widen_limit()` in `juno/widgets.py`). Grow the limit with a pure step function
+that clamps to the total, store it under the list's key, then call
+`JunoWindow.rerender()` from an idle so the clicked button is not destroyed
+inside its own signal handler. Heading counts must count the filtered records,
+not the raw snapshot, and the cap note counts the filtered total.
+
+A cap is a structural fix, not a proven frame-time win. After capping, the
+scroll harness may finally render 12/12 ticks for the live tree, but if the
+padding band is still as fast or faster, do not claim a fade-mask saving.
+Report the row and widget drop and name the timing direction unconfirmed.
+
 ## Verify
 
 Capture each supported width, confirm rows and counts are truthful, run lint/inspect/test, and write the before/after numbers down. See `lumaui-fix-verification-loop` for the capture mechanics.
