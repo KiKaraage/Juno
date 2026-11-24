@@ -29,6 +29,15 @@ This is the authoritative record of settled decisions, current behaviour and the
 - `Snapshot.visible_equal(scope="logs-timeline")` checks `logs`, `sources` and `mode`. Without it, an empty field tuple made every refresh on that place look unchanged. The range is part of the window render key, not a snapshot field.
 - With a selection, the bar shows that item's chip and actions only; Refresh and Filter move under the overflow menu. `Copy details` is the one filled key. Pause/Live stays visible even at 360 px. The chip label collapsing to "…" beside an open details pane at about 1024 px is LumaUI compact-bar behaviour, not custom styling.
 
+## Views and scoping
+
+- Semantic views are part of the one composed `Query`, not a second filter path. `scope_snapshot()` applies the selected view to `snapshot.logs` before rebuilding patterns, timeline, connectivity and security, so both log places agree. The view resets when leaving the two log places.
+- `classify_entry()` in `juno/model.py` claims a record for Important (priority at most 3), Security, Hardware, Applications and System. Captured fields win: `SELINUX_CONTEXT` and audit identifiers, kernel or udev origins, `user_unit` and app scopes. Where no field exists, a labelled message-text rule applies, and the details pane names `Captured field` or `Message text` beside each view. A record can belong to several views.
+- "Applications belonging to the current user" uses `user_unit` and `app-<name>-<pid>.scope` names. There is no UID in the captured fields, so the label does not claim a verified uid match.
+- View counts are records in the active range and search, narrowed by the Errors filter. The `attention` filter is pattern-level in Logs Analysis, so it does not change entry counts; the Views group says what the counts mean. Counts overlap and need not sum to All.
+- The Views group is pinned above the places list through `NavigationSidebar.append_header()`, rebuilt in place on render, and independently collapsible with session-only state on the window. It is hidden outside the log places. See `.agents/skills/juno-sidebar-groups/SKILL.md`.
+- `JUNO_VIEW=<key>` selects a view and `JUNO_VIEWS_OPEN=1` expands the group for local captures. An offscreen PNG at 360 or 500 px cannot show the sidebar drawer at all; the group was checked there with `juno-widget-logic-check` instead.
+
 ## Health and display
 
 - `Health.reasons` is a computed property from the trigger fields. A bare `SystemState` outside `running`, `ok` and empty is "Needs a look" with a visible reason. Failed units, nonzero `StatusErrno` and an error rate above 1.0/min still produce "Degraded". Active unit count only feeds the progress ratio, never the badge.
@@ -67,7 +76,7 @@ This is the authoritative record of settled decisions, current behaviour and the
 
 ## Known limits
 
-- No screenshot of an open collapsible group exists. Widgets were checked functionally; offscreen captures record only the closed state.
+- No screenshot of an open collapsible group exists. Widgets were checked functionally; offscreen captures record only the closed state. The sidebar drawer is a separate modal layer, so no offscreen capture at 360 or 500 px shows the pinned Views group either; a 1024 px capture shows it expanded.
 - Fixture resources have no CPU sample series, so the CPU samples card in the Overview details pane is empty in demo mode. Live snapshots supply it.
 - The window cannot open narrower than 416 px even though `minimum_width=360` is declared. The 360 px layout is fine once reached; the floor comes from content minimums, not a clipping defect.
 - A cached in-process proxy was benchmarked before the helper existed. No p95 benchmark was run against the real helper. Repaint timing for the uncapped live tree was never measurable, and after the cap padding stays slower than the list, so no frame-lag direction is claimed. See `.agents/skills/honest-host-data-benchmark/SKILL.md`.
@@ -92,7 +101,7 @@ DISPLAY=:0 dbus-run-session -- env JUNO_SHOT=/tmp/shot.png JUNO_WIDTH=360 \
 ```
 
 - `JUNO_THEME=dark` exports `LUMA_APPKIT_FIXED_DARK=1`. `JUNO_NO_REFRESH=1` pins the bundled fixture so a fixture-based selection survives the capture; normal launches always refresh live sources. `JUNO_FIXTURE=/path/to/snapshot.json` loads a custom fixture.
-- `JUNO_RANGE=<preset>` and `JUNO_BOOT=<boot id>` set the composed query before a capture. Both are dev-only screenshot hooks, not preferences.
+- `JUNO_RANGE=<preset>`, `JUNO_BOOT=<boot id>` and `JUNO_VIEW=<key>` set the composed query before a capture. `JUNO_VIEWS_OPEN=1` expands the Views group. All are dev-only screenshot hooks, not preferences.
 - The monitor is 1366×768. The hook renders offscreen, so tall PNGs are fine and are not screen grabs. Use `JUNO_SHOT_DELAY=8000` whenever `JUNO_PLACE` changes the place; the `Gtk.Stack` crossfade can still show the previous island at 3500 ms and 5000 ms. `dbus-run-session` prevents a second launch forwarding `activate` to an already-running window. Use it for width-pinned Flatpak captures.
 - Captures live under `/tmp/opencode` and are ephemeral. Recreate them when the directory is cleared. `tools/screenshot_feed.py` serves them at `http://127.0.0.1:8765/`.
 - Checks after a change: `python3 -m unittest discover -s tests`, then `flatpak run --command=luma --filesystem=home org.projectluma.Sdk//44 lint`, `inspect` and `test`. `inspect` reports `errors: []` and `native_candidate: false`, which is expected because the evidence file is deliberately unfaked. The static `test` lanes run four widths times pointer, touch and keyboard; runtime screenshot, keyboard, screen-reader and portal lanes are not enabled.
