@@ -8,10 +8,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.model import Snapshot, SourceStatus  # noqa: E402
-from juno.states import (cap_note, empty_text, health_progress_tone,  # noqa: E402
-                         log_unavailable, match_method_label, pattern_caption,
-                         redaction_note)
+from juno.model import (AppFootprint, Health, Identity, LogEntry, LogPattern,  # noqa: E402
+                        Snapshot, SourceStatus, TimelineEvent, Unit)
+from juno.states import (HeaderAction, cap_note, empty_text, header_subtitle,  # noqa: E402
+                         health_progress_tone, log_unavailable, match_method_label,
+                         pattern_caption, redaction_note)
 
 
 class StateTests(unittest.TestCase):
@@ -59,6 +60,51 @@ class StateTests(unittest.TestCase):
         self.assertEqual(health_progress_tone("warn"), "accent")
         self.assertEqual(health_progress_tone("bad"), "danger")
         self.assertEqual(health_progress_tone("unknown"), "neutral")
+
+    @staticmethod
+    def header_snapshot():
+        return Snapshot(
+            mode="live", identity=Identity(hostname="host-a"),
+            health=Health(level="bad", label="Degraded"),
+            units=[Unit(name="a.service", active_state="failed", n_restarts=3,
+                        flapping=True)],
+            logs=[LogEntry(t=1, unit="u", priority=3, message="m")],
+            patterns=[LogPattern(template="t", unit="u", count=3, errors=1)],
+            timeline=[TimelineEvent(t=1, kind="unit", label="x")],
+            apps=[AppFootprint(app_id="flatpak.App", source="flatpak", running=True),
+                  AppFootprint(app_id="desk.desktop", source="desktop", scope="a.scope")],
+            sources=[SourceStatus("journalctl", True, "live")],
+        )
+
+    def test_header_subtitles_come_from_the_snapshot(self):
+        snap = self.header_snapshot()
+        self.assertEqual(header_subtitle("overview", snap),
+                         "host-a · Degraded · Live")
+        self.assertIn("1 units · 1 failing · 1 flapping", header_subtitle("units", snap))
+        self.assertIn("1 entries · 1 events", header_subtitle("logs-timeline", snap))
+        self.assertEqual(header_subtitle("logs", snap), "1 groups · 3 occurrences · 1 entries")
+        self.assertEqual(header_subtitle("apps", snap),
+                         "1 flatpak apps · 1 matched desktop apps · 1 running")
+        self.assertEqual(header_subtitle("sources", snap), "Live · 1 of 1 providers available")
+        self.assertEqual(header_subtitle("unknown", snap), "")
+
+    def test_header_subtitle_is_not_cached_in_the_widget(self):
+        snap = self.header_snapshot()
+        before = header_subtitle("overview", snap)
+        snap.mode = "demo"
+        snap.health.label = "Healthy"
+        self.assertNotEqual(header_subtitle("overview", snap), before)
+        self.assertIn("Healthy · Demo", header_subtitle("overview", snap))
+
+    def test_header_action_carries_its_label_icon_and_callback(self):
+        calls = []
+        action = HeaderAction("Refresh", "refresh-cw", lambda: calls.append(1),
+                              enabled=False, tooltip="Reload")
+        self.assertEqual((action.label, action.icon, action.tooltip),
+                         ("Refresh", "refresh-cw", "Reload"))
+        self.assertFalse(action.enabled)
+        action.callback()
+        self.assertEqual(calls, [1])
 
     def test_match_method_is_labelled_honestly(self):
         self.assertEqual(match_method_label("scope", "desktop"), "systemd scope")

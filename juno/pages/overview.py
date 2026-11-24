@@ -9,14 +9,13 @@ from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, ProgressLine  # noqa: E402
 
 from ..model import Resource, Snapshot  # noqa: E402
-from ..states import health_progress_tone  # noqa: E402
-from ..widgets import (Item, card_grid, column, fact_line, fact_table, facts,  # noqa: E402
-                       format_bytes, format_duration, format_ns, format_seconds,
-                       format_time,
-                       heading, is_narrow, leader, leader_header,
-                       leader_widths, page_header, pill, row, select_list,
-                       show_more, spark, stat_cell, text)
-from .base import Page, matches, note  # noqa: E402
+from ..states import HeaderAction, header_subtitle, health_progress_tone  # noqa: E402
+from ..widgets import (Item, card_grid, column, fact_line,  # noqa: E402
+                       fact_table, facts, format_bytes, format_duration, format_ns,
+                       format_seconds, format_time, heading, is_narrow, leader,
+                       leader_header, leader_widths, page_header, pill, row,
+                       select_list, show_more, spark, stat_cell, text)
+from .base import Page, copy_details_action, matches, note, refresh_action  # noqa: E402
 
 LEADER_LIMIT = 5
 
@@ -40,6 +39,11 @@ class OverviewPage(Page):
                ("attention", "Needs attention", "circle-alert"),
                ("running", "Active", "check"),
                ("errors", "Failing units", "triangle-alert"))
+
+    def header(self, snapshot: Snapshot, selected: Item | None
+               ) -> tuple[str, tuple[HeaderAction, ...]]:
+        subtitle = header_subtitle("overview", snapshot)
+        return subtitle, (refresh_action(), copy_details_action(selected is not None))
 
     def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
         result = []
@@ -155,7 +159,9 @@ class OverviewPage(Page):
         page.set_margin_bottom(96)
         from ..window import active_window
         window = active_window()
-        header = page_header(window.trail) if window is not None else Gtk.Box()
+        subtitle, actions = cls.header(snapshot, selected)
+        header = (page_header(window.trail, subtitle=subtitle, actions=actions)
+                  if window is not None else Gtk.Box())
         page.append(header)
         if definition is None:
             page.append(text("Unknown table.", "body", muted=True))
@@ -164,7 +170,6 @@ class OverviewPage(Page):
         ranked = sorted(snapshot.resources, key=metric, reverse=True)
         matching = [r for r in ranked if matches(query, r.unit, r.slice)]
         peak = max((metric(r) for r in matching), default=0) or 1
-        header.set_meta(["%d rows" % len(matching)])
         section = column(6)
         section.append(heading(title, len(matching)))
         if matching:

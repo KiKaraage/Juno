@@ -104,7 +104,7 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("leader_header(widths)", source)
         self.assertIn('show_more("Show %d more" % remaining', source)
         self.assertIn("def _table_page", source)
-        self.assertIn("page_header(window.trail)", source)
+        self.assertIn("page_header(window.trail, subtitle=subtitle, actions=actions)", source)
         self.assertIn("Process Name", (ROOT / "juno/widgets.py").read_text())
         widgets = (ROOT / "juno/widgets.py").read_text()
         self.assertIn("def leader_widths", widgets)
@@ -165,6 +165,21 @@ class ScaffoldTests(unittest.TestCase):
         collector = (ROOT / "juno/collector.py").read_text()
         self.assertIn("the flatpak scope mapping stays primary", collector)
 
+    def test_every_place_supplies_its_own_header_data(self):
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("def page_header(trail, *, subtitle: str = \"\",", widgets)
+        self.assertIn("active: bool = True", widgets)
+        self.assertIn("juno-page-header", widgets)
+        for name in ("overview", "units", "logs", "log_timeline", "apps", "sources"):
+            source = (ROOT / ("juno/pages/%s.py" % name)).read_text()
+            self.assertIn("def header(self, snapshot: Snapshot, selected: Item | None",
+                          source)
+            self.assertIn("header_subtitle(", source)
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn("subtitle, actions = page.header(self.snapshot, self.selected)",
+                      shell)
+        self.assertIn("active=self.selected is not None", shell)
+
     def test_leader_track_expands_and_fills_by_fraction(self):
         widgets = (ROOT / "juno/widgets.py").read_text()
         self.assertIn("track = Gtk.ProgressBar()", widgets)
@@ -189,12 +204,12 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn('Place("detail", item.title, (item.kind, item.key))', shell)
         self.assertIn("def _detail_view", shell)
         self.assertIn("self._detail_view(page) if self.detail_page", shell)
-        self.assertIn("page_header(self.trail)", shell)
+        self.assertIn("page_header(self.trail, subtitle=subtitle, actions=actions,", shell)
         self.assertIn("def detail_body", shell)
         self.assertIn("if self.detail_page is not None and self.trail.back():", shell)
         self.assertNotIn('self.place == "overview"', shell)
         self.assertNotIn("def _detail_page", overview)
-        self.assertIn("page_header(window.trail)", overview)
+        self.assertIn("page_header(window.trail, subtitle=subtitle, actions=actions)", overview)
         widgets = (ROOT / "juno/widgets.py").read_text()
         self.assertIn("def page_header", widgets)
         self.assertIn('w.has_css_class("lumaui-trail-back")', widgets)

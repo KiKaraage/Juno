@@ -30,7 +30,7 @@ image.set_hexpand(True)
 image.set_halign(Gtk.Align.CENTER)
 ```
 
-The `halign` on the button is not optional. Expanding the image alone centres the glyph, but the kit button then absorbs spare width whenever the page title is short, and the square touch target becomes a wide bar. `START` keeps it 30 px.
+The `halign` on the button is not optional. Expanding the image alone centres the glyph, but the kit button then absorbs spare width whenever the page title is short, and the square touch target becomes a wide bar. `START` keeps it 30 px. If a left-aligned title sits next to Back, keep the image expansion for centring but pin the image's *parent box* (and the button) to 30 px with `set_size_request(30, -1)`, then place the title cluster directly after the button. An expanded image inside an unpinned parent makes the button reserve roughly 75 px even though it draws 30 px, which leaves a visible gap before the title. Pinning the button alone does not help; pinning the inner box does.
 
 Find the button by its `lumaui-trail-back` CSS class and its first `Gtk.Image`; do not reach into `PageHeader.bar.back` by attribute. The button keeps its kit size, hover states and trail signal.
 

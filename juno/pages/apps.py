@@ -9,12 +9,12 @@ from luma_appkit import Card, CountBadge, ListEmptyState  # noqa: E402
 
 from ..derive import started_in_boot  # noqa: E402
 from ..model import AppFootprint, Snapshot  # noqa: E402
-from ..states import cap_note, match_method_label  # noqa: E402
-from ..widgets import (Item, collapsible_section, column, facts, format_bytes,  # noqa: E402
-                       format_ns, format_seconds, format_time, heading,
-                       item_row, leader, leader_header, leader_widths, pill,
-                       row, select_list, text)
-from .base import Page, matches, note  # noqa: E402
+from ..states import HeaderAction, cap_note, header_subtitle, match_method_label  # noqa: E402
+from ..widgets import (Item, collapsible_section, column, facts,  # noqa: E402
+                       format_bytes, format_ns, format_seconds, format_time,
+                       heading, item_row, leader, leader_header, leader_widths,
+                       pill, row, select_list, text)
+from .base import Page, copy_details_action, matches, note, refresh_action  # noqa: E402
 
 
 class AppsPage(Page):
@@ -30,6 +30,11 @@ class AppsPage(Page):
     def __init__(self) -> None:
         self._installed_open = False
         self._desktop_open = False
+
+    def header(self, snapshot: Snapshot, selected: Item | None
+               ) -> tuple[str, tuple[HeaderAction, ...]]:
+        subtitle = header_subtitle("apps", snapshot)
+        return subtitle, (refresh_action(), copy_details_action(selected is not None))
 
     @staticmethod
     def _tone(app: AppFootprint) -> str:

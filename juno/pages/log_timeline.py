@@ -10,10 +10,10 @@ from luma_appkit import Card  # noqa: E402
 
 from ..model import (LogEntry, Snapshot, entry_copy_text, entry_identity,  # noqa: E402
                      find_entry, format_full_time)
-from ..states import cap_note  # noqa: E402
-from ..widgets import (Item, collapsible_section, column, facts, format_time,  # noqa: E402
-                       heading, pill, row, select_list, text)
-from .base import Page, busy, matches, note  # noqa: E402
+from ..states import HeaderAction, cap_note, header_subtitle  # noqa: E402
+from ..widgets import (Item, collapsible_section, column, facts,  # noqa: E402
+                       format_time, heading, pill, row, select_list, text)
+from .base import Page, busy, copy_details_action, matches, note, refresh_action  # noqa: E402
 
 TIMELINE_CAP = 24
 
@@ -24,6 +24,11 @@ class LogsTimelinePage(Page):
     icon = "history"
     filters = (("all", "Everything", "list"),
                ("errors", "Errors", "triangle-alert"))
+
+    def header(self, snapshot: Snapshot, selected: Item | None
+               ) -> tuple[str, tuple[HeaderAction, ...]]:
+        subtitle = header_subtitle("logs-timeline", snapshot)
+        return subtitle, (refresh_action(), copy_details_action(selected is not None))
 
     @classmethod
     def _filtered(cls, snapshot: Snapshot, query: str = "",

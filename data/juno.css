@@ -53,6 +53,20 @@
 .juno-table-head { padding: 0 0 4px 0; }
 .juno-table-row { padding: 5px 0; }
 
+/* In-island page header: quiet icon actions beside the title and subtitle. */
+.juno-page-header > button.juno-header-action {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 999px;
+  background: @luma_fill;
+  color: @luma_muted;
+}
+.juno-page-header > button.juno-header-action:hover {
+  background: @luma_hover;
+  color: @luma_ink;
+}
+
 /* A collapsible section header behaves like a plain text heading. */
 .juno-collapse-header { padding: 4px 0; }
 /* A closed section only shows its header; cancel the card's lower inset so it

@@ -21,6 +21,7 @@ from luma_appkit import (  # noqa: E402
 )
 
 from .reconcile import reconcile_plan
+from .states import HeaderAction
 
 
 @dataclass(frozen=True)
@@ -56,24 +57,81 @@ def descendants(widget: Gtk.Widget):
         child = child.get_next_sibling()
 
 
-def page_header(trail) -> Gtk.Widget:
-    """The kit page header with its Back glyph centred in the touch target.
+def page_header(trail, *, subtitle: str = "",
+                actions: Sequence[HeaderAction] = (),
+                active: bool = True) -> Gtk.Widget:
+    """A Messages-style page header inside the island, with the trail's Back.
 
-    The icon-only trail button is wider than its glyph and allocates the glyph
-    at the left edge, so Back reads as off-centre on a phone. Expanding the
-    image centres the glyph, but the kit button then absorbs spare width from
-    a short title. Pinning the button to START keeps it square; its size, hover
-    states and trail signal stay the kit's.
+    NavigationTrail still owns Back: the button keeps the kit's clicked signal,
+    hover state and accessible name. The kit's bar is replaced because its
+    expanding glyph reserves width before the title; our identity cluster
+    expands straight after Back, so the title reads left-aligned at every tier.
+    The subtitle and trailing actions come from the page, derived from the
+    current snapshot and selection rather than cached in the widget.
     """
     header = PageHeader(trail)
     back = next((w for w in descendants(header)
                  if isinstance(w, Gtk.Button) and w.has_css_class("lumaui-trail-back")), None)
+    bar = back.get_parent() if back is not None else None
     if back is not None:
         image = next((w for w in descendants(back) if isinstance(w, Gtk.Image)), None)
         if image is not None:
             back.set_halign(Gtk.Align.START)
-            image.set_hexpand(True)
+            image.set_hexpand(False)
             image.set_halign(Gtk.Align.CENTER)
+            image.set_margin_start(5)
+            line = image.get_parent()
+            if line is not None:
+                line.set_halign(Gtk.Align.CENTER)
+                line.set_size_request(30, -1)
+        back.set_size_request(30, -1)
+        if bar is not None:
+            bar.remove(back)
+    if bar is not None and bar.get_parent() is header:
+        header.remove(bar)
+
+    identity = column(2)
+    identity.set_hexpand(True)
+    identity.set_valign(Gtk.Align.CENTER)
+    title = text(trail.current.title, "title-1")
+    title.set_hexpand(True)
+    title.label.set_halign(Gtk.Align.START)
+    title.label.set_xalign(0.0)
+    title.label.set_ellipsize(Pango.EllipsizeMode.END)
+    title.label.set_tooltip_text(trail.current.title)
+    identity.append(title)
+    if subtitle:
+        caption = text(subtitle, "caption", muted=True, wrap=True)
+        caption.set_hexpand(True)
+        caption.label.set_halign(Gtk.Align.START)
+        caption.label.set_xalign(0.0)
+        caption.label.set_hexpand(True)
+        identity.append(caption)
+
+    line = row(8)
+    line.add_css_class("juno-page-header")
+    if back is not None:
+        previous = trail.places[-2] if len(trail.places) > 1 else None
+        if previous is not None:
+            back.set_tooltip_text("Back to " + previous.title)
+        line.append(back)
+    line.append(identity)
+    for action in actions:
+        button = Gtk.Button(
+            child=Gtk.Image.new_from_icon_name(lumaui_icon(action.icon)),
+            sensitive=action.enabled, tooltip_text=action.tooltip or action.label,
+            valign=Gtk.Align.CENTER)
+        button.add_css_class("juno-header-action")
+        button.update_property([Gtk.AccessibleProperty.LABEL], [action.label])
+        button.connect("clicked", lambda _button, cb=action.callback: cb())
+        line.append(button)
+    header.append(line)
+
+    if not active:
+        for child in descendants(header):
+            child.set_opacity(0)
+        header.set_sensitive(False)
+        header.update_state([Gtk.AccessibleState.HIDDEN], [True])
     return header
 
 

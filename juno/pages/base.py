@@ -9,7 +9,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
 from ..model import Snapshot  # noqa: E402
-from ..states import empty_text, log_unavailable  # noqa: E402
+from ..states import HeaderAction, empty_text, log_unavailable  # noqa: E402
 from ..widgets import Item  # noqa: E402
 
 FILTERS = (
@@ -23,6 +23,27 @@ FILTERS = (
 def matches(query: str, *fields: object) -> bool:
     needle = query.strip().lower()
     return not needle or any(needle in str(f or "").lower() for f in fields)
+
+
+def refresh_action() -> HeaderAction:
+    """The header's Refresh action, routed through the window's command path."""
+    def run() -> None:
+        from ..window import active_window
+        window = active_window()
+        if window is not None:
+            window.refresh(force=True)
+    return HeaderAction("Refresh", "refresh-cw", run, tooltip="Refresh every source")
+
+
+def copy_details_action(enabled: bool) -> HeaderAction:
+    """Copy the selected record, disabled when there is nothing selected."""
+    def run() -> None:
+        from ..window import active_window
+        window = active_window()
+        if window is not None:
+            window.copy_details()
+    return HeaderAction("Copy details", "copy", run, enabled=enabled,
+                        tooltip="Copy the selected record")
 
 
 def busy() -> bool:
@@ -46,6 +67,11 @@ class Page(ABC):
     @abstractmethod
     def items(self, snapshot: Snapshot, query: str = "", filter: str = "all") -> list[Item]:
         """Selectable items for this place, already filtered."""
+
+    def header(self, snapshot: Snapshot, selected: Item | None
+               ) -> tuple[str, tuple[HeaderAction, ...]]:
+        """Subtitle and trailing actions for this place's in-island header."""
+        return "", ()
 
     @abstractmethod
     def render(self, snapshot: Snapshot, query: str, filter: str,

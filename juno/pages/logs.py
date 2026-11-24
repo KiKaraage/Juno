@@ -9,10 +9,10 @@ from luma_appkit import Card, ListEmptyState  # noqa: E402
 
 from ..derive import pattern_occurrences  # noqa: E402
 from ..model import LogPattern, Snapshot  # noqa: E402
-from ..widgets import (Item, column, facts, format_time, heading, is_narrow,  # noqa: E402
-                       pill, row, select_list, table_line, table_rows, text)
-from ..states import cap_note, pattern_caption  # noqa: E402
-from .base import Page, busy, matches, note  # noqa: E402
+from ..widgets import (Item, column, facts, format_time, heading,  # noqa: E402
+                       is_narrow, pill, row, select_list, table_line, table_rows, text)
+from ..states import HeaderAction, cap_note, header_subtitle, pattern_caption  # noqa: E402
+from .base import Page, busy, copy_details_action, matches, note, refresh_action  # noqa: E402
 
 
 def _pattern_columns() -> list[tuple[str, int, str]]:
@@ -40,6 +40,11 @@ class LogsPage(Page):
     filters = (("all", "Everything", "list"),
                ("errors", "Errors", "triangle-alert"),
                ("attention", "High error rate", "circle-alert"))
+
+    def header(self, snapshot: Snapshot, selected: Item | None
+               ) -> tuple[str, tuple[HeaderAction, ...]]:
+        subtitle = header_subtitle("logs", snapshot)
+        return subtitle, (refresh_action(), copy_details_action(selected is not None))
 
     @staticmethod
     def _tone(pattern: LogPattern) -> str:

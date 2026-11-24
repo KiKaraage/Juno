@@ -6,7 +6,50 @@ current range has nothing to show.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Callable
+
 LOG_SOURCE_NAMES = frozenset({"journalctl", "*.log files"})
+
+
+@dataclass(frozen=True)
+class HeaderAction:
+    """One trailing action of a page header; the callback owns the command."""
+    label: str
+    icon: str
+    callback: Callable[[], None]
+    enabled: bool = True
+    tooltip: str = ""
+
+
+def header_subtitle(kind: str, snapshot) -> str:
+    """The page-header subtitle, derived from the current snapshot only."""
+    if kind == "overview":
+        host = snapshot.identity.hostname or "this host"
+        return "%s · %s · %s" % (host, snapshot.health.label, snapshot.mode.title())
+    if kind == "units":
+        failing = sum(1 for unit in snapshot.units if unit.failing)
+        flapping = sum(1 for unit in snapshot.units if unit.flapping)
+        return "%d units · %d failing · %d flapping" % (
+            len(snapshot.units), failing, flapping)
+    if kind == "logs-timeline":
+        return "%d entries · %d events in this read window" % (
+            len(snapshot.logs), len(snapshot.timeline))
+    if kind == "logs":
+        occurrences = sum(pattern.count for pattern in snapshot.patterns)
+        return "%d groups · %d occurrences · %d entries" % (
+            len(snapshot.patterns), occurrences, len(snapshot.logs))
+    if kind == "apps":
+        flatpak = sum(1 for app in snapshot.apps if app.source == "flatpak")
+        matched = sum(1 for app in snapshot.apps if app.source == "desktop" and app.scope)
+        running = sum(1 for app in snapshot.apps if app.running)
+        return "%d flatpak apps · %d matched desktop apps · %d running" % (
+            flatpak, matched, running)
+    if kind == "sources":
+        available = sum(1 for status in snapshot.sources if status.ok)
+        return "%s · %d of %d providers available" % (
+            snapshot.mode.title(), available, len(snapshot.sources))
+    return ""
 
 
 def health_progress_tone(level: str) -> str:

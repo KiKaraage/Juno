@@ -12,10 +12,11 @@ from luma_appkit import Card, ListEmptyState  # noqa: E402
 
 from ..derive import LIFECYCLE_BUCKETS, classify_units  # noqa: E402
 from ..model import Snapshot, Unit  # noqa: E402
-from ..widgets import (Item, card_grid, collapsible_section, column, fact_line,  # noqa: E402
-                       facts, format_time, heading, is_narrow, item_row, pill,
-                       row, select_list, stat_cell, table_rows, text)
-from .base import Page, matches, note  # noqa: E402
+from ..states import HeaderAction, header_subtitle  # noqa: E402
+from ..widgets import (Item, card_grid, collapsible_section,  # noqa: E402
+                       column, fact_line, facts, format_time, heading, is_narrow,
+                       item_row, pill, row, select_list, stat_cell, table_rows, text)
+from .base import Page, copy_details_action, matches, note, refresh_action  # noqa: E402
 
 
 class UnitsPage(Page):
@@ -29,6 +30,11 @@ class UnitsPage(Page):
 
     def __init__(self) -> None:
         self._bucket_open: dict[str, bool] = {}
+
+    def header(self, snapshot: Snapshot, selected: Item | None
+               ) -> tuple[str, tuple[HeaderAction, ...]]:
+        subtitle = header_subtitle("units", snapshot)
+        return subtitle, (refresh_action(), copy_details_action(selected is not None))
 
     @staticmethod
     def _tone(unit: Unit) -> str:

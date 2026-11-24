@@ -300,8 +300,10 @@ class JunoWindow(AppWindow):
 
     def _detail_view(self, page: Page) -> Gtk.Widget:
         """The in-island detail page shared by every place on the phone tier."""
+        subtitle, actions = page.header(self.snapshot, self.selected)
         view = column(14)
-        view.append(page_header(self.trail))
+        view.append(page_header(self.trail, subtitle=subtitle, actions=actions,
+                                active=self.selected is not None))
         view.append(self.detail_body(page))
         return view
 

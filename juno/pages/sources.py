@@ -8,10 +8,10 @@ from gi.repository import Gtk  # noqa: E402
 from luma_appkit import Card  # noqa: E402
 
 from ..model import Snapshot, SourceStatus  # noqa: E402
-from ..states import redaction_note  # noqa: E402
-from ..widgets import (Item, column, facts, format_seconds, heading,  # noqa: E402
-                       pill, row, select_list, text)
-from .base import Page, busy, matches, note  # noqa: E402
+from ..states import HeaderAction, header_subtitle, redaction_note  # noqa: E402
+from ..widgets import (Item, column, facts, format_seconds,  # noqa: E402
+                       heading, pill, row, select_list, text)
+from .base import Page, busy, copy_details_action, matches, note, refresh_action  # noqa: E402
 
 
 class SourcesPage(Page):
@@ -21,6 +21,11 @@ class SourcesPage(Page):
     filters = (("all", "Everything", "list"),
                ("running", "Available", "check"),
                ("errors", "Unavailable", "triangle-alert"))
+
+    def header(self, snapshot: Snapshot, selected: Item | None
+               ) -> tuple[str, tuple[HeaderAction, ...]]:
+        subtitle = header_subtitle("sources", snapshot)
+        return subtitle, (refresh_action(), copy_details_action(selected is not None))
 
     @staticmethod
     def _tone(status: SourceStatus) -> str:
