@@ -343,3 +343,59 @@ Commands and scripts: `./host/juno-host --install`,
 Still not measured: helper IPC p95 versus the direct path, concurrent callers
 beyond the single-flight guard, deployment signature verification, and
 journal rotation or boot-ID change during a helper sample.
+
+## H16 scroll cost: 2026-11-24 01:36 UTC (host and sandbox)
+
+The `luma-scroll-lag-diagnosis` skill separates widget count, repaint cost and
+refresh work. This pass records the structural half in both loops; polling is
+paused in every run. No layout or widget code changed in this slice, so these
+are **baseline** numbers, not a before/after for a fix.
+
+Harness: `tools/bench_scroll.py`. It builds a real `JunoWindow`, finds the
+largest `Gtk.ListBox` in the active place, counts rows and all descendant
+widgets, then oscillates the LumaUI `ScrollView` adjustment between a band over
+the list and a band at the end of the scroll range. Exact commands are in the
+harness docstring. The runs below used `JUNO_WIDTH=500`, `JUNO_HEIGHT=900`,
+`JUNO_BENCH_SETTLE=120`, `JUNO_SCROLL_TICKS=12` and `GSK_RENDERER=cairo`.
+
+### Row and widget counts (reliable)
+
+| Environment | Snapshot | Units | Active bucket | Not active bucket | Disabled bucket |
+| --- | --- | --- | --- | --- | --- |
+| Host | fixture (`JUNO_NO_REFRESH=1`) | 20 | 13 rows / 169 widgets | 4 / 52 | 3 / 39 |
+| Sandbox | fixture (`JUNO_NO_REFRESH=1`) | 20 | 13 / 169 | 4 / 52 | 3 / 39 |
+| Host | live (`JUNO_BENCH_LIVE=1`) | 1293 | 644 / 8072 | 483 / 4770 | 166 / 1270 |
+| Sandbox, helper live | live (`JUNO_BENCH_LIVE=1`) | 1297 | 652 / 8164 | 479 / 4733 | 166 / 1270 |
+
+The Inventory is the uncapped list: `UnitsPage.render()` builds one
+`select_list` row per unit in each lifecycle bucket. At live size the largest
+bucket alone holds 644 to 652 `Gtk.ListBoxRow`s and about 8 000 descendant
+widgets. Logs Timeline stays capped at 24 rows, the flapping table at 8, and
+the pattern list is bounded by the 1 200-entry read window. These counts are
+the reason a row cap and reconciliation, not a LumaUI fade-mask workaround, are
+the next candidate fixes.
+
+### Repaint timing (one observation, not a stable baseline)
+
+In one sandbox fixture run all 12 of 12 renders succeeded in each band:
+over-list mean 41.3 ms, p50 36.7 ms, p95 63.6 ms; over-padding mean 47.7 ms,
+p50 40.2 ms, p95 79.9 ms. The padding band was **slower**, so this run does not
+confirm the expected lag direction; it is a single observation with a wide
+spread. An immediate repeat of the same command rendered only 2 of 12 ticks,
+and host runs with the GL renderer were likewise intermittent. The harness
+labels such runs `unmeasured` instead of averaging partial samples, so the
+repaint numbers above are **not** used as a before/after baseline.
+
+### Not measured
+
+- Repaint cost with the live 1 293/1 297-unit tree: `snapshot.to_node()`
+  returns no render node for it on either renderer, so no timing is reported.
+- Frame pacing, vsync, compositor cost and main-thread versus GPU split. The
+  tick callback does not fire in this headless setup, so frame intervals were
+  unavailable.
+- Input-driven scrolling with a real pointer or touch device; the harness
+  moves the adjustment directly.
+- Helper IPC cost during scroll, concurrent callers and rotation/boot-ID change
+  (still open from the helper section).
+- A browser-side feed review or new screenshot pair: no UI changed in this
+  slice, so no captures were taken.
