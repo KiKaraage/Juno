@@ -185,9 +185,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | `facts` | The two-column fact grid used in details panes and cards. |
 | leader | One leaderboard row: label, proportional track and formatted value (`juno/widgets.py:113`). |
 | query / filter | The free-text search and the per-place filter key that narrow what a place shows. |
-| view / semantic view | A named starting point over log records, such as Important, System, Security, Hardware, Applications or All. A view lives in `Query`, overlaps other views, and is pinned in the sidebar on the log places. |
-| classification method | How a record earned a view: `field` for a captured journal field, or `text` for a labelled message-text heuristic. The details pane names the method beside each view. |
-| render key | The tuple of place, query, view, filter, tier and selection. With `visible_equal()` it lets Juno skip a render when nothing visible changed. |
+| render key | The tuple of place, query, filter, tier and selection. With `visible_equal()` it lets Juno skip a render when nothing visible changed. |
 
 ### 6.2 Data pipeline
 

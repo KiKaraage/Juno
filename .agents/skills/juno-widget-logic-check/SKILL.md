@@ -29,7 +29,5 @@ Harness details that cost time to rediscover:
 - `widget.translate_coordinates(dest, 0, 0)` returns two values in this binding, though older docs show three. Handle both shapes instead of unpacking three.
 - `Gtk.Widget.do_snapshot(window, snapshot)` is not callable the way the vfunc name suggests. For an offscreen render use `Gtk.WidgetPaintable`; see `luma-scroll-lag-diagnosis` for the settle and warm-up it needs.
 - The host GTK binding has no `Gtk.Widget.toggle_css_class()`. Use a pair of `add_css_class()` / `remove_css_class()` calls; `toggle_css_class()` fails at runtime with `AttributeError` even though newer GTK docs list it.
-- `Gtk.Button.clicked()` is absent in this binding; `do_clicked()` is not a usable replacement. Activate a button with `button.emit("clicked")` instead.
-- To exercise `SidebarToggle` drawer behaviour, present the window and pump `GLib.MainContext.default()` until it is idle. Without a root window, `window_width()` is zero and the sidebar never moves into the drawer. `Gtk.events_pending()` and `Gtk.main_iteration()` are also absent here.
 
 Assert the concrete facts: number of `Gtk.CheckButton`s, their labels and active states, toggling updates the backing dataclass, and `ActionCenter.grown` is a property, not a method. Report this as a functional check, not a screenshot check. See `screenshot-capture` for why grown panels are absent from offscreen PNGs.
