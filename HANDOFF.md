@@ -4,9 +4,9 @@ This file is a queue, not a record of finished work. Check an item off here when
 
 `PLAN.md` is local only and gitignored. Never commit it; stage explicit file paths rather than `git add -A`. `docs/decisions.md` and this file are tracked. Use the configured git identity, never fake verification evidence, and use real code scopes as commit prefixes, not item IDs. Do not work in `/var/home/ki/repo/luma` except to read reference source.
 
-Tip at rewrite: `d3ab845`. Baseline before the document restructure: 199 unit tests pass, and `luma lint`, `inspect` and `test` pass. Take a `git status` and test-failure baseline before editing, since more than one session can use this tree.
+Tip after section C: `24bef35`. Baseline: 229 unit tests pass, `luma lint` and `test` pass, and `inspect` reports `errors: []` with `native_candidate: false`. Take a `git status` and test-failure baseline before editing, since more than one session can use this tree.
 
-Start with B3.
+Next backlog item: B3. Section C was completed on user direction after the B3 and B4 reverts; C2 to C5 shipped as four commits on top of `1ebcf1b`.
 
 ## Queue
 
