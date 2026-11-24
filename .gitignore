@@ -8,8 +8,8 @@ build-dir/
 *.flatpak
 *.o
 
-# Local planning documents; never shipped or committed.
-docs/improvements.md
+# Local planning document; never shipped or committed.
+PLAN.md
 
 # Flatpak build artifacts.
 .flatpak-builder/

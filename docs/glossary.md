@@ -260,7 +260,8 @@ Examples:
 
 - Luma build guide: <https://simplyluma.com/agents/build-an-app.md>
 - LumaUI components: <https://simplyluma.com/agents/components.md>
-- `PLAN.md` sections 1 and 8 for the runtime rule and the current criticism plan.
-- `docs/improvements.md` for the work-item vocabulary used in commits.
+- `PLAN.md` section 1 for the runtime rule and section 8 for the criticism plan.
+- `PLAN.md` sections 9 to 18 for the imported backlog and the work-item vocabulary used in commits.
+- `docs/decisions.md` for settled decisions, current behaviour and the dev loop.
 - `systemd-report(1)`: <https://freedesktop.org/software/systemd/man/latest/systemd-report.html>
 - `journalctl(1)` and `systemd.journal-fields(7)`: <https://www.freedesktop.org/software/systemd/man/latest/journalctl.html>

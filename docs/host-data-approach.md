@@ -56,7 +56,7 @@ Exact command (from the repo root):
 python3 tools/bench_refresh.py
 ```
 
-Budgets proposed in `docs/improvements.md` A11: worker p95 under 300 ms,
+Budgets proposed in `PLAN.md` item A11 of the imported backlog: worker p95 under 300 ms,
 main-thread work under 16 ms, 4 or fewer subprocesses per poll, under 500 kB
 parsed log bytes per default refresh, 8000 retained entries maximum, zero
 widgets rebuilt on a no-change refresh.
