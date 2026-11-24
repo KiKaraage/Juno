@@ -203,6 +203,18 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("> trough > progress", css)
         self.assertNotIn(".juno-leader-fill", css)
 
+    def test_content_scroll_views_do_not_use_overlay_scrollbars(self):
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn(
+            "Gtk.ScrolledWindow.set_overlay_scrolling(scroll, False)", shell)
+
+    def test_keyed_list_reuses_its_well(self):
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("_LIST_WELLS: dict[str, Inset] = {}", widgets)
+        self.assertIn("well = _LIST_WELLS.get(key) if key else None", widgets)
+        self.assertIn("_LIST_WELLS[key] = well", widgets)
+        self.assertIn("_LIST_WELLS.clear()", widgets)
+
     def test_narrow_change_drops_cached_listing_rows(self):
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn("narrow = self.content_narrow", shell)

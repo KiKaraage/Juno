@@ -524,6 +524,7 @@ def dot(tone: str = "") -> Gtk.Box:
 
 
 _LISTINGS: dict[str, Gtk.ListBox] = {}
+_LIST_WELLS: dict[str, Inset] = {}
 
 
 def _rank_sort(a: Gtk.ListBoxRow, b: Gtk.ListBoxRow) -> int:
@@ -531,16 +532,21 @@ def _rank_sort(a: Gtk.ListBoxRow, b: Gtk.ListBoxRow) -> int:
     return (left > right) - (left < right)
 
 
-def _walk_rows(listing: Gtk.ListBox):
-    child = listing.get_first_child()
+def _walk_children(widget: Gtk.Widget):
+    child = widget.get_first_child()
     while child is not None:
         yield child
         child = child.get_next_sibling()
 
 
+def _walk_rows(listing: Gtk.ListBox):
+    yield from _walk_children(listing)
+
+
 def clear_list_cache() -> None:
-    """Drop reused lists when the window closes."""
+    """Drop reused lists and wells when a tier changes or the window closes."""
     _LISTINGS.clear()
+    _LIST_WELLS.clear()
 
 
 def _reconcile_listing(listing: Gtk.ListBox, items: Iterable[Item],
@@ -580,11 +586,13 @@ def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
                 header: Gtk.Widget | None = None) -> Gtk.Widget:
     """Rows in a rounded LumaUI well; the selected row wears the raised chip.
 
-    A keyed list keeps its Gtk.ListBox between renders. Only new items create
-    rows and only vanished items remove them, so a refresh that appends one
-    log pattern does not rebuild the rest. LumaUI does not round each row or
-    draw dividers: an Inset supplies the corners and Selection.apply gives the
-    chosen row its own rounded chip.
+    A keyed list keeps both its Gtk.ListBox and its Inset well between renders.
+    Only new items create rows and only vanished items remove them, so a refresh
+    that appends one log pattern does not rebuild the rest. Keeping the list in
+    the same well also avoids reparenting the list on every render, which keeps
+    its allocated geometry and row widgets stable across refreshes.
+    LumaUI does not round each row or draw dividers: an Inset supplies the
+    corners and Selection.apply gives the chosen row its own rounded chip.
     """
     items = list(items)
     listing = _LISTINGS.get(key) if key else None
@@ -614,14 +622,26 @@ def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
                        (row.item.kind, row.item.key) == (selected.kind, selected.key)), None)
         if chosen is not None:
             listing.select_row(chosen)
-    well = Inset(padding="list")
-    well.add_css_class("juno-list-well")
+    well = _LIST_WELLS.get(key) if key else None
+    if well is None:
+        well = Inset(padding="list")
+        well.add_css_class("juno-list-well")
+        if key:
+            _LIST_WELLS[key] = well
+    current = next(iter(_walk_children(well)), None)
     if items:
-        parent = listing.get_parent()
-        if parent is not None and hasattr(parent, "remove"):
-            parent.remove(listing)
-        well.append(listing)
+        if current is not listing:
+            if current is not None:
+                well.remove(current)
+            parent = listing.get_parent()
+            if parent is not None and parent is not well:
+                parent.remove(listing)
+            well.append(listing)
+    elif isinstance(current, ListEmptyState):
+        current.set_label(empty_text)
     else:
+        if current is not None:
+            well.remove(current)
         well.append(ListEmptyState(empty_text))
     return well
 

@@ -144,6 +144,7 @@ class JunoWindow(AppWindow):
             # it: set_child() on the scroll would replace the clamp entirely.
             clamp = Adw.Clamp(maximum_size=820, tightening_threshold=820)
             scroll = ScrollView(clamp)
+            Gtk.ScrolledWindow.set_overlay_scrolling(scroll, False)
             island.append(scroll)
             self.stack.add_named(island, page.key)
             self.islands[page.key] = island
