@@ -121,6 +121,7 @@ def main() -> int:
     live = os.environ.get("JUNO_BENCH_LIVE") == "1"
     width = int(os.environ.get("JUNO_WIDTH", "500"))
     height = int(os.environ.get("JUNO_HEIGHT", "900"))
+    timeout_ms = int(os.environ.get("JUNO_BENCH_TIMEOUT_MS", "90000"))
 
     def walk(widget):
         yield widget
@@ -178,6 +179,14 @@ def main() -> int:
             self.window.set_default_size(width, height)
             self.window.present()
             GLib.timeout_add(1800, self._start, 0)
+            GLib.timeout_add(timeout_ms, self._watchdog)
+
+        def _watchdog(self) -> bool:
+            print("BENCH_JSON " + json.dumps({
+                "label": label, "place": place, "status": "unmeasured: watchdog timeout",
+            }), flush=True)
+            self.quit()
+            return GLib.SOURCE_REMOVE
 
         def _start(self, waited: int) -> bool:
             if live and self.window.snapshot.mode == "demo" and waited < 12000:

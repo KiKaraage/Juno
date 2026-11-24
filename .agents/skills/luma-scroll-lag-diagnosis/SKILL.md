@@ -23,6 +23,33 @@ Side padding is static margin with no children, which is why it is a useful cont
 - Time a fixed number of scroll ticks over the table and over the padding with polling paused (`JUNO_NO_REFRESH=1` in Juno).
 - Record the host, exact command, date and what was not measured. Frame timing without instrumentation stays unmeasured.
 
+## Instrument the ticks without getting stuck
+
+`tools/bench_scroll.py` is the working harness. It builds `JunoWindow`, counts rows and descendants in the active place's largest `Gtk.ListBox`, then oscillates the `ScrollView` adjustment between a band over the list and a band at the end of the range. Its pure helpers (percentile, band choice) live in the harness so the unit suite can test them.
+
+Offscreen GTK has traps that each cost a run:
+
+- `Gtk.WidgetPaintable.new(window).snapshot()` plus `snapshot.to_node()` returns **no node** when no frame has been presented. `adjustment.set_value()` invalidates the paintable, so each tick needs a bounded settle: a nested `GLib.MainLoop` released by `GLib.timeout_add(settle_ms, loop.quit)`. Do not use `while Gtk.events_pending(): Gtk.main_iteration()`, because each redraw queues another frame and the loop never exits.
+- `Gtk.Widget.add_tick_callback()` never fires in this headless `dbus-run-session` setup. Do not build the harness around frame callbacks.
+- Warm up with one render before sampling and only append a sample when `to_node()` produced a node. Report the successful `rendered` count, and label a run with partial renders `unmeasured`. One lucky full run is a single observation, not a baseline.
+- `GSK_RENDERER=cairo` makes offscreen snapshots much more reliable in the Flatpak than the default `VulkanRenderer`. Use the same renderer on both sides and record the renderer name.
+- A large live tree (the uncapped Inventory at roughly 8 000 descendant widgets) returns no render node on either renderer. Report its row and widget counts separately and name the timing unmeasured.
+- Add a watchdog timeout that prints an `unmeasured` line and quits, so a stuck harness cannot silently consume a session.
+
+## Run the same harness in the stock sandbox
+
+Pipe it into the installed app; no `--filesystem` permission is needed:
+
+```sh
+cat tools/bench_scroll.py | flatpak run --command=python3 \
+  --env=PYTHONPATH=/app/share/io.github.kikaraage.Juno \
+  --env=JUNO_NO_REFRESH=1 --env=JUNO_WIDTH=500 --env=JUNO_HEIGHT=900 \
+  --env=GSK_RENDERER=cairo --env=JUNO_PLACE=units \
+  --env=JUNO_BENCH_LABEL=sandbox io.github.kikaraage.Juno -
+```
+
+For the local half, put the repo root on `PYTHONPATH`, not `src/`; see `screenshot-capture`.
+
 ## Fix in this order
 
 1. Cap visible rows and expose the real total plus a way to widen the window, rather than silently truncating.
