@@ -244,7 +244,8 @@ def _display(value: object) -> str:
     return str(value)
 
 
-def stat_cell(name: str, value: object, *, role: str = "numeric") -> Gtk.Box:
+def stat_cell(name: str, value: object, *, role: str = "numeric",
+              tooltip: str = "") -> Gtk.Box:
     """The body of one stat card: a muted heading over a tabular value."""
     cell = column(4)
     label = text(name, "label", muted=True)
@@ -257,6 +258,10 @@ def stat_cell(name: str, value: object, *, role: str = "numeric") -> Gtk.Box:
         body.label.set_ellipsize(Pango.EllipsizeMode.END)
         body.label.set_tooltip_text(shown)
     cell.append(body)
+    if tooltip:
+        cell.set_tooltip_text(tooltip)
+        label.label.set_tooltip_text(tooltip)
+        body.label.set_tooltip_text(tooltip)
     return cell
 
 
