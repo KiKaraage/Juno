@@ -114,6 +114,19 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("def open_metric_page", shell)
         self.assertIn("def close_metric_page", shell)
 
+    def test_health_header_has_a_copy_action_when_degraded(self):
+        source = (ROOT / "juno/pages/overview.py").read_text()
+        self.assertIn("if health.degraded:", source)
+        self.assertIn('"Copy health details"', source)
+        self.assertIn('css_class="juno-section-action"', source)
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn("def copy_health", shell)
+        self.assertIn("health_copy_text(self.snapshot)", shell)
+        model = (ROOT / "juno/model.py").read_text()
+        self.assertIn("failure_detail(name, snapshot, limit=None)", model)
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("def icon_button", widgets)
+
     def test_overview_leads_with_boot_and_ends_with_connectivity(self):
         source = (ROOT / "juno/pages/overview.py").read_text()
         boot = source.index("page.append(self._boot(snapshot))")

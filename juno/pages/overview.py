@@ -1,8 +1,6 @@
 """Overview: identity, health, resource leaders, connectivity and boot."""
 from __future__ import annotations
 
-import os
-
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -11,13 +9,14 @@ from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, ProgressLine  # noqa: E402
 
 from ..derive import merge_network  # noqa: E402
-from ..model import Query, Resource, Snapshot  # noqa: E402
+from ..model import Query, Resource, Snapshot, failure_detail  # noqa: E402
 from ..states import HeaderAction, header_subtitle  # noqa: E402
 from ..widgets import (Item, card_grid, column, fact_line,  # noqa: E402
                        fact_table, facts, format_bytes, format_duration, format_ns,
-                       format_seconds, format_time, heading, is_narrow, leader,
-                       leader_header, leader_widths, page_header, pill, row,
-                       select_list, show_more, spark, stat_cell, text)
+                       format_seconds, format_time, heading, icon_button,
+                       is_narrow, leader, leader_header, leader_widths,
+                       page_header, pill, row, select_list, show_more, spark,
+                       stat_cell, text)
 from .base import Page, copy_details_action, note, refresh_action  # noqa: E402
 
 LEADER_LIMIT = 5
@@ -33,42 +32,15 @@ LEADER_METRICS = (
      lambda r: r.tasks_peak),
 )
 
-FAILURE_DETAIL_LIMIT = 120
 FAILURE_UNIT_LIMIT = 5
 ACTIVE_UNITS_TONE = "accent"
 
 
-def _failure_detail(name: str, snapshot: Snapshot) -> str:
-    unit = next((u for u in snapshot.units
-                 if u.name == name and u.scope == "system"), None)
-    if unit is None:
-        unit = next((u for u in snapshot.units if u.name == name), None)
-    if unit is None:
-        return "No unit record in this snapshot."
-    parts: list[str] = []
-    if unit.description:
-        parts.append(unit.description)
-    if unit.active_state:
-        parts.append(unit.active_state)
-    if unit.status_errno:
-        try:
-            reason = os.strerror(unit.status_errno)
-        except (ValueError, OverflowError):
-            reason = ""
-        label = "errno %d" % unit.status_errno
-        if reason:
-            label += " (%s)" % reason
-        parts.append(label)
-    latest = max((entry for entry in snapshot.logs
-                  if entry.error and (entry.unit == name or
-                                      entry.fields.get("_SYSTEMD_UNIT") == name)),
-                 key=lambda entry: entry.t, default=None)
-    if latest is not None:
-        message = " ".join(latest.message.split())
-        if len(message) > FAILURE_DETAIL_LIMIT:
-            message = message[:FAILURE_DETAIL_LIMIT - 3] + "..."
-        parts.append(message)
-    return " · ".join(parts)
+def _copy_health() -> None:
+    from ..window import active_window
+    window = active_window()
+    if window is not None:
+        window.copy_health()
 
 
 class OverviewPage(Page):
@@ -264,6 +236,12 @@ class OverviewPage(Page):
         badge = pill(health.label, health.level)
         badge.set_valign(Gtk.Align.CENTER)
         title.append(badge)
+        if health.degraded:
+            title.append(Gtk.Box(hexpand=True))
+            title.append(icon_button(
+                "copy", "Copy health details", _copy_health,
+                tooltip="Copy health details for sharing",
+                css_class="juno-section-action"))
         section.append(title)
         total = health.units_total or 1
         caption = row(8)
@@ -292,7 +270,7 @@ class OverviewPage(Page):
                 label.label.set_ellipsize(Pango.EllipsizeMode.END)
                 label.label.set_tooltip_text(name)
                 line.append(label)
-                detail_text = _failure_detail(name, snapshot)
+                detail_text = failure_detail(name, snapshot)
                 detail = text(detail_text, "caption", muted=True, wrap=True)
                 detail.set_hexpand(True)
                 detail.set_valign(Gtk.Align.START)

@@ -11,8 +11,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.model import (DEFAULT_LOG_WINDOW, AppFootprint, CounterSample, Health,  # noqa: E402
                         LogEntry, LogPattern, ReadWindow, Redaction, Snapshot, Unit,
                         entry_copy_text, entry_identity, find_entry, format_full_time,
-                        in_window, merge_logs, range_window, redact_text,
-                        snapshot_from_dict)
+                        health_copy_text, in_window, merge_logs, range_window,
+                        redact_text, snapshot_from_dict)
 
 
 class CounterTests(unittest.TestCase):
@@ -171,6 +171,47 @@ class HealthTests(unittest.TestCase):
         h = Health.derive("running", {"active": 10}, 0, 0, 1.2, 10)
         self.assertEqual(h.level, "bad")
         self.assertEqual(h.reasons, ["error rate 1.2/min"])
+
+    def test_degraded_covers_warnings_and_bad_but_not_healthy_or_unknown(self):
+        clean = Health.derive("running", {"active": 10}, 0, 0, 0.0, 10)
+        warning = Health.derive("running", {"active": 10}, 1, 0, 0.0, 10)
+        broken = Health.derive("running", {"active": 9, "failed": 1}, 0, 0, 0.0, 10)
+        self.assertFalse(clean.degraded)
+        self.assertTrue(warning.degraded)
+        self.assertTrue(broken.degraded)
+        self.assertFalse(Health().degraded)
+
+    def test_copy_text_carries_level_state_and_every_reason(self):
+        h = Health.derive("degraded", {"active": 8, "failed": 2}, 3, 1, 0.6, 11)
+        h.failed_unit_names = ["sshd.service"]
+        text = health_copy_text(Snapshot(health=h))
+        self.assertIn("Health: Degraded", text)
+        self.assertIn("System state: degraded", text)
+        for reason in h.reasons:
+            self.assertIn(reason, text)
+
+    def test_copy_text_of_healthy_state_has_no_reasons(self):
+        h = Health.derive("running", {"active": 10}, 0, 0, 0.0, 10)
+        self.assertEqual(health_copy_text(Snapshot(health=h)),
+                         "Health: Healthy\nSystem state: running")
+
+    def test_copy_text_covers_every_failing_unit_with_full_detail(self):
+        names = ["a.service", "b.service", "c.service", "d.service",
+                 "e.service", "f.service"]
+        h = Health.derive("running", {"active": 7, "failed": 6}, 0, 0, 0.0, 13)
+        h.failed_unit_names = names
+        units = [Unit(name=name, description="Desc " + name, active_state="failed",
+                      status_errno=5 if index == 0 else 0)
+                 for index, name in enumerate(names)]
+        logs = [LogEntry(t=float(index), unit=name, priority=3,
+                         message="error " + "x" * 200)
+                for index, name in enumerate(names)]
+        text = health_copy_text(Snapshot(health=h, units=units, logs=logs))
+        for name in names:
+            self.assertIn(name + ": Desc " + name + " · failed", text)
+        self.assertIn("errno 5", text)
+        self.assertIn("x" * 200, text)
+        self.assertNotIn("...", text)
 
 
 class EntryDetailTests(unittest.TestCase):

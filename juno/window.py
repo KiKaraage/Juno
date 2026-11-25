@@ -31,7 +31,8 @@ from .derive import (BOOT_RANGE_LIMIT, app_predicates, boot_ranges,  # noqa: E40
                      scope_snapshot, unit_for_entry, unit_predicates)
 from .host_client import collect_via_helper, with_helper_status  # noqa: E402
 from .model import (RANGE_PRESETS, AppFootprint, BootRange, LogPattern, Query,  # noqa: E402
-                    Redaction, Snapshot, entry_copy_text, find_entry)
+                    Redaction, Snapshot, entry_copy_text, find_entry,
+                    health_copy_text)
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
@@ -911,6 +912,10 @@ class JunoWindow(AppWindow):
                     health.units_total, health.units_failed, health.restarts))
         self._clipboard(summary)
         Toast.show(self.host, "Summary copied", kind="copied")
+
+    def copy_health(self) -> None:
+        self._clipboard(health_copy_text(self.snapshot))
+        Toast.show(self.host, "Health details copied", kind="copied")
 
     def copy_details(self) -> None:
         item = self.selected

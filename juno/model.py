@@ -11,6 +11,7 @@ compute deltas explicitly; a boot-ID change resets the series.
 from __future__ import annotations
 
 import datetime
+import os
 import re
 import time
 from dataclasses import asdict, dataclass, field, fields, replace
@@ -326,6 +327,11 @@ class Health:
                           (self.restarts, "" if self.restarts == 1 else "s"))
         return result
 
+    @property
+    def degraded(self) -> bool:
+        """Whether any trigger has moved this Health off healthy."""
+        return self.level in ("warn", "bad")
+
     @classmethod
     def derive(cls, state: str, counts: dict[str, int], restarts: int,
                errno_units: int, error_rate: float, total: int) -> Health:
@@ -346,6 +352,56 @@ class Health:
                    units_inactive=inactive, units_failed=failed, restarts=restarts,
                    status_errno_units=errno_units, error_log_rate=error_rate,
                    level=level, label=label)
+
+
+FAILURE_DETAIL_LIMIT = 120
+
+
+def failure_detail(name: str, snapshot: Snapshot, *,
+                   limit: int | None = FAILURE_DETAIL_LIMIT) -> str:
+    """All recorded facts for one failing unit, newest error message last."""
+    unit = next((u for u in snapshot.units
+                 if u.name == name and u.scope == "system"), None)
+    if unit is None:
+        unit = next((u for u in snapshot.units if u.name == name), None)
+    if unit is None:
+        return "No unit record in this snapshot."
+    parts: list[str] = []
+    if unit.description:
+        parts.append(unit.description)
+    if unit.active_state:
+        parts.append(unit.active_state)
+    if unit.status_errno:
+        try:
+            reason = os.strerror(unit.status_errno)
+        except (ValueError, OverflowError):
+            reason = ""
+        label = "errno %d" % unit.status_errno
+        if reason:
+            label += " (%s)" % reason
+        parts.append(label)
+    latest = max((entry for entry in snapshot.logs
+                  if entry.error and (entry.unit == name or
+                                      entry.fields.get("_SYSTEMD_UNIT") == name)),
+                 key=lambda entry: entry.t, default=None)
+    if latest is not None:
+        message = " ".join(latest.message.split())
+        if limit is not None and len(message) > limit:
+            message = message[:limit - 3] + "..."
+        parts.append(message)
+    return " · ".join(parts)
+
+
+def health_copy_text(snapshot: Snapshot) -> str:
+    """The full health verdict with every failing unit's record detail."""
+    health = snapshot.health
+    lines = ["Health: " + health.label]
+    if health.system_state:
+        lines.append("System state: " + health.system_state)
+    lines.extend(health.reasons)
+    for name in health.failed_unit_names:
+        lines.append(name + ": " + failure_detail(name, snapshot, limit=None))
+    return "\n".join(lines)
 
 
 @dataclass

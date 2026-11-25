@@ -57,6 +57,21 @@ def descendants(widget: Gtk.Widget):
         child = child.get_next_sibling()
 
 
+def icon_button(icon: str, label: str, callback: Callable[[], None], *,
+                tooltip: str = "", css_class: str = "",
+                enabled: bool = True) -> Gtk.Button:
+    """A quiet icon action, used in page headers and section headings."""
+    button = Gtk.Button(
+        child=Gtk.Image.new_from_icon_name(lumaui_icon(icon)),
+        sensitive=enabled, tooltip_text=tooltip or label,
+        valign=Gtk.Align.CENTER)
+    if css_class:
+        button.add_css_class(css_class)
+    button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+    button.connect("clicked", lambda _button: callback())
+    return button
+
+
 def page_header(trail, *, subtitle: str = "",
                 actions: Sequence[HeaderAction] = (),
                 active: bool = True) -> Gtk.Widget:
@@ -117,14 +132,10 @@ def page_header(trail, *, subtitle: str = "",
         line.append(back)
     line.append(identity)
     for action in actions:
-        button = Gtk.Button(
-            child=Gtk.Image.new_from_icon_name(lumaui_icon(action.icon)),
-            sensitive=action.enabled, tooltip_text=action.tooltip or action.label,
-            valign=Gtk.Align.CENTER)
-        button.add_css_class("juno-header-action")
-        button.update_property([Gtk.AccessibleProperty.LABEL], [action.label])
-        button.connect("clicked", lambda _button, cb=action.callback: cb())
-        line.append(button)
+        line.append(icon_button(
+            action.icon, action.label, action.callback,
+            tooltip=action.tooltip, css_class="juno-header-action",
+            enabled=action.enabled))
     header.append(line)
 
     if not active:
