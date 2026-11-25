@@ -14,7 +14,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
 from luma_appkit import (  # noqa: E402
     ActionCenter, AppWindow, BarAction, BarChip, Command, CommandGroup,
     CommandRegistry, DetailsPane, EmptyState, Island, ListEmptyState,
@@ -25,6 +25,7 @@ from luma_appkit import (  # noqa: E402
 )
 
 from . import APP_ID  # noqa: E402
+from .clipboard import write_text  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
 from .derive import (BOOT_RANGE_LIMIT, app_predicates, boot_ranges,  # noqa: E402
                      scope_snapshot, unit_for_entry, unit_predicates)
@@ -930,9 +931,7 @@ class JunoWindow(AppWindow):
 
     @staticmethod
     def _clipboard(value: str) -> None:
-        display = Gdk.Display.get_default()
-        if display is not None:
-            display.get_clipboard().set_text(value)
+        write_text(value)
 
     def _close(self, *_args) -> bool:
         self.closed = True
