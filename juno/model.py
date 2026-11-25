@@ -296,6 +296,7 @@ class Health:
     restarts: int = 0
     status_errno_units: int = 0
     error_log_rate: float = 0.0
+    failed_unit_names: list[str] = field(default_factory=list)
     level: str = "unknown"             # good | warn | bad | unknown
     label: str = "Unknown"
 
@@ -312,7 +313,14 @@ class Health:
         if self.error_log_rate > 0:
             result.append("error rate %.1f/min" % self.error_log_rate)
         if self.system_state.lower() not in ("running", "ok", ""):
-            result.append("system state %s" % self.system_state)
+            reason = "system state %s" % self.system_state
+            if self.system_state.lower() == "degraded" and self.failed_unit_names:
+                names = ", ".join(self.failed_unit_names[:3])
+                extra = len(self.failed_unit_names) - 3
+                if extra > 0:
+                    names += " +%d more" % extra
+                reason += " by " + names
+            result.append(reason)
         if self.restarts:
             result.append("%d restart%s since boot" %
                           (self.restarts, "" if self.restarts == 1 else "s"))

@@ -236,6 +236,22 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(snap.network.tailscale, "stopped")
         self.assertTrue(any(s.name == "network" and s.ok for s in snap.sources))
 
+    def test_health_names_failing_units(self):
+        metrics = [
+            metric("io.systemd.Manager.SystemState", "degraded"),
+            metric("io.systemd.Manager.UnitActiveState", "failed", obj="backup.service"),
+            metric("io.systemd.Manager.StatusErrno", 5, obj="mount-data.service"),
+            metric("io.systemd.Manager.UnitActiveState", "active", obj="sshd.service"),
+            metric("io.systemd.Manager.UnitActiveState", "active",
+                   obj="app-demo.service"),
+            metric("io.systemd.Manager.StatusErrno", 9, obj="app-demo.service"),
+        ]
+        health = Collector._health(MetricView(metrics), [], 0.0)
+        self.assertEqual(health.failed_unit_names,
+                         ["backup.service", "mount-data.service"])
+        self.assertIn("system state degraded by backup.service, mount-data.service",
+                      health.reasons)
+
     def test_wall_clock_boot_time_when_clock_is_stable(self):
         taken = 1_795_150_000.0
         metrics = [

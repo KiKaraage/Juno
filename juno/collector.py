@@ -176,8 +176,19 @@ class Collector:
         errno_units = sum(1 for _o, _f, v in
                           view.values("io.systemd.Manager.StatusErrno")
                           if MetricView.as_int(v))
+        failed_names = {
+            str(obj)
+            for obj, _f, value in view.values("io.systemd.Manager.UnitActiveState")
+            if not str(obj).startswith("app-") and str(value) == "failed"
+        }
+        failed_names.update(
+            str(obj)
+            for obj, _f, value in view.values("io.systemd.Manager.StatusErrno")
+            if not str(obj).startswith("app-") and MetricView.as_int(value)
+        )
         rate = sum(1 for e in logs if e.error and taken - e.t <= 300) / 5.0
         health = Health.derive(state, counts, restarts, errno_units, rate, total)
+        health.failed_unit_names = sorted(failed_names)
         health.jobs_queued = MetricView.as_int(view.first("io.systemd.Manager.JobsQueued", 0))
         health.reloads = MetricView.as_int(view.first("io.systemd.Manager.ReloadCount", 0))
         return health

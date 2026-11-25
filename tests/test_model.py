@@ -143,6 +143,17 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(h.label, "Degraded")
         self.assertEqual(h.reasons, ["1 failed unit"])
 
+    def test_system_state_names_the_failing_units(self):
+        h = Health.derive("degraded", {"active": 9, "failed": 1}, 0, 0, 0.0, 10)
+        h.failed_unit_names = ["sshd.service"]
+        self.assertIn("system state degraded by sshd.service", h.reasons)
+
+    def test_system_state_caps_the_unit_list(self):
+        h = Health.derive("degraded", {"active": 10}, 0, 0, 0.0, 10)
+        h.failed_unit_names = ["a.service", "b.service", "c.service", "d.service"]
+        self.assertIn("system state degraded by a.service, b.service, c.service +1 more",
+                      h.reasons)
+
     def test_errno_and_error_rate_explain_degraded(self):
         h = Health.derive("running", {"active": 10}, 0, 2, 1.5, 10)
         self.assertEqual(h.level, "bad")
