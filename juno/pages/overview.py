@@ -1,6 +1,8 @@
 """Overview: identity, health, resource leaders, connectivity and boot."""
 from __future__ import annotations
 
+import os
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -10,7 +12,7 @@ from luma_appkit import Card, ProgressLine  # noqa: E402
 
 from ..derive import merge_network  # noqa: E402
 from ..model import Query, Resource, Snapshot  # noqa: E402
-from ..states import HeaderAction, header_subtitle, health_progress_tone  # noqa: E402
+from ..states import HeaderAction, header_subtitle  # noqa: E402
 from ..widgets import (Item, card_grid, column, fact_line,  # noqa: E402
                        fact_table, facts, format_bytes, format_duration, format_ns,
                        format_seconds, format_time, heading, is_narrow, leader,
@@ -30,6 +32,43 @@ LEADER_METRICS = (
     ("tasks", "Tasks", lambda r: r.tasks, str,
      lambda r: r.tasks_peak),
 )
+
+FAILURE_DETAIL_LIMIT = 120
+FAILURE_UNIT_LIMIT = 5
+ACTIVE_UNITS_TONE = "accent"
+
+
+def _failure_detail(name: str, snapshot: Snapshot) -> str:
+    unit = next((u for u in snapshot.units
+                 if u.name == name and u.scope == "system"), None)
+    if unit is None:
+        unit = next((u for u in snapshot.units if u.name == name), None)
+    if unit is None:
+        return "No unit record in this snapshot."
+    parts: list[str] = []
+    if unit.description:
+        parts.append(unit.description)
+    if unit.active_state:
+        parts.append(unit.active_state)
+    if unit.status_errno:
+        try:
+            reason = os.strerror(unit.status_errno)
+        except (ValueError, OverflowError):
+            reason = ""
+        label = "errno %d" % unit.status_errno
+        if reason:
+            label += " (%s)" % reason
+        parts.append(label)
+    latest = max((entry for entry in snapshot.logs
+                  if entry.error and (entry.unit == name or
+                                      entry.fields.get("_SYSTEMD_UNIT") == name)),
+                 key=lambda entry: entry.t, default=None)
+    if latest is not None:
+        message = " ".join(latest.message.split())
+        if len(message) > FAILURE_DETAIL_LIMIT:
+            message = message[:FAILURE_DETAIL_LIMIT - 3] + "..."
+        parts.append(message)
+    return " · ".join(parts)
 
 
 class OverviewPage(Page):
@@ -226,13 +265,6 @@ class OverviewPage(Page):
         badge.set_valign(Gtk.Align.CENTER)
         title.append(badge)
         section.append(title)
-        if health.reasons:
-            section.append(text("Why: " + " · ".join(health.reasons),
-                                "caption", muted=True, wrap=True))
-        else:
-            section.append(text("No failing signal in this snapshot.",
-                                "caption", muted=True))
-        section.append(fact_line("System state", health.system_state))
         total = health.units_total or 1
         caption = row(8)
         name = text("Active units", "caption", muted=True)
@@ -245,8 +277,33 @@ class OverviewPage(Page):
         section.append(caption)
         bar = ProgressLine(health.units_active / total,
                            label="Active units " + ratio,
-                           tone=health_progress_tone(health.level))
+                           tone=ACTIVE_UNITS_TONE)
         section.append(bar)
+        section.append(fact_line("System state", health.system_state))
+        if health.system_state.lower() == "degraded" and health.failed_unit_names:
+            section.append(text("Failing units", "label", muted=True))
+            for name in health.failed_unit_names[:FAILURE_UNIT_LIMIT]:
+                narrow = is_narrow()
+                line = column(2) if narrow else row(8)
+                label = text(name, "body")
+                label.set_valign(Gtk.Align.START)
+                if not narrow:
+                    label.set_size_request(132, -1)
+                label.label.set_ellipsize(Pango.EllipsizeMode.END)
+                label.label.set_tooltip_text(name)
+                line.append(label)
+                detail_text = _failure_detail(name, snapshot)
+                detail = text(detail_text, "caption", muted=True, wrap=True)
+                detail.set_hexpand(True)
+                detail.set_valign(Gtk.Align.START)
+                detail.label.set_lines(3)
+                detail.label.set_ellipsize(Pango.EllipsizeMode.END)
+                detail.label.set_tooltip_text(detail_text)
+                line.append(detail)
+                section.append(line)
+            extra = len(health.failed_unit_names) - FAILURE_UNIT_LIMIT
+            if extra > 0:
+                section.append(text("+%d more" % extra, "caption", muted=True))
         return Card(child=section)
 
     @staticmethod
@@ -254,10 +311,17 @@ class OverviewPage(Page):
         health = snapshot.health
         return card_grid([
             stat_cell("Failed units", health.units_failed),
-            stat_cell("Jobs queued", health.jobs_queued),
-            stat_cell("Manager reloads", health.reloads),
-            stat_cell("Restarts", health.restarts),
-            stat_cell("Units with errno", health.status_errno_units),
+            stat_cell("Jobs queued", health.jobs_queued,
+                      tooltip="Jobs waiting in the systemd manager queue. A queue "
+                              "that stays non-zero can mean a unit is stuck or "
+                              "waiting on a dependency."),
+            stat_cell("Manager reloads", health.reloads,
+                      tooltip="How many times systemd reloaded its configuration "
+                              "since boot. Frequent reloads point to repeated "
+                              "configuration changes."),
+            stat_cell("Restarts since booting", health.restarts),
+            stat_cell("Units with error codes", health.status_errno_units,
+                      tooltip="Units with a nonzero systemd status errno."),
             stat_cell("Recent error rate", "%.1f/min" % health.error_log_rate),
         ])
 
