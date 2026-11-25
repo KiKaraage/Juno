@@ -86,6 +86,7 @@ class Collector:
         cgroups = self.sources.cgroup_resources()
         apps_live = self.sources.flatpak_apps(force=force)
         desktop_live = self.sources.desktop_apps(force=force)
+        network_live = self.sources.network(force=force)
         # *.log files are the primary log source. Only fall back to a manual
         # journalctl read when no files are readable, or on explicit request.
         file_logs = self.sources.log_files(window=window)
@@ -105,7 +106,7 @@ class Collector:
 
         statuses = [r.status for r in (report, user_report, units_live,
                                        units_user, cgroups, apps_live,
-                                       desktop_live)] + log_statuses
+                                       desktop_live, network_live)] + log_statuses
         identity = self._identity(view, boot_id)
         fresh_logs = [entry for result in log_results for entry in result.value]
         health = self._health(view, fresh_logs, taken)
@@ -137,7 +138,8 @@ class Collector:
             taken=taken, mode=mode, boot_id=boot_id, identity=identity,
             health=health, resources=resources, units=units, logs=logs,
             patterns=patterns, timeline=timeline, apps=apps,
-            connectivity=connectivity, security=security, boots=boots,
+            connectivity=connectivity, network=network_live.value,
+            security=security, boots=boots,
             sources=statuses, cursor=snapshot_cursor,
         )
 

@@ -100,6 +100,18 @@ class CollectFake:
             return 0, json.dumps(row) + "\n", ""
         if cmd == "flatpak":
             return 0, "org.test.App\tTest App\t1.0\tstable\truntime\n", ""
+        if cmd == "nmcli":
+            if "device" in argv and "status" in argv:
+                return 0, ("enp0s20u2:ethernet:connected:Wired connection 2\n"
+                           "wlp3s0:wifi:disconnected:\n"), ""
+            return 0, "", ""
+        if cmd == "resolvectl":
+            return 0, "Link 2 (enp0s20u2): 192.168.40.1\n", ""
+        if cmd == "timedatectl":
+            return 0, "NTP=yes\nNTPSynchronized=yes\n", ""
+        if cmd == "tailscale":
+            return 0, json.dumps({"BackendState": "Stopped",
+                                  "Health": ["Tailscale is stopped."]}), ""
         raise AssertionError("unexpected command %r" % argv)
 
 
@@ -218,6 +230,11 @@ class CollectorTests(unittest.TestCase):
         self.assertTrue(app.running)
         self.assertEqual(app.memory_peak, 20_000_000)
         self.assertTrue(any(s.name == "journalctl" and s.ok for s in snap.sources))
+        self.assertEqual(snap.network.ssid, "disconnected")
+        self.assertEqual(snap.network.ethernet, "Connected · enp0s20u2")
+        self.assertEqual(snap.network.dns, ["192.168.40.1"])
+        self.assertEqual(snap.network.tailscale, "stopped")
+        self.assertTrue(any(s.name == "network" and s.ok for s in snap.sources))
 
     def test_wall_clock_boot_time_when_clock_is_stable(self):
         taken = 1_795_150_000.0
