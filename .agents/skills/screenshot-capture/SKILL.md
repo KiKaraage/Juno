@@ -1,11 +1,11 @@
 ---
 name: screenshot-capture
-description: Make env-driven app screenshots deterministic and diagnose launches that write no PNG. Use when captures show stale content, a selection vanishes, a launch exits cleanly with no image, or a file is missing.
+description: Make env-driven app screenshots deterministic and diagnose launches that write no PNG. Use when captures show stale content, a selection vanishes, a launch lands at the wrong scroll offset, a launch exits cleanly with no image, or a file is missing.
 ---
 
 # A screenshot is evidence only when it is fresh and pinned
 
-**Trigger:** A capture shows stale content, a selection disappears, or a run finishes cleanly with no PNG.
+**Trigger:** A capture shows stale content, a selection disappears, a run lands mid-scroll, or a run finishes cleanly with no PNG.
 
 ## Make the state deterministic
 
@@ -20,6 +20,27 @@ DISPLAY=:0 dbus-run-session -- env JUNO_SHOT=/tmp/shot.png JUNO_WIDTH=1024 \
 ```
 
 `size_from_env()` in `juno/application.py` pins the window size only when **both** `JUNO_WIDTH` and `JUNO_HEIGHT` are set. With `JUNO_WIDTH` alone the window keeps the monitor size, so a "360 px" and a "1280 px" capture come out identical (1366x768 on this host). Check the PNG dimensions before believing a width label.
+
+## Pin the scroll offset for a same-place capture
+
+`JUNO_PLACE=overview` selects the place but does not reset the `ScrollView` offset. A repeat capture can start mid-page, so the section being checked is off screen while the PNG still looks plausible. Wrap the hook once in a one-off harness:
+
+```python
+import juno.application as app
+
+original = app.maybe_screenshot
+
+def pinned(window):
+    scroll = window.scrolls.get("overview")
+    if scroll is not None:
+        scroll.get_vadjustment().set_value(0)
+    original(window)
+
+app.maybe_screenshot = pinned
+app.main()
+```
+
+Run it with the same `DISPLAY`, `dbus-run-session`, appkit env and `JUNO_*` variables as `./run`. Keep `JUNO_SHOT`, both size variables, `JUNO_FIXTURE` and `JUNO_NO_REFRESH`. Read the PNG before judging the fix: the first section of the place must be visible.
 
 ## Force a state the fixture cannot show
 

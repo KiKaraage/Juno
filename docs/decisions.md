@@ -42,6 +42,8 @@ This is the authoritative record of settled decisions, current behaviour and the
 - Event highlights are capped at 16 and their heading counts only records matching the current query.
 - The Connectivity section uses `fact_table()`, the same part as About the system, so it has no inner inset well. A row is omitted when its value is empty. DNS fallback and rate limiting stay log-derived; the other rows come from the `network` source and override stale log text. When no wired link is active the Ethernet row reads `Wired`.
 - About the system replaced Identity & posture in the Overview place. There is no posture field in the model; the section lists the host's static facts from `systemd-report` Basic metrics.
+- When `SystemState` is `degraded`, the Overview Health section lists the failing units below System state, after Active units. Each line combines the unit description, active state, nonzero `StatusErrno` with its `os.strerror` text, and the newest error log line for that unit. Missing pieces are skipped, the full detail stays in a tooltip, and the list stops at five with a `+N more` caption. Sub state and systemd result are not captured by the collector, so they are never shown.
+- The Active units bar uses a fixed accent tone. Health level no longer colours that bar; the badge and the failing-unit list carry the verdict.
 
 ## Layout and navigation
 
