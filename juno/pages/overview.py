@@ -199,7 +199,7 @@ class OverviewPage(Page):
     def _identity(snapshot: Snapshot) -> Gtk.Widget:
         ident = snapshot.identity
         section = column(6)
-        section.append(heading("Identity & posture"))
+        section.append(heading("About the system"))
         section.append(fact_table([
             ("Host", ident.hostname or "—"),
             ("Operating system", " ".join(x for x in (ident.os_name, ident.os_version) if x) or "—"),
