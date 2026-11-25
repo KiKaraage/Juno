@@ -8,6 +8,7 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, ProgressLine  # noqa: E402
 
+from ..derive import merge_network  # noqa: E402
 from ..model import Query, Resource, Snapshot  # noqa: E402
 from ..states import HeaderAction, header_subtitle, health_progress_tone  # noqa: E402
 from ..widgets import (Item, card_grid, column, fact_line,  # noqa: E402
@@ -262,22 +263,24 @@ class OverviewPage(Page):
 
     @staticmethod
     def _connectivity(snapshot: Snapshot) -> Gtk.Widget:
-        conn = snapshot.connectivity
+        conn = merge_network(snapshot.connectivity, snapshot.network)
         section = column(6)
         label = heading("Connectivity")
         if conn.available:
             label.append(pill("Available", "good"))
         section.append(label)
-        section.append(facts([
-            ("Wi-Fi", conn.ssid or "—"),
-            ("Access point", conn.access_point or "—"),
-            ("DNS", ", ".join(conn.dns) if conn.dns else "—"),
-            ("DNS fallback", conn.dns_fallback or "—"),
-            ("Tailscale", conn.tailscale or "—"),
-            ("DERP relay", conn.derp or "—"),
-            ("Clock", conn.ntp or "—"),
-            ("Rate limited", conn.rate_limited),
-        ]))
+        rows = [
+            ("Wi-Fi", conn.ssid),
+            ("Access point", conn.access_point),
+            ("Ethernet", conn.ethernet),
+            ("DNS", ", ".join(conn.dns)),
+            ("DNS fallback", conn.dns_fallback),
+            ("Tailscale", conn.tailscale),
+            ("DERP relay", conn.derp),
+            ("Clock", conn.ntp),
+            ("Rate limited", "Yes" if conn.rate_limited else "No"),
+        ]
+        section.append(fact_table([(name, value) for name, value in rows if value]))
         return Card(child=section)
 
     @staticmethod
