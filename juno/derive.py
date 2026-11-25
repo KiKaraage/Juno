@@ -14,8 +14,8 @@ from typing import Iterable
 from . import model
 from .model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, BootRange,
                     Classification, Connectivity, FieldPredicate, LogEntry,
-                    LogPattern, SecurityEvent, Snapshot, TimelineEvent, Unit,
-                    entry_identity)
+                    LogPattern, NetworkInfo, SecurityEvent, Snapshot, TimelineEvent,
+                    Unit, entry_identity)
 
 BOOT_RANGE_LIMIT = 8
 
@@ -398,6 +398,27 @@ def build_connectivity(logs: Iterable[LogEntry]) -> Connectivity:
         merge_connectivity(conn, connectivity_for_entry(entry))
     conn.available = bool(conn.ssid or conn.dns or conn.tailscale or conn.ntp)
     return conn
+
+
+def merge_network(conn: Connectivity, net: NetworkInfo) -> Connectivity:
+    """Overlay live host state on the log-derived connectivity view."""
+    result = replace(conn)
+    if net.ssid:
+        result.ssid = net.ssid
+    if net.access_point:
+        result.access_point = net.access_point
+    result.ethernet = net.ethernet or result.ethernet or "Wired"
+    if net.dns:
+        result.dns = list(net.dns)
+    if net.tailscale:
+        result.tailscale = net.tailscale
+    if net.derp:
+        result.derp = net.derp
+    if net.ntp:
+        result.ntp = net.ntp
+    result.available = bool(result.ssid or result.dns or result.tailscale or
+                            result.ntp or result.ethernet.startswith("Connected"))
+    return result
 
 
 def security_for_entry(entry: LogEntry) -> list[SecurityEvent]:

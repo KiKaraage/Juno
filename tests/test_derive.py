@@ -11,11 +11,12 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, app_predicates,  # noqa: E402
                          build_connectivity, build_patterns, build_security,
                          build_timeline, classify_entry, classify_units, entry_matches, extract_after,
-                         field_values, lifecycle_bucket, pattern_occurrences,
+                         field_values, lifecycle_bucket, merge_network, pattern_occurrences,
                          pattern_identity, stable_message_id, started_in_boot,
                          template_of, unit_for_entry, unit_predicates)
 from juno.model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, LogEntry,  # noqa: E402
-                        LogPattern, Query, Unit, entry_identity, find_entry, merge_logs)
+                        Connectivity, LogPattern, NetworkInfo, Query, Unit,
+                        entry_identity, find_entry, merge_logs)
 
 
 def entry(index: int, *, unit: str = "unit.service", message: str = "") -> LogEntry:
@@ -414,6 +415,36 @@ class FullValueTests(unittest.TestCase):
     def test_extract_after_keeps_the_full_token(self):
         token = "z" * 120
         self.assertEqual(extract_after("SSID " + token, ("SSID",)), token)
+
+
+class MergeNetworkTests(unittest.TestCase):
+    def test_live_state_overrides_log_derived_values(self):
+        conn = Connectivity(ssid="Old-SSID", tailscale="connected",
+                            ntp="syncing", available=True)
+        net = NetworkInfo(ssid="New-SSID", ethernet="Connected · enp1s0",
+                          dns=["1.1.1.1"], tailscale="stopped",
+                          derp="offline", ntp="synchronized")
+        merged = merge_network(conn, net)
+        self.assertEqual(merged.ssid, "New-SSID")
+        self.assertEqual(merged.ethernet, "Connected · enp1s0")
+        self.assertEqual(merged.dns, ["1.1.1.1"])
+        self.assertEqual(merged.tailscale, "stopped")
+        self.assertEqual(merged.derp, "offline")
+        self.assertEqual(merged.ntp, "synchronized")
+        self.assertTrue(merged.available)
+        self.assertEqual(conn.ssid, "Old-SSID")
+
+    def test_wired_fallback_does_not_make_availability_true(self):
+        merged = merge_network(Connectivity(), NetworkInfo())
+        self.assertEqual(merged.ethernet, "Wired")
+        self.assertFalse(merged.available)
+
+    def test_log_values_survive_when_host_has_no_data(self):
+        conn = Connectivity(dns=["9.9.9.9"], dns_fallback="active", rate_limited=True)
+        merged = merge_network(conn, NetworkInfo())
+        self.assertEqual(merged.dns, ["9.9.9.9"])
+        self.assertEqual(merged.dns_fallback, "active")
+        self.assertTrue(merged.rate_limited)
 
 
 if __name__ == "__main__":
