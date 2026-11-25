@@ -342,9 +342,12 @@ class Health:
         inactive = counts.get("inactive", 0)
         failed = counts.get("failed", 0)
         concrete = failed > 0 or errno_units > 0 or error_rate > 1.0
+        starting = state.lower() == "starting"
         state_off = state.lower() not in NON_ALERTING_SYSTEM_STATES
         if concrete:
             level = "bad"
+        elif starting:
+            level = "good"
         elif state_off or restarts or error_rate > 0:
             level = "warn"
         else:

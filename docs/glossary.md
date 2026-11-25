@@ -108,7 +108,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | flapping | A unit with at least three restarts or at least three state changes in the last hour (`juno/collector.py:208`). |
 | `NRestarts` | A systemd-report metric counting unit restarts. Feeds Health and the flapping tracker. |
 | `StatusErrno` | A per-unit errno metric. Nonzero means the unit is failing. |
-| `SystemState` | The manager's overall state. Outside `running`, `ok`, empty and `starting` it alone produces "Needs a look", not "Degraded"; `starting` alone stays "Healthy". |
+| `SystemState` | The manager's overall state. Outside `running`, `ok`, empty and `starting` it alone produces "Needs a look", not "Degraded"; `starting` suppresses "Needs a look", including restarts and a low error rate. |
 | `UnitsByStateTotal` | Counts of units per state, used for the State matrix and Health. |
 | `JobsQueued`, `ReloadCount` | Manager metrics shown as Health signals: queued jobs and manager reloads. |
 | `ActiveTimestamp` | When a unit entered a state (`event=enter`). A CLOCK_REALTIME value, used for active-since and app start; a clock step can corrupt it. |
