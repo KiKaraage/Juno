@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from juno import host_protocol as protocol  # noqa: E402
-from juno.model import Health, LogEntry, Snapshot, SourceStatus  # noqa: E402
+from juno.model import Health, LogEntry, NetworkInfo, Snapshot, SourceStatus  # noqa: E402
 
 
 def sample() -> Snapshot:
@@ -20,6 +20,7 @@ def sample() -> Snapshot:
         sources=[SourceStatus("journalctl", True, "live", "752 records", 752)],
         logs=[LogEntry(t=120.0, unit="ssh.service", message="line one",
                        priority=3, cursor="c1", fields={"_PID": "42"})],
+        network=NetworkInfo(ssid="Home-5G", ethernet="Wired", dns=["1.1.1.1"]),
     )
 
 
@@ -35,6 +36,9 @@ class HostProtocolTests(unittest.TestCase):
         self.assertEqual(restored.sources[0].count, 752)
         self.assertEqual(len(restored.logs), 1)
         self.assertEqual(restored.logs[0].fields["_PID"], "42")
+        self.assertEqual(restored.network.ssid, "Home-5G")
+        self.assertEqual(restored.network.ethernet, "Wired")
+        self.assertEqual(restored.network.dns, ["1.1.1.1"])
 
     def test_payload_is_bounded_on_encode(self):
         with mock.patch.object(protocol, "MAX_BYTES", 16):

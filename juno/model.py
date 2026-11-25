@@ -543,6 +543,7 @@ class AppFootprint:
 class Connectivity:
     ssid: str = ""
     access_point: str = ""
+    ethernet: str = ""
     dns: list[str] = field(default_factory=list)
     dns_fallback: str = ""
     tailscale: str = ""
@@ -550,6 +551,17 @@ class Connectivity:
     ntp: str = ""
     rate_limited: bool = False
     available: bool = False
+
+
+@dataclass
+class NetworkInfo:
+    ssid: str = ""
+    access_point: str = ""
+    ethernet: str = ""
+    dns: list[str] = field(default_factory=list)
+    tailscale: str = ""
+    derp: str = ""
+    ntp: str = ""
 
 
 @dataclass
@@ -599,6 +611,7 @@ class Snapshot:
     timeline: list[TimelineEvent] = field(default_factory=list)
     apps: list[AppFootprint] = field(default_factory=list)
     connectivity: Connectivity = field(default_factory=Connectivity)
+    network: NetworkInfo = field(default_factory=NetworkInfo)
     security: list[SecurityEvent] = field(default_factory=list)
     boots: list[BootInfo] = field(default_factory=list)
     sources: list[SourceStatus] = field(default_factory=list)
@@ -629,11 +642,11 @@ class Snapshot:
         if scope == "all":
             fields = ("mode", "boot_id", "identity", "health", "resources", "units",
                       "logs", "patterns", "timeline", "apps", "connectivity",
-                      "security", "boots", "sources")
+                      "network", "security", "boots", "sources")
         else:
             fields = {
                 "overview": ("identity", "health", "resources", "units",
-                             "connectivity", "boots", "mode"),
+                             "connectivity", "network", "boots", "mode"),
                 "units": ("units", "health", "mode"),
                 "logs": ("logs", "patterns", "timeline", "connectivity", "security",
                          "sources", "mode"),
@@ -730,6 +743,8 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
                        if k in {f.name for f in fields(Health)}})
     conn = Connectivity(**{k: v for k, v in (data.get("connectivity") or {}).items()
                            if k in {f.name for f in fields(Connectivity)}})
+    network = NetworkInfo(**{k: v for k, v in (data.get("network") or {}).items()
+                             if k in {f.name for f in fields(NetworkInfo)}})
     patterns = _decode_list(data.get("patterns"), LogPattern)
     for pattern in patterns:
         pattern.member_keys = tuple(pattern.member_keys)
@@ -752,6 +767,7 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
         timeline=_decode_list(data.get("timeline"), TimelineEvent),
         apps=_decode_list(data.get("apps"), AppFootprint),
         connectivity=conn,
+        network=network,
         security=_decode_list(data.get("security"), SecurityEvent),
         boots=boots,
         sources=_decode_list(data.get("sources"), SourceStatus),

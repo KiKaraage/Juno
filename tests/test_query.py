@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.derive import (BOOT_RANGE_LIMIT, boot_ranges, build_connectivity,  # noqa: E402
                          build_patterns, build_security, build_timeline,
                          scope_snapshot)
-from juno.model import (BootRange, FieldPredicate, LogEntry, Query,  # noqa: E402
+from juno.model import (BootRange, FieldPredicate, LogEntry, NetworkInfo, Query,  # noqa: E402
                         Snapshot, SourceStatus)
 from juno.states import boot_range_label, query_window_label  # noqa: E402
 
@@ -176,6 +176,7 @@ class ScopeTests(unittest.TestCase):
                 entry(20.0, message="Failed to connect", priority=3, cursor="b"),
                 entry(30.0, boot="boot-b", message="Started other", cursor="c")]
         snapshot = Snapshot(logs=logs, mode="live", taken=40.0,
+                            network=NetworkInfo(ssid="Home-5G", ethernet="Wired"),
                             sources=[SourceStatus("journalctl", True)])
         return replace(snapshot, patterns=build_patterns(logs),
                        timeline=build_timeline(logs),
@@ -193,6 +194,7 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(sum(p.count for p in scoped.patterns), 2)
         self.assertEqual(len(snapshot.logs), 3)
         self.assertEqual(scoped.sources, snapshot.sources)
+        self.assertEqual(scoped.network, snapshot.network)
         self.assertEqual(scoped.mode, snapshot.mode)
 
     def test_time_scope_drops_records_outside_the_window(self):
