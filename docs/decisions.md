@@ -35,7 +35,7 @@ This is the authoritative record of settled decisions, current behaviour and the
 
 ## Health and display
 
-- `Health.reasons` is a computed property from the trigger fields. A bare `SystemState` outside `running`, `ok` and empty is "Needs a look" with a visible reason. Failed units, nonzero `StatusErrno` and an error rate above 1.0/min still produce "Degraded". Active unit count only feeds the progress ratio, never the badge.
+- `Health.reasons` is a computed property from the trigger fields. A bare `SystemState` outside `running`, `ok`, empty and `starting` is "Needs a look" with a visible reason; `starting` alone stays "Healthy" while the manager boots. Failed units, nonzero `StatusErrno` and an error rate above 1.0/min still produce "Degraded". Active unit count only feeds the progress ratio, never the badge.
 - No fixed character slice remains in a display path. Width-based ellipsize plus tooltip and details carry the full value. Row-count caps and byte budgets stay because they are budgets, not display shortcuts. See `.agents/skills/lumaui-label-width/SKILL.md`.
 - The State matrix has no count badge in its heading. Per-cell counts are the numbers; a caption reports the top-8 cap only when more states exist.
 - Pattern rows are two lines: a left-aligned `row-title` template with `wrap=True`, five lines and END ellipsize, and a right-aligned `caption` line from `pattern_metric_line()` reading `N reports, M errors`. Zero errors are omitted and no percentage is shown. The `numeric` type role is not used. First and last seen stay in the details facts.

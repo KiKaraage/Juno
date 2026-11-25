@@ -137,6 +137,23 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(h.label, "Needs a look")
         self.assertEqual(h.reasons, ["system state degraded"])
 
+    def test_starting_state_without_failures_is_healthy(self):
+        h = Health.derive("starting", {"active": 10}, 0, 0, 0.0, 10)
+        self.assertEqual(h.level, "good")
+        self.assertEqual(h.label, "Healthy")
+        self.assertEqual(h.reasons, [])
+
+    def test_starting_state_with_failures_is_still_degraded(self):
+        h = Health.derive("starting", {"active": 9, "failed": 1}, 0, 0, 0.0, 10)
+        self.assertEqual(h.level, "bad")
+        self.assertEqual(h.label, "Degraded")
+        self.assertEqual(h.reasons, ["1 failed unit"])
+
+    def test_starting_state_with_restarts_still_warns(self):
+        h = Health.derive("starting", {"active": 10}, 2, 0, 0.0, 10)
+        self.assertEqual(h.level, "warn")
+        self.assertEqual(h.reasons, ["2 restarts since boot"])
+
     def test_failed_units_explain_degraded(self):
         h = Health.derive("running", {"active": 9, "failed": 1}, 0, 0, 0.0, 10)
         self.assertEqual(h.level, "bad")

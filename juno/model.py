@@ -285,6 +285,9 @@ class Identity:
     uptime_seconds: int = 0
 
 
+NON_ALERTING_SYSTEM_STATES = frozenset({"running", "ok", "", "starting"})
+
+
 @dataclass
 class Health:
     system_state: str = ""
@@ -313,7 +316,7 @@ class Health:
                           (self.status_errno_units, "" if self.status_errno_units == 1 else "s"))
         if self.error_log_rate > 0:
             result.append("error rate %.1f/min" % self.error_log_rate)
-        if self.system_state.lower() not in ("running", "ok", ""):
+        if self.system_state.lower() not in NON_ALERTING_SYSTEM_STATES:
             reason = "system state %s" % self.system_state
             if self.system_state.lower() == "degraded" and self.failed_unit_names:
                 names = ", ".join(self.failed_unit_names[:3])
@@ -339,7 +342,7 @@ class Health:
         inactive = counts.get("inactive", 0)
         failed = counts.get("failed", 0)
         concrete = failed > 0 or errno_units > 0 or error_rate > 1.0
-        state_off = state.lower() not in ("running", "ok", "")
+        state_off = state.lower() not in NON_ALERTING_SYSTEM_STATES
         if concrete:
             level = "bad"
         elif state_off or restarts or error_rate > 0:
