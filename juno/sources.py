@@ -18,8 +18,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from .model import (DEFAULT_LOG_WINDOW, LogEntry, ReadWindow, Resource, SourceResult,
-                    SourceStatus, in_window)
+from .model import (DEFAULT_LOG_WINDOW, LogEntry, NetworkInfo, ReadWindow, Resource,
+                    SourceResult, SourceStatus, in_window)
 
 Runner = Callable[[list[str], int], tuple[int, str, str]]
 
@@ -51,6 +51,16 @@ JOURNAL_MAX_LIMIT = 8000
 # when JUNO_USE_JOURNAL=1). A tail per file keeps a refresh bounded.
 LOG_FILE_ROOTS = ("/var/log",)
 LOG_FILE_LIMIT = 300
+
+# Connectivity is read from a few bounded host commands; none of them scans
+# logs or blocks on a daemon that is not running.
+NETWORK_COMMANDS = (
+    ("nmcli", ("nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status")),
+    ("wifi", ("nmcli", "-t", "-f", "IN-USE,BSSID,SSID", "device", "wifi", "list")),
+    ("dns", ("resolvectl", "dns")),
+    ("tailscale", ("tailscale", "status", "--json", "--peers=false")),
+    ("ntp", ("timedatectl", "show", "-p", "NTPSynchronized", "-p", "NTP")),
+)
 
 # Installed apps and unit-file enablement cannot change several times inside a
 # glance. They are read at most once per window and reused in between, with the
@@ -231,6 +241,73 @@ def match_name(value: str) -> str:
     if text.startswith("app-"):
         text = text[4:]
     return text.replace("_", "-").replace(".", "-")
+
+
+def _nmcli_fields(line: str) -> list[str]:
+    parts = re.split(r"(?<!\\):", line)
+    return [re.sub(r"\\(.)", r"\1", part) for part in parts]
+
+
+def parse_network(replies: dict[str, str]) -> NetworkInfo:
+    net = NetworkInfo()
+    devices = []
+    for line in (replies.get("nmcli") or "").splitlines():
+        parts = _nmcli_fields(line)
+        if len(parts) < 4:
+            continue
+        devices.append((parts[0], parts[1], parts[2], ":".join(parts[3:])))
+    wifi_device = ""
+    wired: list[tuple[str, str]] = []
+    for device, kind, state, connection in devices:
+        if kind == "wifi":
+            if state.startswith("connected"):
+                wifi_device = device
+                net.ssid = connection or "Connected"
+            elif not net.ssid:
+                net.ssid = "disconnected"
+        elif kind == "ethernet":
+            wired.append((device, state))
+    net.ethernet = next(("Connected · " + device for device, state in wired
+                         if state.startswith("connected")), "Wired")
+    if wifi_device:
+        for line in (replies.get("wifi") or "").splitlines():
+            parts = _nmcli_fields(line)
+            if len(parts) >= 3 and parts[0].strip() == "*":
+                net.access_point = parts[1]
+                net.ssid = net.ssid or parts[2]
+                break
+    for line in (replies.get("dns") or "").splitlines():
+        if ":" not in line:
+            continue
+        for address in line.split(":", 1)[1].split():
+            if address not in net.dns:
+                net.dns.append(address)
+    try:
+        tailscale = json.loads(replies.get("tailscale") or "")
+    except ValueError:
+        tailscale = {}
+    if isinstance(tailscale, dict) and tailscale:
+        backend = str(tailscale.get("BackendState") or "")
+        if backend == "Stopped":
+            net.tailscale = "stopped"
+            net.derp = "offline"
+        elif backend == "Running":
+            net.tailscale = "connected"
+            net.derp = "connected"
+        elif backend:
+            net.tailscale = backend.lower()
+        health = " ".join(str(item) for item in (tailscale.get("Health") or [])).lower()
+        if "derp" in health or "relay" in health:
+            net.derp = "degraded"
+    values = dict(line.split("=", 1) for line in (replies.get("ntp") or "").splitlines()
+                  if "=" in line)
+    if values.get("NTPSynchronized") == "yes":
+        net.ntp = "synchronized"
+    elif values.get("NTP") == "yes":
+        net.ntp = "syncing"
+    elif values.get("NTP") == "no":
+        net.ntp = "disabled"
+    return net
 
 
 class Sources:
@@ -753,6 +830,37 @@ class Sources:
             return SourceResult(entries, status)
 
         return self._slow("desktop-apps", fetch, force=force)
+
+    def network(self, *, force: bool = False) -> SourceResult:
+        """Live link, DNS, VPN and clock state from bounded host commands."""
+        name = "network"
+
+        def fetch() -> SourceResult:
+            replies: dict[str, str] = {}
+            failures: list[str] = []
+            for key, argv in NETWORK_COMMANDS:
+                try:
+                    code, out, err = self._run(list(argv))
+                except (OSError, subprocess.SubprocessError) as exc:
+                    failures.append("%s: %s" % (key, exc))
+                    continue
+                if code != 0:
+                    detail = (err or "").strip().splitlines()
+                    failures.append("%s: %s" % (key, detail[-1] if detail else "exit %d" % code))
+                    continue
+                if (out or "").strip():
+                    replies[key] = out
+            info = parse_network(replies)
+            ok = bool(replies)
+            detail = ("%d of %d network commands returned data" % (
+                len(replies), len(NETWORK_COMMANDS)) if ok else "no network data")
+            if failures:
+                detail += "; " + failures[0]
+            status = SourceStatus(name, ok, "live" if ok else "unavailable", detail,
+                                  len(replies), noun="commands")
+            return SourceResult(info, status)
+
+        return self._slow(name, fetch, force=force)
 
     def uptime(self) -> float:
         try:

@@ -11,8 +11,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import ReadWindow, SourceStatus  # noqa: E402
-from juno.sources import (DESKTOP_FILE_LIMIT, Sources, decode_unit, desktop_exec_name,  # noqa: E402
-                          match_name, parse_desktop_file, parse_log_line, valid_cursor)
+from juno.sources import (DESKTOP_FILE_LIMIT, NETWORK_COMMANDS, Sources, decode_unit,  # noqa: E402
+                          desktop_exec_name, match_name, parse_desktop_file, parse_log_line,
+                          parse_network, valid_cursor)
 
 
 class StatusNounTests(unittest.TestCase):
@@ -39,6 +40,73 @@ class JournalStatusTests(unittest.TestCase):
         result = Sources(FakeRunner({"journalctl": (0, "", "")})).journal(
             after_cursor="cursor-1")
         self.assertTrue(result.status.ok)
+
+
+class NetworkSourceTests(unittest.TestCase):
+    def replies(self):
+        return {
+            "nmcli": ("enp0s20u2:ethernet:connected:Wired connection 2\n"
+                      "wlp3s0:wifi:connected:Home-5G\n"),
+            "wifi": (" :B2\\:45\\:A8: Guest:40\n"
+                     "*:F2\\:D2\\:C6:Home-5G:94\n"),
+            "dns": "Global: 1.1.1.1\nLink 2 (enp0s20u2): 192.168.40.1\n",
+            "tailscale": json.dumps({"BackendState": "Running",
+                                     "Health": ["All checks passed"]}),
+            "ntp": "NTP=yes\nNTPSynchronized=yes\n",
+        }
+
+    def test_parse_network_reads_live_state(self):
+        net = parse_network(self.replies())
+        self.assertEqual(net.ssid, "Home-5G")
+        self.assertEqual(net.access_point, "F2:D2:C6")
+        self.assertEqual(net.ethernet, "Connected · enp0s20u2")
+        self.assertEqual(net.dns, ["1.1.1.1", "192.168.40.1"])
+        self.assertEqual(net.tailscale, "connected")
+        self.assertEqual(net.derp, "connected")
+        self.assertEqual(net.ntp, "synchronized")
+
+    def test_parse_network_uses_wired_when_no_link(self):
+        net = parse_network({"nmcli": "wlp3s0:wifi:disconnected:\n"
+                                      "enp0s25:ethernet:unavailable:\n"})
+        self.assertEqual(net.ssid, "disconnected")
+        self.assertEqual(net.ethernet, "Wired")
+        self.assertEqual(net.dns, [])
+        self.assertEqual(net.ntp, "")
+
+    def test_parse_network_marks_relay_health(self):
+        replies = self.replies()
+        replies["tailscale"] = json.dumps({
+            "BackendState": "Running",
+            "Health": ["Could not connect to the DERP relay"],
+        })
+        self.assertEqual(parse_network(replies).derp, "degraded")
+
+    def test_network_status_is_unavailable_without_data(self):
+        fake = FakeRunner({argv[0]: (1, "", "permission denied")
+                           for _name, argv in NETWORK_COMMANDS})
+        result = Sources(fake).network()
+        self.assertFalse(result.status.ok)
+        self.assertEqual(result.status.mode, "unavailable")
+        self.assertIn("no network data", result.status.detail)
+
+    def test_network_status_counts_usable_commands(self):
+        replies = self.replies()
+
+        class Runner:
+            def __call__(self, argv, timeout):
+                key = argv[0]
+                if key == "nmcli" and "wifi" not in argv:
+                    return 0, replies["nmcli"], ""
+                if key == "nmcli":
+                    return 0, replies["wifi"], ""
+                names = {"resolvectl": "dns", "timedatectl": "ntp"}
+                return 0, replies[names.get(key, key)], ""
+
+        result = Sources(Runner()).network()
+        self.assertTrue(result.status.ok)
+        self.assertEqual(result.status.mode, "live")
+        self.assertEqual(result.status.count, len(NETWORK_COMMANDS))
+        self.assertEqual(result.value.ssid, "Home-5G")
 
 
 class FakeRunner:
