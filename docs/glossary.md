@@ -192,7 +192,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 
 | Term | Meaning |
 | --- | --- |
-| source | One provider of raw data: systemd-report, journalctl, log files, systemctl, cgroupfs, flatpak list. |
+| source | One provider of raw data: systemd-report, journalctl, log files, systemctl, cgroupfs, flatpak list, network commands (nmcli, resolvectl, tailscale, timedatectl). |
 | `SourceStatus` | The honest report for one provider: `ok`, `mode`, `detail`, `count`, `sampled`, `cached` and sample age. |
 | mode | `live` when all sources work, `partial` when some fail, `demo` when the bundled fixture is used. |
 | slow provider | A provider whose data rarely changes, such as installed apps and unit enablement. Reused for 180 seconds. |
