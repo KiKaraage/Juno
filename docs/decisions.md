@@ -27,6 +27,12 @@ This is the authoritative record of settled decisions, current behaviour and the
 - `tools/write_build_info.py` writes the gitignored `juno/_build_info.py` from `git rev-parse --short=7 HEAD` and the UTC build time. `SOURCE_DATE_EPOCH` can override the timestamp for a reproducible local build, but the shipped Flatpak passes `JUNO_BUILD_TIMESTAMP` from `date -u` so the stamp is the real build time, not the manifest's mtime. Missing git data becomes `unknown`, never a fabricated value.
 - The Flatpak manifest runs the generator before installing `juno/*.py`; `./run` regenerates it for source runs. `juno/build_info.py` is the only reader and falls back to `unknown` when no stamp exists. It converts the UTC stamp with `astimezone()` so the About card shows the user's local date and time.
 
+## Shortcuts and help
+
+- The `juno.help` command sits beside `juno.about` in the identity menu. It opens a LumaUI modal card through `LayerHost.window_host(window).present_modal()`, using `Card`, `fact_table()` and type roles only. No new LumaUI part was needed, so the runtime-44 check covered the kit names already used by About.
+- `shortcut_rows()` in `juno/guide.py` walks the live `CommandRegistry`, including child commands, so every registered shortcut appears in the overlay and commands without a shortcut do not. The help topic text is pure data in the same module and covers search syntax, field names, ranges, boots, permissions and exactly what redaction removes.
+- `select_list()` rows are focusable and carry a capture-phase `Gtk.EventControllerKey`: Up and Down move the selected row through `move_index()` in `juno/navigation.py`, and Enter activates the selected row. This opens the record details through the same `on_activate` path as a pointer click, and leaves the keyed ListBox and its reconciliation intact.
+
 ## Data and refresh
 
 - A missing or denied source is honest: empty result with a reason, `mode="partial"` or `"demo"`, never a fabricated zero. `SourceStatus` detail is unwrapped in the model and wrapped by `SourcesPage._source_row()`. An empty journal with no cursor reports `Unavailable / no journal entries available`, not `Live`. See `.agents/skills/source-status-honesty/SKILL.md`.
@@ -80,7 +86,8 @@ This is the authoritative record of settled decisions, current behaviour and the
 - The Flatpak grants only `--talk-name=io.github.kikaraage.JunoHost1`. No new filesystem or system-bus permission was added and `luma-app.toml` declares no portals. The app calls `Collect` directly so D-Bus activation works, then falls back to direct sources with an `Unavailable` helper status on failure. With the helper the mode is `live`; without it the fixture keeps every panel populated and the mode is `demo` or `partial`.
 - Caller validation checks app id and live instance, not the deployment signature. A same-id local app could pass. Helper IPC p95, concurrent callers beyond the single-flight guard, and journal rotation or boot-ID change during a sample are unmeasured.
 - The same builder command reinstalls the app: `flatpak run org.flatpak.Builder --user --install --force-clean /tmp/opencode/juno-flatpak/build flatpak/io.github.kikaraage.Juno.json`. The manifest's only source is a local `dir`, so there is nothing remote to pin.
-- On this host the builder and app can fail with `bwrap: Can't find source path /run/user/1000/doc/by-app/<app-id>` when the document portal by-app directory is missing. Creating it for `org.flatpak.Builder`, `org.projectluma.Sdk` and `io.github.kikaraage.Juno` clears the failure. It is a host quirk, not a manifest change.
+- Symptom: the builder and app can fail before any check with `bwrap: Can't find source path /run/user/1000/doc/by-app/<app-id>`. Flatpak binds `by-app/<app-id>` from the document portal FUSE mount at `$XDG_RUNTIME_DIR/doc`, so every app fails at once when that mount is gone, not just Juno. A second document portal started by `dbus-run-session` with the shared runtime dir lazy-unmounts the host mount and removes it when the private session exits ([flatpak/xdg-desktop-portal#2140](https://github.com/flatpak/xdg-desktop-portal/issues/2140)).
+- Fix: create nothing under `by-app`. `mkdir -p` only leaves stale directories on tmpfs below the missing mount and masks the real failure. Restart `xdg-document-portal.service` to restore the mount, and give private D-Bus sessions their own `XDG_RUNTIME_DIR` or a mount namespace. See `document-portal-recovery` for the commands.
 
 ## Known limits
 
