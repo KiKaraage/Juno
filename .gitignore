@@ -1,5 +1,6 @@
 __pycache__/
 *.py[cod]
+juno/_build_info.py
 *.egg-info/
 build/
 build-dir/

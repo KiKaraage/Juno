@@ -25,6 +25,7 @@ from luma_appkit import (  # noqa: E402
 )
 
 from . import APP_ID  # noqa: E402
+from .about import show_about  # noqa: E402
 from .clipboard import write_text  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
 from .derive import (BOOT_RANGE_LIMIT, app_predicates, boot_ranges,  # noqa: E402
@@ -71,6 +72,7 @@ class JunoWindow(AppWindow):
                     "download", shortcut=("Ctrl", "E")),
             Command("juno.copy", "Copy summary", self.copy, "copy",
                     shortcut=("Ctrl", "C")),
+            Command("juno.about", "About Juno", self._show_about, "info"),
             Command("juno.quit", "Quit Juno", self.close, "log-out",
                     shortcut=("Ctrl", "Q")),
         )),))
@@ -757,6 +759,9 @@ class JunoWindow(AppWindow):
         self.sidebar_toggle.reveal() if hasattr(self.sidebar_toggle, "reveal") else None
         if self.foot.entry is not None:
             self.foot.entry.grab_focus()
+
+    def _show_about(self) -> None:
+        show_about(self)
 
     def _tier_changed(self, *_args) -> None:
         self._balance_chrome()

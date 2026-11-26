@@ -2,12 +2,10 @@
 <component type="desktop-application">
   <id>io.github.kikaraage.Juno</id>
   <name>Juno</name>
-  <summary>A calm dashboard for systemd, logs and apps</summary>
+  <summary>An insightful dashboard for your system &amp; app logs</summary>
   <description>
     <p>
-      Juno turns the systemd journal, unit state and cgroup counters into panels
-      you can read at a glance: health, resource leaders, flapping units, repeated
-      log templates, app footprints and boot history.
+      An insightful dashboard for your system &amp; app logs.
     </p>
     <p>
       It runs on Luma and on ordinary Linux desktops. Live data is used where it

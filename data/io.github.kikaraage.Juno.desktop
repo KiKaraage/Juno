@@ -2,7 +2,7 @@
 Type=Application
 Name=Juno
 GenericName=System Dashboard
-Comment=A calm dashboard for units, logs and apps
+Comment=An insightful dashboard for your system & app logs
 Exec=juno
 Icon=io.github.kikaraage.Juno
 Terminal=false

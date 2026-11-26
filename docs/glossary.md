@@ -16,6 +16,7 @@ Each entry gives a plain meaning and, where useful, the file where the term is d
 | --- | --- |
 | Luma | The operating system Juno targets. Juno also runs on Bluefin, Fedora and Debian. |
 | LumaUI | The design language and component library used by Luma apps. It is not a window style. It defines parts, placement rules, colours, type and behaviour. |
+| build stamp | The generated `juno/_build_info.py` holding the build commit and build timestamp. `tools/write_build_info.py` writes it at build time; the About dialog reads it through `juno/build_info.py`. It is gitignored, not source. |
 | appkit / `luma_appkit` | The Python package that provides LumaUI parts. Juno imports parts from it. |
 | Platform 44 / runtime 44 | `org.projectluma.Platform//44`, the runtime that ships the appkit. Code must work against this installed runtime. |
 | SDK 44 | `org.projectluma.Sdk//44`, used for `luma lint`, `luma inspect` and `luma test`. |
@@ -65,6 +66,7 @@ Each entry gives a plain meaning and, where useful, the file where the term is d
 | Section action button | A quiet `Gtk.Button` on a section heading's right edge (`View all`, `See all`) or a plain `Gtk.Button` below a bounded list (`Show N more`). LumaUI has no dedicated Show more part. |
 | `ScrollView` | LumaUI's scrolled window. It applies a fade mask on scroll, which is relevant to scroll-cost work. |
 | `ModeSwitch` | A small mode picker, verified present in runtime 44. |
+| About dialog | A LumaUI modal card, not `Adw.AboutDialog`. `LayerHost.present_modal()` shows a `Card` with a quiet `IconOnlyButton` close and a secondary `Button` version, as a centred card or a bottom drawer at phone width. Juno opens it with the `juno.about` command. |
 
 ### 2.2 Verified boundary
 

@@ -23,6 +23,7 @@ if [ -f "$app_dir/src/main.py" ]; then
     LUMA_FONT_DIRS="$luma_src/fonts${LUMA_FONT_DIRS:+:$LUMA_FONT_DIRS}"
     LUMA_FONT_NAME=${LUMA_FONT_NAME:-"Figtree 11"}
     export LD_LIBRARY_PATH GI_TYPELIB_PATH PYTHONPATH LUMA_FONT_DIRS LUMA_FONT_NAME
+    python3 "$app_dir/tools/write_build_info.py" "$app_dir"
     exec python3 -m juno "$@"
 fi
 

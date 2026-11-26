@@ -13,6 +13,7 @@ modules:
   - name: juno
     buildsystem: simple
     build-commands:
+      - JUNO_BUILD_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ) python3 tools/write_build_info.py
       - install -Dm755 run /app/bin/juno
       - install -Dm644 src/main.py /app/share/io.github.kikaraage.Juno/main.py
       - install -dm755 /app/share/io.github.kikaraage.Juno/juno

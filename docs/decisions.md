@@ -17,6 +17,15 @@ This is the authoritative record of settled decisions, current behaviour and the
 - `ProgressLine tone 'warning'` is invalid in runtime 44. Health `warn` maps to the valid `accent` tone through `health_progress_tone()` in `juno/states.py`. The `numeric` type role is present in runtime 44.
 - `data/juno.css` contains only classes the code uses, token colours only, no literal font sizes.
 - Core GTK is allowed directly. `Gtk.Grid`, `Gtk.ToggleButton`, `Gtk.Revealer` and `Gtk.ProgressBar` are used without a kit wrapper.
+- `Adw.AboutDialog` is core libadwaita. Luma apps use it, but it ignores LumaUI's parts. Juno does not ship that look-alike.
+
+## About dialog and build stamp
+
+- The `juno.about` command opens a LumaUI modal card through `LayerHost.window_host(window).present_modal()`. The card uses `Card`, `IconOnlyButton`, `TextButton` and type roles; it becomes a bottom drawer at phone width. This follows the runtime-44 modal contract, where Esc backs out, Tab stays inside and focus returns.
+- `present_modal()` adds no header or close affordance. The card supplies a right-aligned header row with a quiet `IconOnlyButton("x", "Close")`; it has no title text. The version is a secondary `Button` that copies `0.1.0 (<short commit>)` to the clipboard, with spacing between the author and the button. Runtime 44 has no dedicated dialog header or clickable version part.
+- The card shows the app icon, name, developer, version button, description and local build date in that order, with spacers before the icon and after the details. The description is "An insightful dashboard for your system & app logs"; the same text is in the AppStream summary and desktop entry. The developer is KiKaraage.
+- `tools/write_build_info.py` writes the gitignored `juno/_build_info.py` from `git rev-parse --short=7 HEAD` and the UTC build time. `SOURCE_DATE_EPOCH` can override the timestamp for a reproducible local build, but the shipped Flatpak passes `JUNO_BUILD_TIMESTAMP` from `date -u` so the stamp is the real build time, not the manifest's mtime. Missing git data becomes `unknown`, never a fabricated value.
+- The Flatpak manifest runs the generator before installing `juno/*.py`; `./run` regenerates it for source runs. `juno/build_info.py` is the only reader and falls back to `unknown` when no stamp exists. It converts the UTC stamp with `astimezone()` so the About card shows the user's local date and time.
 
 ## Data and refresh
 
