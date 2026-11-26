@@ -9,13 +9,15 @@ on screen. It is a proxy for repaint cost, not a frame-rate measurement.
 
 Host (from the repo root):
 
-    DISPLAY=:0 dbus-run-session -- env \
+    runtime=$(mktemp -d /tmp/juno-bench.XXXXXX)
+    XDG_RUNTIME_DIR="$runtime" DISPLAY=:0 dbus-run-session -- env \
       LD_LIBRARY_PATH=/var/home/ki/.local/lib \
       GI_TYPELIB_PATH=/var/home/ki/.local/lib/girepository-1.0 \
       PYTHONPATH=/var/home/ki/repo/luma/src/luma-platform/appkit:/var/home/ki/repo/juno \
       LUMA_FONT_DIRS=/var/home/ki/repo/luma/src/luma-platform/appkit/fonts \
       JUNO_NO_REFRESH=1 JUNO_WIDTH=500 JUNO_HEIGHT=900 JUNO_PLACE=units \
       JUNO_BENCH_LABEL=host python3 tools/bench_scroll.py
+    rm -rf "$runtime"
 
 Sandbox, stock permissions (the script is piped in, so no filesystem is bound):
 
