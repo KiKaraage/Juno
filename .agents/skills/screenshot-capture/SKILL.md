@@ -15,8 +15,10 @@ description: Make env-driven app screenshots deterministic and diagnose launches
 4. Always capture stderr and bound the run. A broken render hook can hang the app; the traceback only appears when stderr is kept.
 
 ```sh
-DISPLAY=:0 dbus-run-session -- env JUNO_SHOT=/tmp/shot.png JUNO_WIDTH=1024 \
+runtime=$(mktemp -d /tmp/juno-shot.XXXXXX)
+XDG_RUNTIME_DIR="$runtime" DISPLAY=:0 dbus-run-session -- env JUNO_SHOT=/tmp/shot.png JUNO_WIDTH=1024 \
   JUNO_HEIGHT=1100 JUNO_PLACE=logs JUNO_SHOT_DELAY=6000 timeout 50 ./run 2>&1
+rm -rf "$runtime"
 ```
 
 `size_from_env()` in `juno/application.py` pins the window size only when **both** `JUNO_WIDTH` and `JUNO_HEIGHT` are set. With `JUNO_WIDTH` alone the window keeps the monitor size, so a "360 px" and a "1280 px" capture come out identical (1366x768 on this host). Check the PNG dimensions before believing a width label.
@@ -52,7 +54,7 @@ Three setup details that cost a run each:
 - GTK4 has no `Gtk.main()`. Drive the timeout with `GLib.MainLoop().run()`.
 - Reuse `juno.application.screenshot(window, path)` instead of building a `Gtk.Snapshot` by hand, and keep `DISPLAY` and the appkit font env from `./run`.
 
-The private bus warnings about portals, a11y and `org.freedesktop.systemd1` are noise. Keep stderr long enough to catch a real traceback.
+Private-bus warnings about a11y and `org.freedesktop.systemd1` are noise. A `bwrap` error naming `doc/by-app` is not: see `document-portal-recovery`. Keep stderr long enough to catch a real traceback.
 
 ## A grown action-center panel is not in the offscreen snapshot
 
@@ -60,7 +62,7 @@ The private bus warnings about portals, a11y and `org.freedesktop.systemd1` are 
 
 ## Clean exit, no image: check for a second instance
 
-`GApplication` is single-instance. A second launch forwards `activate` to the already-running process, which does not have your env vars, so the screenshot hook never runs in your process. Use `dbus-run-session` as above instead of killing the user's window. Private-bus warnings about portals, a11y and `org.freedesktop.systemd1` are noise for this purpose.
+`GApplication` is single-instance. A second launch forwards `activate` to the already-running process, which does not have your env vars, so the screenshot hook never runs in your process. Use the isolated `dbus-run-session` as above instead of killing the user's window. Private-bus warnings about a11y and `org.freedesktop.systemd1` are noise for this purpose.
 
 Check the output directory before blaming the hook, since `save_to_png` fails silently without it.
 

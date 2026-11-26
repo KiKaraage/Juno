@@ -48,7 +48,7 @@ cat tools/bench_scroll.py | flatpak run --command=python3 \
   --env=JUNO_BENCH_LABEL=sandbox io.github.kikaraage.Juno -
 ```
 
-For the local half, put the repo root on `PYTHONPATH`, not `src/`; see `screenshot-capture`.
+For the local half, put the repo root on `PYTHONPATH`, not `src/`; see `screenshot-capture`. Isolate the private bus as shown there so the run cannot unmount the host document portal; see `document-portal-recovery`.
 
 ## Fix in this order
 
