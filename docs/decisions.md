@@ -50,6 +50,7 @@ This is the authoritative record of settled decisions, current behaviour and the
 - Export writes `raw_snapshot.to_dict(redact=True, choices=self.redaction)`, so it stays the full raw snapshot and does not yet offer a filtered-view choice. `Redaction` defaults are `boot_id=False`, `identifiers=True`, `secrets=True`, `urls=True`. Boot ID is not redacted by default. Helper snapshots use `redact=False` because the IPC is local.
 - `Snapshot.visible_equal(scope="logs-timeline")` checks `logs`, `sources` and `mode`. Without it, an empty field tuple made every refresh on that place look unchanged. The range is part of the window render key, not a snapshot field.
 - With a selection, the bar shows that item's chip and actions only; Refresh and Filter move under the overflow menu. `Copy details` is the one filled key. Pause/Live stays visible even at 360 px. The chip label collapsing to "…" beside an open details pane at about 1024 px is LumaUI compact-bar behaviour, not custom styling.
+- LumaUI only moves overflow into ⋯ on a phone, so a compact island clips a row of seven labelled actions. When `content_narrow` is true, Export and Copy summary (Export snapshot with a selection) move under ⋯ beside Search; Refresh, Filter, Range, Boot and Pause stay in the row. `_more_export()` gives the moved key an `on_activate`, because `panel_list` ignores a `BarAction`'s `panel`.
 
 ## Health and display
 
