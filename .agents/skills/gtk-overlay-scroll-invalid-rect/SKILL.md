@@ -58,4 +58,4 @@ Drive the real app without harness-only size requests:
 - Capture stderr and assert on the exact `Invalid rectangle` line, not on "did not crash".
 - Run the loop several times; a single green run proves little for a frame-timing bug.
 
-Keep the loop in `/tmp/opencode/juno-pixman/`. It is an ephemeral debug harness, not a test suite file.
+Keep the loop in a temporary folder. It is an ephemeral debug harness, not a test suite file.

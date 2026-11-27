@@ -12,7 +12,7 @@ It is a standalone Flatpak built on `org.projectluma.Platform//44`, so it runs o
 python3 tools/screenshot_feed.py
 ```
 
-Open `http://127.0.0.1:8765/`. The feed reads `/tmp/opencode` on each request, so new captures appear after a refresh. Pass `--dir` for another folder or `--port` if 8765 is taken.
+Open `http://127.0.0.1:8765/`. The feed reads the system temporary folder on each request, so new captures appear after a refresh. Pass `--dir` for another folder or `--port` if 8765 is taken.
 
 See [PLAN.md](PLAN.md) for the full build plan.
 

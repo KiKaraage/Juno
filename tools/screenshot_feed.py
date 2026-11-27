@@ -13,9 +13,10 @@ import html
 import http.server
 import pathlib
 import re
+import tempfile
 import urllib.parse
 
-DEFAULT_DIR = pathlib.Path("/tmp/opencode")
+DEFAULT_DIR = pathlib.Path(tempfile.gettempdir())
 WIDTHS = {"360": "phone", "500": "compact", "1024": "regular", "1280": "regular",
           "360-tall": "phone"}
 
@@ -266,7 +267,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", type=pathlib.Path, default=DEFAULT_DIR,
-                        help="temporary capture folder (default: /tmp/opencode)")
+                        help="temporary capture folder (default: system temp directory)")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     Handler.root = args.dir.resolve()

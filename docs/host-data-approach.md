@@ -197,7 +197,7 @@ These follow-ups change no worker code; the numbers match the earlier range. Wid
 
 ## Sandbox reach: 2026-11-23 22:41 UTC (milestone 8, installed Flatpak)
 
-Measured inside `flatpak run --command=sh io.github.kikaraage.Juno -c '...'` after `flatpak run org.flatpak.Builder --user --install --force-clean /tmp/opencode/juno-flatpak/build flatpak/io.github.kikaraage.Juno.json`. The manifest's only source is a local `dir` path, so there were no remote sources to pin. It declares no portals and no `--filesystem=host`, so this is the stock, least-privilege result.
+Measured inside `flatpak run --command=sh io.github.kikaraage.Juno -c '...'` after `flatpak run org.flatpak.Builder --user --install --force-clean "$(mktemp -d)/juno-flatpak/build" flatpak/io.github.kikaraage.Juno.json`. The manifest's only source is a local `dir` path, so there were no remote sources to pin. It declares no portals and no `--filesystem=host`, so this is the stock, least-privilege result.
 
 | Probe | Result in the sandbox |
 | --- | --- |
@@ -298,7 +298,7 @@ There is no before timing for the live tree, so these cannot be reported as a be
 
 ### Sandbox after the cap (rebuilt Flatpak)
 
-The Flatpak was rebuilt from the capped tree with `flatpak run org.flatpak.Builder --user --install --force-clean /tmp/opencode/juno-flatpak/build flatpak/io.github.kikaraage.Juno.json`, then the same harness was piped in with `JUNO_PLACE=units` or `logs` and the live helper active. Exact commands are in the harness docstring.
+The Flatpak was rebuilt from the capped tree with `flatpak run org.flatpak.Builder --user --install --force-clean "$(mktemp -d)/juno-flatpak/build" flatpak/io.github.kikaraage.Juno.json`, then the same harness was piped in with `JUNO_PLACE=units` or `logs` and the live helper active. Exact commands are in the harness docstring.
 
 | Snapshot | Place / list | Before | After |
 | --- | --- | --- | --- |
@@ -312,7 +312,7 @@ The sandbox live snapshot held 1 297 units / 258 logs / 126 patterns after the c
 
 ### Functional check
 
-`/tmp/opencode/juno-h16/check_caps.py` (ephemeral) built a real `JunoWindow` with 100 synthetic units. It asserted the Active bucket renders 32 rows, the note reads `Showing 32 of 100 units`, and the button reads `Show 68 more`. Emitting `clicked` on that real button grew the reconciled list to 100 rows and removed the note. GNOME theme and a11y warnings in that run are host noise.
+A one-off `check_caps.py` in a temporary folder (ephemeral) built a real `JunoWindow` with 100 synthetic units. It asserted the Active bucket renders 32 rows, the note reads `Showing 32 of 100 units`, and the button reads `Show 68 more`. Emitting `clicked` on that real button grew the reconciled list to 100 rows and removed the note. GNOME theme and a11y warnings in that run are host noise.
 
 ### Not measured
 
