@@ -8,11 +8,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.model import (DEFAULT_LOG_WINDOW, AppFootprint, CounterSample, Health,  # noqa: E402
-                        LogEntry, LogPattern, ReadWindow, Redaction, Snapshot, Unit,
-                        entry_copy_text, entry_identity, find_entry, format_full_time,
-                        health_copy_text, in_window, merge_logs, range_window,
-                        redact_text, snapshot_from_dict)
+from juno.model import (DEFAULT_LOG_WINDOW, AppFootprint, BootInfo, CounterSample,  # noqa: E402
+                        Health, LogEntry, LogPattern, ReadWindow, Redaction, Snapshot,
+                        Unit, entry_copy_text, entry_identity, find_entry,
+                        format_full_time, health_copy_text, in_window, merge_logs,
+                        range_window, redact_text, snapshot_from_dict)
 
 
 class CounterTests(unittest.TestCase):
@@ -113,6 +113,25 @@ class VisibleEqualTests(unittest.TestCase):
         self.assertTrue(a.visible_equal(b, scope="sources"))
         b.units.append(Unit(name="x"))
         self.assertFalse(a.visible_equal(b, scope="sources"))
+
+
+class BootInfoTests(unittest.TestCase):
+    def test_start_within_a_day_is_recent(self):
+        boot = BootInfo(boot_id="boot-a", kernel_start=1_795_150_000.0)
+        self.assertTrue(boot.start_is_recent(1_795_150_000.0 + 24 * 3600))
+
+    def test_start_older_than_a_day_is_not_recent(self):
+        boot = BootInfo(boot_id="boot-a", kernel_start=1_795_150_000.0)
+        self.assertFalse(boot.start_is_recent(1_795_150_000.0 + 24 * 3600 + 1))
+
+    def test_missing_start_or_snapshot_time_is_not_recent(self):
+        self.assertFalse(BootInfo(boot_id="boot-a").start_is_recent(1_795_150_000.0))
+        boot = BootInfo(boot_id="boot-a", kernel_start=1_795_150_000.0)
+        self.assertFalse(boot.start_is_recent(0.0))
+
+    def test_future_start_is_not_recent(self):
+        boot = BootInfo(boot_id="boot-a", kernel_start=1_795_150_000.0)
+        self.assertFalse(boot.start_is_recent(1_795_150_000.0 - 1))
 
 
 class HealthTests(unittest.TestCase):

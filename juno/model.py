@@ -666,6 +666,13 @@ class BootInfo:
             return elapsed
         return None
 
+    def start_is_recent(self, now: float) -> bool:
+        """Whether boot start sits in the 24 h window ending at the snapshot."""
+        if not self.kernel_start or not now:
+            return False
+        age = now - self.kernel_start
+        return 0 <= age <= MAX_BOOT_SECONDS
+
 
 @dataclass
 class Snapshot:

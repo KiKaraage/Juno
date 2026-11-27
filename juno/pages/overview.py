@@ -9,11 +9,12 @@ from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, ProgressLine  # noqa: E402
 
 from ..derive import merge_network  # noqa: E402
-from ..model import Query, Resource, Snapshot, failure_detail  # noqa: E402
+from ..model import (Query, Resource, Snapshot, failure_detail,  # noqa: E402
+                     format_full_time)
 from ..states import HeaderAction, header_subtitle  # noqa: E402
 from ..widgets import (Item, card_grid, column, fact_line,  # noqa: E402
                        fact_table, facts, format_bytes, format_duration, format_ns,
-                       format_seconds, format_time, heading, icon_button,
+                       format_seconds, heading, icon_button,
                        is_narrow, leader, leader_header, leader_widths,
                        page_header, pill, row, select_list, show_more, spark,
                        stat_cell, text)
@@ -100,7 +101,6 @@ class OverviewPage(Page):
         page.set_margin_top(24)
         page.set_margin_bottom(96)
 
-        page.append(self._boot(snapshot))
         page.append(self._health(snapshot))
         page.append(self._health_signals(snapshot))
 
@@ -135,6 +135,7 @@ class OverviewPage(Page):
             page.append(Card(child=section))
 
         page.append(self._identity(snapshot))
+        page.append(self._boot(snapshot))
         page.append(self._connectivity(snapshot))
         return page
 
@@ -223,7 +224,6 @@ class OverviewPage(Page):
             ("Firmware date", ident.firmware_date),
             ("Virtualization", ident.virtualization or "None"),
             ("Uptime", format_seconds(ident.uptime_seconds) if ident.uptime_seconds else "—"),
-            ("Boot ID", snapshot.boot_id),
         ]))
         return Card(child=section)
 
@@ -259,7 +259,11 @@ class OverviewPage(Page):
         section.append(bar)
         section.append(fact_line("System state", health.system_state))
         if health.system_state.lower() == "degraded" and health.failed_unit_names:
-            section.append(text("Failing units", "label", muted=True))
+            names_label = text("Failing units (per-unit state)", "label", muted=True)
+            names_label.label.set_tooltip_text(
+                "Named by UnitActiveState=failed or a nonzero StatusErrno "
+                "in the per-unit report.")
+            section.append(names_label)
             for name in health.failed_unit_names[:FAILURE_UNIT_LIMIT]:
                 narrow = is_narrow()
                 line = column(2) if narrow else row(8)
@@ -287,8 +291,13 @@ class OverviewPage(Page):
     @staticmethod
     def _health_signals(snapshot: Snapshot) -> Gtk.Widget:
         health = snapshot.health
-        return card_grid([
-            stat_cell("Failed units", health.units_failed),
+        section = column(6)
+        section.append(heading("Signals"))
+        section.append(card_grid([
+            stat_cell("Failed units (state totals)", health.units_failed,
+                      tooltip="UnitsByStateTotal with state=failed in the manager "
+                              "report. This count can differ from the per-unit "
+                              "failing-unit list in Health."),
             stat_cell("Jobs queued", health.jobs_queued,
                       tooltip="Jobs waiting in the systemd manager queue. A queue "
                               "that stays non-zero can mean a unit is stuck or "
@@ -301,7 +310,8 @@ class OverviewPage(Page):
             stat_cell("Units with error codes", health.status_errno_units,
                       tooltip="Units with a nonzero systemd status errno."),
             stat_cell("Recent error rate", "%.1f/min" % health.error_log_rate),
-        ])
+        ]))
+        return Card(child=section)
 
     @staticmethod
     def _connectivity(snapshot: Snapshot) -> Gtk.Widget:
@@ -327,22 +337,21 @@ class OverviewPage(Page):
 
     @staticmethod
     def _boot(snapshot: Snapshot) -> Gtk.Widget:
-        section = column(10)
+        section = column(6)
         section.append(heading("Boot performance"))
-        cells = []
+        boot_id = snapshot.boot_id or (snapshot.boots[0].boot_id if snapshot.boots else "")
+        rows: list[tuple[str, object]] = [("Boot ID", boot_id)]
         for info in snapshot.boots[:2]:
-            duration = info.time_to_graphical
-            cells.append(stat_cell("Time to graphical",
-                                   format_duration(duration) if duration else "—"))
+            rows.append(("Boot start", format_full_time(info.kernel_start)))
+            rows.append(("Graphical finish", format_full_time(info.graphical)))
+            if info.start_is_recent(snapshot.taken):
+                duration = info.time_to_graphical
+                if duration is not None:
+                    rows.append(("Time to graphical", format_duration(duration)))
             for name, when in info.slowest[:4]:
-                cells.append(stat_cell(name, "at " + format_time(when)))
-        if cells:
-            if is_narrow():
-                section.append(OverviewPage._boot_rows(snapshot))
-            else:
-                section.append(card_grid(cells[:1]))
-                section.append(text("Slowest units, time of day", "caption", muted=True))
-                section.append(card_grid(cells[1:]))
+                rows.append((name, "at " + format_full_time(when)))
+        if len(rows) > 1:
+            section.append(fact_table(rows))
         else:
             section.append(text("No boot metrics in this snapshot.", "body", muted=True))
         if any(info.clock_stepped and info.time_to_graphical is None
@@ -350,34 +359,6 @@ class OverviewPage(Page):
             section.append(text("Clock changed during boot; boot timing unavailable.",
                                 "body", muted=True))
         return Card(child=section)
-
-    @staticmethod
-    def _boot_rows(snapshot: Snapshot) -> Gtk.Widget:
-        box = column(2)
-        for info in snapshot.boots[:2]:
-            duration = info.time_to_graphical
-            line = row(8)
-            label = text("Time to graphical", "label", muted=True)
-            label.set_hexpand(True)
-            label.label.set_ellipsize(Pango.EllipsizeMode.END)
-            line.append(label)
-            line.append(text(format_duration(duration) if duration else "—", "body"))
-            line.add_css_class("juno-fact-row")
-            box.append(line)
-            separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL,
-                                      margin_top=6, margin_bottom=6)
-            box.append(separator)
-            for name, when in info.slowest[:4]:
-                line = row(8)
-                label = text(name, "label", muted=True)
-                label.set_hexpand(True)
-                label.label.set_ellipsize(Pango.EllipsizeMode.END)
-                label.label.set_tooltip_text(name)
-                line.append(label)
-                line.append(text(format_time(when), "body"))
-                line.add_css_class("juno-fact-row")
-                box.append(line)
-        return box
 
     def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
         body = column(10)
