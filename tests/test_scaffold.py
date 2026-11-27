@@ -296,6 +296,14 @@ class ScaffoldTests(unittest.TestCase):
             self.assertNotIn("query: str", source, name)
             self.assertNotIn("matches(query,", source, name)
 
+    def test_narrow_bar_moves_occasional_actions_under_more(self):
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn("def _more_export(self, label: str) -> BarAction:", shell)
+        self.assertIn("self.center.grow(\"export\", self._export_panel)", shell)
+        self.assertIn("if self.content_narrow:", shell)
+        self.assertIn("more.extend((self._more_export(\"Export\"), copy))", shell)
+        self.assertIn('more.append(self._more_export("Export snapshot"))', shell)
+
     def test_pattern_filter_reuses_the_composed_query(self):
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn("def filter_pattern(self, pattern: LogPattern)", shell)

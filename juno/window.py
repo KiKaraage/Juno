@@ -376,8 +376,13 @@ class JunoWindow(AppWindow):
                             [Gtk.AccessibleProperty.LABEL], [dismiss_label])
                 return
 
+    def _more_export(self, label: str) -> BarAction:
+        """The export key when it lives under ⋯ instead of the bar's row."""
+        return BarAction("download", label,
+                         on_activate=lambda: self.center.grow("export", self._export_panel))
+
     def _bar(self) -> None:
-        more = [BarAction("search", "Search", on_activate=self._open_search)]
+        more: list[object] = [BarAction("search", "Search", on_activate=self._open_search)]
         chip: BarChip | None = None
         filter_chip: BarChip | None = None
         if self.query.predicates:
@@ -392,8 +397,12 @@ class JunoWindow(AppWindow):
                 self._pause_action(),
                 BarAction("copy", "Copy details", on_activate=self.copy_details,
                           primary=True),
-                BarAction("download", "Export snapshot", key="export", panel=self._export_panel),
             ]
+            if self.content_narrow:
+                more.append(self._more_export("Export snapshot"))
+            else:
+                actions.append(BarAction("download", "Export snapshot", key="export",
+                                         panel=self._export_panel))
             if self.selected.kind == "pattern":
                 actions.append(BarAction(
                     "list", "View entries", on_activate=self.show_pattern_entries))
@@ -419,11 +428,15 @@ class JunoWindow(AppWindow):
                     BarAction("clock", "Range", key="range", panel=self._range_panel),
                     BarAction("cpu", "Boot", key="boot", panel=self._boot_panel),
                 ))
-            actions.extend((
-                BarAction("download", "Export", key="export", panel=self._export_panel),
-                BarAction("copy", "Copy summary", on_activate=self.copy),
-                self._pause_action(),
-            ))
+            copy = BarAction("copy", "Copy summary", on_activate=self.copy)
+            if self.content_narrow:
+                more.extend((self._more_export("Export"), copy))
+            else:
+                actions.extend((
+                    BarAction("download", "Export", key="export", panel=self._export_panel),
+                    copy,
+                ))
+            actions.append(self._pause_action())
         if self._drill_return is not None:
             title = next((p.title for p in PAGES
                           if p.key == self._drill_return[0]), "Back")
