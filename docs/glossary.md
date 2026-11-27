@@ -45,7 +45,7 @@ Each entry gives a plain meaning and, where useful, the file where the term is d
 | `Island` | The rounded content surface. Juno has one island per place; islands never nest (`juno/window.py:122`). |
 | `NavigationSidebar` | The places list, using variant `resources` in Juno. |
 | `SidebarRow`, `RowLead` | One place row and its leading icon or count. |
-| `SidebarFoot` | The footer of the sidebar. In Juno it holds search, the place's filters and Refresh (`juno/window.py:190`). |
+| `SidebarFoot` | The footer of the sidebar. In Juno it holds search, the place's filters and Refresh, below the pinned Sources and Help rows. |
 | `SidebarToggle` | Shows or hides the sidebar; a drawer when narrow. It lives in the title row, never in the bar. |
 | `DetailsPane` | A pane for facts about the selection, filled by `Page.details()` (`juno/window.py:282`). LumaUI docs describe a bottom drawer on a phone, but Juno currently hides it at phone widths (`juno/window.py:305`). Confirm runtime-44 behaviour before relying on either. |
 | `ActionCenter` | The floating action bar. Refresh, Filter, Export, Copy and Pause live here. |
@@ -67,6 +67,8 @@ Each entry gives a plain meaning and, where useful, the file where the term is d
 | `ScrollView` | LumaUI's scrolled window. It applies a fade mask on scroll, which is relevant to scroll-cost work. |
 | `ModeSwitch` | A small mode picker, verified present in runtime 44. |
 | About dialog | A LumaUI modal card, not `Adw.AboutDialog`. `LayerHost.present_modal()` shows a `Card` with a quiet `IconOnlyButton` close and a secondary `Button` version, as a centred card or a bottom drawer at phone width. Juno opens it with the `juno.about` command. |
+| Help place | The last place, pinned with Sources at the foot of the sidebar above the search. It renders the bullet points from `HELP_TOPICS` in `juno/guide.py` as cards, with field names in the kit's `mono` face. It has no selectable items or filter picker, and suppresses the Refresh toast while open. |
+| Keyboard Shortcuts dialog | The LumaUI modal card opened by `juno.shortcuts` (F1). `shortcut_rows()` walks the live `CommandRegistry`, so its rows cannot drift from the registered commands. A `title-1` heading shares the header row with the close button; each command is one row with keycaps at the end, not a fact table. |
 
 ### 2.2 Verified boundary
 
@@ -176,7 +178,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 
 | Term | Meaning |
 | --- | --- |
-| place | A top-level destination: Overview, Units, Logs, Apps or Sources. One place, one page, one island. |
+| place | A top-level destination: Overview, Logs Timeline, Logs Analysis, Units, Apps, Sources or Help. One place, one page, one island. Sources and Help are the two bottom places pinned above the search field. |
 | section | A titled card inside a place, for example "Inventory" or "Boot performance". |
 | page | The Python object that renders one place and builds its details content. |
 | island | The one scrollable content surface of a place. |
@@ -257,7 +259,7 @@ Examples:
 
 > Logs, Logs Timeline: add a range preset. The range must become a `ReadWindow` and appear in the render key so the heading updates.
 
-> Apps, Installed Flatpak apps: make it a `collapsible_section`, closed by default. Keep Active apps and Opened during this boot always visible.
+> Apps, Installed Flatpak apps: make it a `Disclosure`, closed by default. Keep Active apps and Opened during this boot always visible.
 
 ## 9. References
 

@@ -6,15 +6,15 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
-from luma_appkit import Card  # noqa: E402
+from luma_appkit import Card, Disclosure  # noqa: E402
 
 from ..derive import classify_entry, entry_matches, unit_for_entry  # noqa: E402
 from ..model import (LogEntry, Query, Snapshot, entry_copy_text,  # noqa: E402
                      entry_identity, find_entry, format_full_time)
 from ..states import (HeaderAction, cap_note, classification_method_label,  # noqa: E402
                       header_subtitle, predicate_label, query_window_label)
-from ..widgets import (Item, cap_footer, collapsible_section, column, facts,  # noqa: E402
-                       format_time, heading, pill, row, select_list, text, widen_limit)
+from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
+                       pill, row, select_list, text, widen_limit)
 from .base import (Page, busy, copy_details_action, note, refresh_action,  # noqa: E402
                    unit_details_action)
 
@@ -157,6 +157,6 @@ class LogsTimelinePage(Page):
             ])))
         if entry.fields:
             body.append(Card(child=facts(sorted(entry.fields.items()))))
-        body.append(collapsible_section(
-            "Raw record", text(entry_copy_text(entry), "caption", wrap=True), open=False))
+        body.append(Disclosure(
+            "Raw record", content=text(entry_copy_text(entry), "caption", wrap=True)))
         return body

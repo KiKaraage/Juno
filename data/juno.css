@@ -81,11 +81,24 @@ button.juno-section-action:hover {
   color: @luma_ink;
 }
 
-/* A collapsible section header behaves like a plain text heading. */
-.juno-collapse-header { padding: 4px 0; }
-/* A closed section only shows its header; cancel the card's lower inset so it
-   does not leave a strip of empty space under the single row. */
-.juno-collapsible.juno-collapsed { margin-bottom: -10px; }
+/* A section fold's body sits directly under its summary, without a hairline. */
+box.lumaui-disclosure.card .lumaui-disclosure-body { box-shadow: none; }
+
+/* Sources and Help are pinned below the scrolling places, above the search. */
+list.juno-sidebar-bottom {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid @luma_line;
+}
+
+/* Keyboard Shortcuts: one quiet row per command, keys set like menu keycaps. */
+box.juno-shortcut-row { padding: 4px 2px; }
+box.juno-shortcut-keys { border-spacing: 3px; }
+box.juno-shortcut-key {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: @luma_control_fill;
+}
 
 /* Status hints on our own rows. */
 .juno-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background: @luma_muted; }

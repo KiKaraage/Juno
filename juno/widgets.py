@@ -7,19 +7,22 @@ directly by the pages and the window shell.
 from __future__ import annotations
 
 import datetime
+import re
 from dataclasses import dataclass
 from typing import Callable, Iterable, Sequence
 
 import gi
 
+gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
-from gi.repository import GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 from luma_appkit import (  # noqa: E402
     Card, CountBadge, Inset, ListEmptyState, PageHeader, Selection, StatusPill,
     TwoColumnInset, TypeLabel, apply_type, lumaui_icon,
 )
 
+from .navigation import move_index
 from .reconcile import reconcile_plan
 from .states import HeaderAction, widen_step
 
@@ -154,12 +157,58 @@ def text(value: str, role: str = "body", *, muted: bool = False,
     # Short labels (counts, statuses, captions) must keep their full text: in a
     # tight row ellipsizing them turns "63×" into "..." while the title takes
     # the space that should have gone to the count.
-    if not wrap and len(str(value)) > 24:
+    if wrap:
+        label.label.set_hexpand(True)
+        label.label.set_halign(Gtk.Align.FILL)
+    elif len(str(value)) > 24:
         label.label.set_ellipsize(Pango.EllipsizeMode.END)
         label.label.set_tooltip_text(str(value))
     if muted:
         apply_type(label.label, role, muted=True)
     return label
+
+
+def rich_text(value: str, *, role: str = "body", muted: bool = False) -> TypeLabel:
+    """A wrapped type label with backticked spans in the kit's monospace face."""
+    parts = []
+    chunks = []
+    for index, chunk in enumerate(value.split("`")):
+        escaped = GLib.markup_escape_text(chunk)
+        parts.append('<span font_family="IBM Plex Mono">' + escaped + '</span>'
+                     if index % 2 and chunk else escaped)
+        chunks.append(chunk)
+    plain = "".join(chunks)
+    label = TypeLabel(role=role, wrap=True)
+    label.set_hexpand(True)
+    label.label.set_hexpand(True)
+    label.label.set_halign(Gtk.Align.FILL)
+    label.label.set_markup("".join(parts))
+    label.label.set_wrap_mode(Pango.WrapMode.WORD)
+    attributes = label.label.get_attributes()
+    attributes = attributes.copy() if attributes is not None else Pango.AttrList()
+    for token in re.finditer(r"\S+", plain):
+        allow = Pango.attr_allow_breaks_new(False)
+        allow.start_index = len(plain[:token.start()].encode("utf-8"))
+        allow.end_index = len(plain[:token.end()].encode("utf-8"))
+        attributes.insert(allow)
+    label.label.set_attributes(attributes)
+    if muted:
+        apply_type(label.label, role, muted=True)
+    label.update_property([Gtk.AccessibleProperty.LABEL], [plain])
+    return label
+
+
+def bullet(value: str, *, role: str = "body") -> Gtk.Box:
+    """One wrapped bullet point: a quiet marker and a body label."""
+    line = row(8)
+    marker = text("•", role, muted=True)
+    marker.set_valign(Gtk.Align.START)
+    line.append(marker)
+    body = rich_text(value, role=role)
+    body.set_hexpand(True)
+    body.set_valign(Gtk.Align.START)
+    line.append(body)
+    return line
 
 
 def aligned_caption(value: str, *, muted: bool = False) -> TypeLabel:
@@ -199,9 +248,21 @@ def is_narrow() -> bool:
     return owner is not None and owner.content_narrow
 
 
+GRID_THREE_COLUMN_MIN = 640
+
+
+def card_grid_columns() -> int:
+    """Use the island's real width, not the tier, for the grid column count."""
+    from .window import active_window
+    owner = active_window()
+    if owner is None:
+        return 2 if is_narrow() else 3
+    return 3 if owner.content_width >= GRID_THREE_COLUMN_MIN else 2
+
+
 def card_grid(bodies: Sequence[Gtk.Widget], *, columns: int | None = None) -> Gtk.Grid:
     """Small cards in a grid that reflows with the island's available width."""
-    count = columns or (2 if is_narrow() else 3)
+    count = columns if columns is not None else card_grid_columns()
     grid = Gtk.Grid(column_spacing=8, row_spacing=8, hexpand=True)
     for index, body in enumerate(bodies):
         cell = body if isinstance(body, Card) else Card(child=body)
@@ -479,52 +540,6 @@ def table_rows(columns: Sequence[tuple[str, int, str]],
     return box
 
 
-def collapsible_section(title: str, body: Gtk.Widget, *, open: bool = False,
-                        count: int | None = None,
-                        on_toggle: Callable[[bool], None] | None = None) -> Gtk.Box:
-    """A keyboard-reachable header that reveals or hides a section body."""
-    section = column(6)
-    section.add_css_class("juno-collapsible")
-    section.add_css_class("juno-collapsed" if not open else "juno-expanded")
-    header = Gtk.ToggleButton()
-    header.set_has_frame(False)
-    header.set_active(open)
-    header.set_name("juno-collapse-header")
-    line = row(8)
-    chevron = icon("chevron-down" if open else "chevron-right")
-    line.append(chevron)
-    line.append(text(title, "title-2"))
-    if count is not None:
-        badge = CountBadge(count)
-        badge.set_valign(Gtk.Align.CENTER)
-        line.append(badge)
-    header.set_child(line)
-    revealer = Gtk.Revealer(
-        child=body, reveal_child=open,
-        transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
-
-    def set_state(name: str, active: bool) -> None:
-        if active:
-            section.add_css_class(name)
-        else:
-            section.remove_css_class(name)
-
-    def toggled(button: Gtk.ToggleButton) -> None:
-        opened = button.get_active()
-        set_state("juno-collapsed", not opened)
-        set_state("juno-expanded", opened)
-        revealer.set_reveal_child(opened)
-        chevron.set_from_icon_name(lumaui_icon(
-            "chevron-down" if opened else "chevron-right"))
-        if on_toggle is not None:
-            on_toggle(opened)
-
-    header.connect("toggled", toggled)
-    section.append(header)
-    section.append(revealer)
-    return section
-
-
 def pill(label: str, tone: str = "") -> StatusPill:
     kind = {"good": "online", "warn": "syncing", "bad": "error",
             "off": "offline", "busy": "syncing"}.get(tone, "offline")
@@ -565,6 +580,40 @@ def clear_list_cache() -> None:
     _LIST_WELLS.clear()
 
 
+def _item_row_widget(item: Item, render: Callable[[Item], Gtk.Widget]) -> Gtk.ListBoxRow:
+    widget = Gtk.ListBoxRow(child=render(item))
+    widget.item = item
+    widget.rank = 0
+    widget.set_focusable(True)
+    return widget
+
+
+def _key_navigate(listing: Gtk.ListBox, on_activate: Callable[[Item], None]) -> None:
+    """Arrow keys move the selected row; Enter opens its details."""
+    def pressed(_controller, keyval: int, _code: int, _state) -> bool:
+        rows = [widget for widget in _walk_rows(listing)
+                if getattr(widget, "item", None) is not None]
+        if not rows:
+            return False
+        selected = listing.get_selected_row()
+        index = rows.index(selected) if selected in rows else -1
+        if keyval in (Gdk.KEY_Down, Gdk.KEY_Up):
+            step = 1 if keyval == Gdk.KEY_Down else -1
+            target = move_index(index, step, len(rows))
+            if target >= 0:
+                listing.select_row(rows[target])
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and index >= 0:
+            on_activate(rows[index].item)
+            return True
+        return False
+
+    controller = Gtk.EventControllerKey()
+    controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+    controller.connect("key-pressed", pressed)
+    listing.add_controller(controller)
+
+
 def _reconcile_listing(listing: Gtk.ListBox, items: Iterable[Item],
                        render: Callable[[Item], Gtk.Widget]) -> None:
     """Append only new rows and drop only vanished ones."""
@@ -582,8 +631,7 @@ def _reconcile_listing(listing: Gtk.ListBox, items: Iterable[Item],
         ident = (item.kind, item.key)
         row_widget = rows.get(ident)
         if row_widget is None:
-            row_widget = Gtk.ListBoxRow(child=render(item))
-            row_widget.item = item
+            row_widget = _item_row_widget(item, render)
             row_widget.rank = position
             listing.append(row_widget)
         elif row_widget.item != item:
@@ -617,15 +665,17 @@ def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
         listing.set_name(label)
         listing.set_sort_func(_rank_sort)
         for position, item in enumerate(items):
-            row_widget = Gtk.ListBoxRow(child=render(item))
-            row_widget.item = item
+            row_widget = _item_row_widget(item, render)
             row_widget.rank = position
             listing.append(row_widget)
         listing.connect("row-activated", lambda _list, r: on_activate(r.item))
+        _key_navigate(listing, on_activate)
+        listing.set_focusable(True)
         if header is not None:
             head = Gtk.ListBoxRow(selectable=False, activatable=False)
             head.juno_header = True
             head.rank = -1
+            head.set_focusable(False)
             head.set_child(header)
             listing.prepend(head)
         if key:

@@ -37,9 +37,11 @@ from .model import (RANGE_PRESETS, AppFootprint, BootRange, LogPattern, Query,  
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
+from .shortcuts import show_shortcuts  # noqa: E402
 from .states import boot_range_label, cap_note, predicate_label  # noqa: E402
 from .pages.apps import AppsPage  # noqa: E402
 from .pages.base import Page  # noqa: E402
+from .pages.help import HelpPage  # noqa: E402
 from .pages.log_timeline import LogsTimelinePage  # noqa: E402
 from .pages.logs import LogsPage  # noqa: E402
 from .pages.overview import OverviewPage  # noqa: E402
@@ -49,7 +51,8 @@ from .widgets import (Item, clear_list_cache, column, descendants, page_header, 
                       text)
 
 PAGES: tuple[Page, ...] = (OverviewPage(), LogsTimelinePage(), LogsPage(),
-                           UnitsPage(), AppsPage(), SourcesPage())
+                           UnitsPage(), AppsPage(), SourcesPage(), HelpPage())
+BOTTOM_PLACES: frozenset[str] = frozenset({"sources", "help"})
 _ACTIVE: weakref.ReferenceType[JunoWindow] | None = None
 
 
@@ -72,6 +75,8 @@ class JunoWindow(AppWindow):
                     "download", shortcut=("Ctrl", "E")),
             Command("juno.copy", "Copy summary", self.copy, "copy",
                     shortcut=("Ctrl", "C")),
+            Command("juno.shortcuts", "Keyboard Shortcuts", self._show_shortcuts,
+                    "keyboard", shortcut=("F1",)),
             Command("juno.about", "About Juno", self._show_about, "info"),
             Command("juno.quit", "Quit Juno", self.close, "log-out",
                     shortcut=("Ctrl", "Q")),
@@ -131,6 +136,12 @@ class JunoWindow(AppWindow):
         self.sidebar = NavigationSidebar(variant="resources")
         self.sidebar.set_name("juno-sidebar")
         self.sidebar.list.connect("row-activated", self._place_activated)
+        self.bottom_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.bottom_list.add_css_class("luma-navigation-list")
+        self.bottom_list.add_css_class("juno-sidebar-bottom")
+        self.bottom_list.set_name("juno-sidebar-bottom")
+        self.bottom_list.connect("row-activated", self._place_activated)
+        self.sidebar.footer.prepend(self.bottom_list)
         self.foot = self._make_foot()
         self.sidebar.append_footer(self.foot)
 
@@ -284,6 +295,8 @@ class JunoWindow(AppWindow):
 
     def _sidebar(self) -> None:
         self.sidebar.clear()
+        while child := self.bottom_list.get_first_child():
+            self.bottom_list.remove(child)
         counts = {
             "overview": len(self.snapshot.resources),
             "units": len(self.snapshot.units),
@@ -296,9 +309,14 @@ class JunoWindow(AppWindow):
             row = SidebarRow(item.title, lead=RowLead.icon(item.icon),
                              trail=counts.get(item.key, 0))
             row.place_key = item.key
-            if item.key == self.place:
-                self.sidebar.list.select_row(row)
-            self.sidebar.append_row(row)
+            if item.key in BOTTOM_PLACES:
+                self.bottom_list.append(row)
+                if item.key == self.place:
+                    self.bottom_list.select_row(row)
+            else:
+                self.sidebar.append_row(row)
+                if item.key == self.place:
+                    self.sidebar.list.select_row(row)
         # The list sits close to the sidebar's rounded top edge; give the
         # first row's selected chip room so it is not shaved off (worst in the
         # phone drawer, but visible on the desktop too).
@@ -763,6 +781,9 @@ class JunoWindow(AppWindow):
     def _show_about(self) -> None:
         show_about(self)
 
+    def _show_shortcuts(self) -> None:
+        show_shortcuts(self, self.commands)
+
     def _tier_changed(self, *_args) -> None:
         self._balance_chrome()
         self._render()
@@ -820,7 +841,7 @@ class JunoWindow(AppWindow):
                 result = with_helper_status(fallback, ok=False, detail=str(error))
             return scope_snapshot(result, query)
 
-        if not lookup and self._refresh_progress is None:
+        if self.place != "help" and not lookup and self._refresh_progress is None:
             self._refresh_progress = Toast.progress(
                 self.host, "Refreshing", count="live sources")
         self._current_future = self.executor.submit(operation)
@@ -873,7 +894,7 @@ class JunoWindow(AppWindow):
         self.poll.record(changed)
         self._render(refresh=True)
         self._schedule_poll()
-        if changed and not lookup:
+        if changed and not lookup and self.place != "help":
             Toast.show(self.host, "Updated from live sources" if result.mode == "live"
                        else "Updated from available sources", kind="done")
         self.gate.applied += 1

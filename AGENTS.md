@@ -18,6 +18,8 @@
 - run lint and checks needed before commit
   - `python3 -m unittest discover -s tests`
   - `flatpak run --command=luma --filesystem=home org.projectluma.Sdk//44 lint`, `inspect` and `test`
+- rebuild and reinstall the Flatpak after UI or packaging changes
+  - `flatpak run org.flatpak.Builder --user --install --force-clean /tmp/opencode/juno-flatpak/build flatpak/io.github.kikaraage.Juno.json`
 - prefer atomic commits instead of fewer commit with big changes
   - format: `scope: objectives within standard commit length`
 - after long big changes, put handoff prompt in final response (ready to copy to start next session)

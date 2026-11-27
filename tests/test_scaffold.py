@@ -67,7 +67,7 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("select_list(", source)
         self.assertIn("cap_note(len(shown), len(items))", source)
         self.assertIn("find_entry(snapshot.logs, selected.key)", source)
-        self.assertIn("collapsible_section(", source)
+        self.assertIn("Disclosure(", source)
         self.assertIn("format_full_time(entry.t)", source)
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn('if item.kind == "entry":', shell)
@@ -93,10 +93,29 @@ class ScaffoldTests(unittest.TestCase):
     def test_overview_cards_for_boot_and_health_signals(self):
         source = (ROOT / "juno/pages/overview.py").read_text()
         self.assertIn("def _health_signals", source)
-        self.assertIn('stat_cell("Failed units"', source)
+        self.assertIn('heading("Signals")', source)
+        self.assertIn('stat_cell("Failed units (state totals)"', source)
         self.assertIn('stat_cell("Recent error rate"', source)
-        self.assertIn("card_grid(cells[:1])", source)
         self.assertNotIn('("Restarts since boot", health.restarts)', source)
+
+    def test_card_grid_columns_follow_island_width(self):
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("def card_grid_columns", widgets)
+        self.assertIn("owner.content_width >= GRID_THREE_COLUMN_MIN", widgets)
+        self.assertIn("count = columns if columns is not None else card_grid_columns()",
+                      widgets)
+
+    def test_overview_boot_is_a_fact_table_below_about_the_system(self):
+        source = (ROOT / "juno/pages/overview.py").read_text()
+        self.assertLess(source.index("page.append(self._identity(snapshot))"),
+                        source.index("page.append(self._boot(snapshot))"))
+        self.assertIn('("Boot ID", boot_id)', source)
+        self.assertIn('("Boot start", format_full_time(info.kernel_start))', source)
+        self.assertIn('("Graphical finish", format_full_time(info.graphical))', source)
+        self.assertIn("info.start_is_recent(snapshot.taken)", source)
+        self.assertIn("section.append(fact_table(rows))", source)
+        self.assertNotIn("def _boot_rows", source)
+        self.assertNotIn("card_grid(cells[:1])", source)
 
     def test_overview_leaders_have_named_columns_and_a_show_more_control(self):
         source = (ROOT / "juno/pages/overview.py").read_text()
@@ -127,13 +146,13 @@ class ScaffoldTests(unittest.TestCase):
         widgets = (ROOT / "juno/widgets.py").read_text()
         self.assertIn("def icon_button", widgets)
 
-    def test_overview_leads_with_boot_and_ends_with_connectivity(self):
+    def test_overview_ends_with_identity_boot_and_connectivity(self):
         source = (ROOT / "juno/pages/overview.py").read_text()
+        identity = source.index("page.append(self._identity(snapshot))")
         boot = source.index("page.append(self._boot(snapshot))")
         connectivity = source.index("page.append(self._connectivity(snapshot))")
-        identity = source.index("page.append(self._identity(snapshot))")
-        self.assertLess(boot, identity)
-        self.assertLess(identity, connectivity)
+        self.assertLess(identity, boot)
+        self.assertLess(boot, connectivity)
 
     def test_state_matrix_is_a_numeric_grid(self):
         source = (ROOT / "juno/pages/units.py").read_text()
@@ -153,10 +172,8 @@ class ScaffoldTests(unittest.TestCase):
     def test_inventory_groups_units_by_lifecycle(self):
         source = (ROOT / "juno/pages/units.py").read_text()
         self.assertIn("classify_units(units)", source)
-        self.assertIn("collapsible_section(", source)
+        self.assertIn("Disclosure(", source)
         self.assertIn('key="units-" + key', source)
-        widgets = (ROOT / "juno/widgets.py").read_text()
-        self.assertIn("def collapsible_section", widgets)
 
     def test_long_lists_are_capped_with_an_honest_widen_control(self):
         widgets = (ROOT / "juno/widgets.py").read_text()
@@ -175,14 +192,14 @@ class ScaffoldTests(unittest.TestCase):
         source = (ROOT / "juno/pages/apps.py").read_text()
         self.assertIn('heading("Active apps", len(active))', source)
         self.assertIn('heading("Opened during this boot", len(opened))', source)
-        self.assertIn('"Installed Flatpak apps"', source)
+        self.assertIn("Installed Flatpak apps", source)
         self.assertIn("started_in_boot(", source)
         self.assertNotIn("Running footprints", source)
         self.assertNotIn("Recent sessions", source)
 
     def test_apps_keep_desktop_matching_labelled_and_bounded(self):
         apps = (ROOT / "juno/pages/apps.py").read_text()
-        self.assertIn('"Desktop apps"', apps)
+        self.assertIn("Desktop apps", apps)
         self.assertIn("match_method_label(", apps)
         self.assertIn("cap_note(", apps)
         providers = (ROOT / "juno/sources.py").read_text()
@@ -247,11 +264,19 @@ class ScaffoldTests(unittest.TestCase):
         self.assertNotIn("cls._leader_row", source)
         self.assertIn("def _table_page(self, snapshot: Snapshot", source)
 
-    def test_collapsible_uses_portable_css_class_calls(self):
+    def test_section_folds_use_lumaui_disclosure(self):
         widgets = (ROOT / "juno/widgets.py").read_text()
-        self.assertNotIn("toggle_css_class", widgets)
-        self.assertIn("section.add_css_class(name)", widgets)
-        self.assertIn("section.remove_css_class(name)", widgets)
+        self.assertNotIn("def collapsible_section", widgets)
+        self.assertNotIn("juno-collapsible", widgets)
+        css = (ROOT / "data/juno.css").read_text()
+        self.assertNotIn("juno-collapse-header", css)
+        self.assertIn(
+            "box.lumaui-disclosure.card .lumaui-disclosure-body { box-shadow: none; }",
+            css)
+        for name in ("apps", "units", "log_timeline"):
+            source = (ROOT / ("juno/pages/%s.py" % name)).read_text()
+            self.assertIn("Disclosure", source, name)
+            self.assertNotIn("collapsible_section", source, name)
 
     def test_log_places_share_one_composed_query(self):
         shell = (ROOT / "juno/window.py").read_text()

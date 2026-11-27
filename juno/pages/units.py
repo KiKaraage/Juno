@@ -8,12 +8,12 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
-from luma_appkit import Card, ListEmptyState  # noqa: E402
+from luma_appkit import Card, Disclosure, ListEmptyState  # noqa: E402
 
 from ..derive import LIFECYCLE_BUCKETS, classify_units  # noqa: E402
 from ..model import Query, Snapshot, Unit  # noqa: E402
 from ..states import HeaderAction, cap_note, header_subtitle  # noqa: E402
-from ..widgets import (Item, cap_footer, card_grid, collapsible_section,  # noqa: E402
+from ..widgets import (Item, cap_footer, card_grid,  # noqa: E402
                        column, fact_line, facts, format_time, heading, is_narrow,
                        item_row, pill, row, select_list, stat_cell, table_rows, text,
                        widen_limit)
@@ -140,19 +140,20 @@ class UnitsPage(Page):
                 remaining=len(bucket) - len(shown))
             if footer is not None:
                 body.append(footer)
-            section = column(6)
             if key == "inactive":
-                section.append(collapsible_section(
-                    title, body, open=self._bucket_open.get(key, False),
-                    count=len(bucket),
-                    on_toggle=lambda opened, k=key: self._bucket_open.__setitem__(k, opened)))
-            else:
-                label = heading(title, len(bucket))
-                if key == "active" and snapshot.mode != "live":
-                    label.append(pill(snapshot.mode.title(),
-                                      "warn" if snapshot.mode == "partial" else "off"))
-                section.append(label)
-                section.append(body)
+                page.append(Disclosure(
+                    "%s (%d)" % (title, len(bucket)),
+                    content=body, form="card",
+                    expanded=self._bucket_open.get(key, False),
+                    on_toggled=lambda opened, k=key: self._bucket_open.__setitem__(k, opened)))
+                continue
+            section = column(6)
+            label = heading(title, len(bucket))
+            if key == "active" and snapshot.mode != "live":
+                label.append(pill(snapshot.mode.title(),
+                                  "warn" if snapshot.mode == "partial" else "off"))
+            section.append(label)
+            section.append(body)
             page.append(Card(child=section))
         return page
 

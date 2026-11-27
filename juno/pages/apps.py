@@ -5,12 +5,12 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
-from luma_appkit import Card, CountBadge, ListEmptyState  # noqa: E402
+from luma_appkit import Card, CountBadge, Disclosure, ListEmptyState  # noqa: E402
 
 from ..derive import started_in_boot  # noqa: E402
 from ..model import AppFootprint, Query, Snapshot  # noqa: E402
 from ..states import HeaderAction, cap_note, header_subtitle, match_method_label  # noqa: E402
-from ..widgets import (Item, cap_footer, collapsible_section, column, facts,  # noqa: E402
+from ..widgets import (Item, cap_footer, column, facts,  # noqa: E402
                        format_bytes, format_ns, format_seconds, format_time,
                        heading, item_row, leader, leader_header, leader_widths,
                        pill, row, select_list, text, widen_limit)
@@ -126,23 +126,19 @@ class AppsPage(Page):
         items = self.items(snapshot, query)
         flatpak = [item for item in items if item.data.source == "flatpak"]
         desktop = [item for item in items if item.data.source == "desktop"]
-        section = column(6)
-        section.append(collapsible_section(
-            "Installed Flatpak apps",
-            self._listing(snapshot, flatpak, selected, "apps-installed",
-                          self.INSTALLED_LIMIT),
-            open=self._installed_open, count=len(flatpak),
-            on_toggle=self._set_installed_open))
-        page.append(Card(child=section))
+        page.append(Disclosure(
+            "Installed Flatpak apps (%d)" % len(flatpak),
+            content=self._listing(snapshot, flatpak, selected, "apps-installed",
+                                  self.INSTALLED_LIMIT),
+            form="card", expanded=self._installed_open,
+            on_toggled=self._set_installed_open))
 
-        section = column(6)
-        section.append(collapsible_section(
-            "Desktop apps",
-            self._listing(snapshot, desktop, selected, "apps-desktop",
-                          self.DESKTOP_LIMIT),
-            open=self._desktop_open, count=len(desktop),
-            on_toggle=self._set_desktop_open))
-        page.append(Card(child=section))
+        page.append(Disclosure(
+            "Desktop apps (%d)" % len(desktop),
+            content=self._listing(snapshot, desktop, selected, "apps-desktop",
+                                  self.DESKTOP_LIMIT),
+            form="card", expanded=self._desktop_open,
+            on_toggled=self._set_desktop_open))
         note_label = text(
             "Ordinary desktop entries are linked to a running process or "
             "systemd scope on a best-effort basis. The match method is shown "
