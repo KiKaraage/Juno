@@ -1,0 +1,79 @@
+"""Pure help content and shortcut wording for Juno's Help place and dialog."""
+from __future__ import annotations
+
+
+def shortcut_text(shortcut) -> str:
+    """Render one registered shortcut tuple as keycaps joined by plus signs."""
+    if isinstance(shortcut, str):
+        shortcut = (shortcut,)
+    return " + ".join(str(part) for part in shortcut if str(part).strip())
+
+
+def _collect(command, rows: list[tuple[str, str]]) -> None:
+    if command.shortcut:
+        rows.append((command.label, shortcut_text(command.shortcut)))
+    for child in command.children:
+        if child.visible():
+            _collect(child, rows)
+
+
+def shortcut_rows(registry) -> tuple[tuple[str, str], ...]:
+    """Every registered shortcut, in registry order, from the live registry."""
+    rows: list[tuple[str, str]] = []
+    for group in registry.visible_groups():
+        for command in group.commands:
+            _collect(command, rows)
+    return tuple(rows)
+
+
+HELP_TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Journal records", (
+        "A journal record is a structured entry with named fields, not a line of plain text. Juno reads it through bounded tails of log files and falls back to `journalctl` only when no log file is readable.",
+        "One read window has a row limit, a byte budget and a time range. A read that hits its budget is labelled sampled, so a busy host gives an honest slice instead of a whole boot.",
+        "A `__CURSOR` marks one position in the journal. Juno validates it, scopes it to a boot ID and drops it when the boot changes, so an incremental read never reuses a stale position.",
+        "Repeated messages form a pattern grouped by `MESSAGE_ID` when the emitter supplies one, otherwise by the message template. One row shows a count and keeps a representative sample.",
+        "A record at priority 3 or lower counts as an error. That count feeds the pattern error ratio and Health's recent error rate.",
+        "Juno keeps at most 8000 records in memory. A capped view reports how many records it shows out of the total.",
+    )),
+    ("Field names", (
+        "Captured journal fields appear in entry details and in export.",
+        "Juno reads `MESSAGE`, `PRIORITY`, `_PID`, `_COMM`, `_SYSTEMD_UNIT`, `_SYSTEMD_USER_UNIT`, `USER_UNIT`, `SYSLOG_IDENTIFIER`, `MESSAGE_ID`, `_BOOT_ID`, `__CURSOR`, `__REALTIME_TIMESTAMP`, `_SOURCE_REALTIME_TIMESTAMP`, `CODE_FUNC` and `SELINUX_CONTEXT`.",
+        "Pattern groups use `unit`, `template` and `message_id`; drill-down uses `unit` and `identifier`.",
+        "A record without a captured field is never guessed from message text.",
+    )),
+    ("Systemd report", (
+        "Juno reads static host facts, unit state, resource counters and boot timing from `systemd-report`, a systemd command that gathers local providers into one timestamped JSON report.",
+        "The command is `systemd-report generate --json=short`. Juno also runs it with `--user` for the user manager, and `default_report_binary()` finds the binary at `/usr/lib/systemd/systemd-report` on this host because it is not on `PATH`.",
+        "The tool is available in systemd 260 and newer, while `generate` was added in systemd 261. An older host leaves the report source unavailable rather than filled with invented values.",
+        "One report has a `metrics` array, and `describe`, `list-sources` and `upload` are other subcommands. Juno uses only `generate`, and a `MetricView` indexes the metrics once per collect.",
+        "A field such as `event=`, `state=` or `type=` is a label inside a metric, not a table column. A family groups metrics, and a report has about 65 families.",
+        "Boot start comes from the earliest journal stamp and graphical finish from the manager's `ActiveTimestamp` field with `event=enter`. The step-safe duration uses the `FinishTimestamp.Monotonic` metric in microseconds when the host exports it.",
+        "`ActiveTimestamp` is a wall-clock value that an NTP step can corrupt. Juno flags stamps outside the boot window and hides a wall-clock duration when no monotonic source exists.",
+        "The Flatpak cannot run `systemd-report` inside the sandbox, so the host helper supplies the report. Without the helper the mode is partial or demo data instead of fabricated zeros.",
+    )),
+    ("Ranges and boots", (
+        "Range presets are All records, Past 15 minutes, Past hour, Today, Yesterday, Last three days and Selected boot.",
+        "A preset is resolved into fixed bounds when you choose it, then combined with the search text and filter.",
+        "The Boot menu lists boots found in the current read window, newest first.",
+        "Selecting one scopes records to that boot and resets counter deltas; Unscoped, all boots removes the scope.",
+        "Records without a boot ID are never assumed to belong to the current boot.",
+    )),
+    ("Permissions", (
+        "Juno asks for one session-bus name, `io.github.kikaraage.JunoHost1`, so a small unprivileged helper can read the journal, systemd state and cgroup counters on the host. It has no system bus and no blanket host filesystem grant, and declares no portals.",
+        "If the helper is not installed or a provider is blocked, Sources shows that provider as unavailable and the snapshot is partial or demo data instead of invented zeros.",
+    )),
+    ("Search", (
+        "The search field in the sidebar foot is free text. It matches case-insensitively as a substring of a record's message, unit and identifier.",
+        "There is no `field:value` syntax; field narrowing comes from the filter menu and from drill-down actions such as View entries and Show logs.",
+        "Clear the field to show every record in the active range.",
+    )),
+    ("Redaction", (
+        "Export writes the full snapshot with redaction on by default; it is best-effort.",
+        "Identifiers, on by default, replace hardware and machine IDs: serial, uuid and machine id.",
+        "Secrets, on by default, replace Tailscale keys, tokens, passwords, long hex digests and the journal cursor.",
+        "URLs, on by default, replace http and https URLs in text.",
+        "Boot IDs are kept by default because they help compare a report with logs; turn on Boot ID to redact snapshot, identity and per-boot IDs.",
+        "Pattern member keys are internal references and are always removed.",
+        "A value can stay visible in Juno and still be absent from the exported file.",
+    )),
+)
