@@ -7,7 +7,7 @@ description: Turn a selectable list row into aligned table columns in a LumaUI I
 
 **Trigger:** A page's selectable rows need several numeric and text columns, the rendered cells stay stale after a refresh, or a table fits the desktop island but clips at 360 px.
 
-Pair this with `juno-widget-logic-check`. That skill sets up the one-off `run` environment needed to import `luma_appkit` and construct `JunoWindow`; the checks below assume it.
+Pair this with `juno-widget-logic-check`, which delegates the one-off `run` environment and offscreen snapshot rules to `juno-headless-gtk-harness`. The checks below assume that setup.
 
 ## Lesson
 

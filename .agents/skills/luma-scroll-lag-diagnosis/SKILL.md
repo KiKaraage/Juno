@@ -7,9 +7,9 @@ description: Diagnose scrolling that stutters over a list or table but is smooth
 
 **Trigger:** dragging inside a table or list feels laggy, while dragging over the page's side padding at the same scroll position is smooth.
 
-## Lesson
+Use `juno-headless-gtk-harness` for the local run environment, private bus, repo-root `sys.path`, offscreen snapshot settle and warm-up, renderer choice and watchdog. This skill covers only the three costs and the honest measurement.
 
-Separate three costs before changing layout code:
+## Separate three costs before changing layout code
 
 1. **Widget count.** `select_list` builds one `Gtk.ListBoxRow` with about six child widgets per item and no virtualization. An uncapped inventory with hundreds of rows allocates and snapshots all of them. Check the row cap and whether cell renderers are used; a plain `Gtk.ListBox` of widget rows is not a table.
 2. **Full-viewport repaint.** LumaUI `ScrollView` applies an alpha-mask top fade on every `value-changed`, so each scroll tick re-snapshots the whole viewport, not just the moved rows. A larger widget tree makes that mask cost more.
@@ -23,18 +23,7 @@ Side padding is static margin with no children, which is why it is a useful cont
 - Time a fixed number of scroll ticks over the table and over the padding with polling paused (`JUNO_NO_REFRESH=1` in Juno).
 - Record the host, exact command, date and what was not measured. Frame timing without instrumentation stays unmeasured.
 
-## Instrument the ticks without getting stuck
-
 `tools/bench_scroll.py` is the working harness. It builds `JunoWindow`, counts rows and descendants in the active place's largest `Gtk.ListBox`, then oscillates the `ScrollView` adjustment between a band over the list and a band at the end of the range. Its pure helpers (percentile, band choice) live in the harness so the unit suite can test them.
-
-Offscreen GTK has traps that each cost a run:
-
-- `Gtk.WidgetPaintable.new(window).snapshot()` plus `snapshot.to_node()` returns **no node** when no frame has been presented. `adjustment.set_value()` invalidates the paintable, so each tick needs a bounded settle: a nested `GLib.MainLoop` released by `GLib.timeout_add(settle_ms, loop.quit)`. Do not use `while Gtk.events_pending(): Gtk.main_iteration()`, because each redraw queues another frame and the loop never exits.
-- `Gtk.Widget.add_tick_callback()` never fires in this headless `dbus-run-session` setup. Do not build the harness around frame callbacks.
-- Warm up with one render before sampling and only append a sample when `to_node()` produced a node. Report the successful `rendered` count, and label a run with partial renders `unmeasured`. One lucky full run is a single observation, not a baseline.
-- `GSK_RENDERER=cairo` makes offscreen snapshots much more reliable in the Flatpak than the default `VulkanRenderer`. Use the same renderer on both sides and record the renderer name.
-- A large live tree (the uncapped Inventory at roughly 8 000 descendant widgets) returns no render node on either renderer. Report its row and widget counts separately and name the timing unmeasured.
-- Add a watchdog timeout that prints an `unmeasured` line and quits, so a stuck harness cannot silently consume a session.
 
 ## Run the same harness in the stock sandbox
 
@@ -48,8 +37,6 @@ cat tools/bench_scroll.py | flatpak run --command=python3 \
   --env=JUNO_BENCH_LABEL=sandbox io.github.kikaraage.Juno -
 ```
 
-For the local half, put the repo root on `PYTHONPATH`, not `src/`; see `screenshot-capture`. Isolate the private bus as shown there so the run cannot unmount the host document portal; see `document-portal-recovery`.
-
 ## Fix in this order
 
 1. Cap visible rows and expose the real total plus a way to widen the window, rather than silently truncating.
@@ -59,10 +46,10 @@ For the local half, put the repo root on `PYTHONPATH`, not `src/`; see `screensh
 
 ## The cap is page state, not model state
 
-In Juno, keep a `dict[str, int]` of limits on the page instance, next to other session-only state such as collapsible open flags. Slice the items at that limit before calling `select_list`; the keyed `Gtk.ListBox` is reused, so widening reconciles new rows instead of rebuilding the well. Pair the honest `cap_note()` with a quiet `Show N more` button (`cap_footer()` and `widen_limit()` in `juno/widgets.py`). Grow the limit with a pure step function that clamps to the total, store it under the list's key, then call `JunoWindow.rerender()` from an idle so the clicked button is not destroyed inside its own signal handler. Heading counts must count the filtered records, not the raw snapshot, and the cap note counts the filtered total.
+In Juno, keep a `dict[str, int]` of limits on the page instance, next to other session-only state such as collapsible open flags. Slice the items at that limit before calling `select_list`; the keyed `Gtk.ListBox` is reused, so widening reconciles new rows instead of rebuilding the well. Pair the honest `cap_note()` with a quiet `Show N more` button (`cap_footer()` and `widen_limit()` in `juno/widgets.py`). Grow the limit with a pure step function that clamps to the total, store it under the list's key, then call `JunoWindow.rerender()` from an idle so the clicked button is not destroyed inside its own signal handler. Heading counts must count the filtered records, not the raw snapshot, and the cap note counts the filtered total. See `juno-keyed-listings` for the cache rules the reused well must follow.
 
 A cap is a structural fix, not a proven frame-time win. After capping, the scroll harness may finally render 12/12 ticks for the live tree, but if the padding band is still as fast or faster, do not claim a fade-mask saving. Report the row and widget drop and name the timing direction unconfirmed.
 
 ## Verify
 
-Capture each supported width, confirm rows and counts are truthful, run lint/inspect/test, and write the before/after numbers down. See `lumaui-fix-verification-loop` for the capture mechanics.
+Capture each supported width, confirm rows and counts are truthful, run lint, inspect and test, and write the before and after numbers down. See `lumaui-fix-verification-loop` for the capture mechanics.

@@ -18,6 +18,7 @@ description: Verify visual UI fixes with env-driven screenshots at multiple widt
 
 Use these for the mechanics instead of repeating them here:
 
+- `juno-headless-gtk-harness`: one-off run environment, private bus, widget inspection and offscreen snapshot rules.
 - `screenshot-capture`: pin refresh state, run in a private bus, create the output directory, capture stderr and confirm the PNG is fresh.
 - `ffmpeg-ui-pixel-check`: zoom a region and sample raw RGB when a colour or corner is in doubt.
 - `lumaui-label-width`: clamp replacement, minimum width and short-label wrap.
