@@ -24,7 +24,7 @@ Use these for the mechanics instead of repeating them here:
 - `lumaui-multi-pane-width-budget`: chrome budget and sidebar yield.
 - `lumaui-inset-well-css`: list wells, dividers and the transparent-child artifact.
 - `lumaui-detail-pane-states`: loading, error, retry and empty states.
-- `lumaui-part-api-gotchas`: part kwargs that do not draw what their names suggest.
+- `docs/decisions.md` Runtime and parts: part kwargs that do not draw what their names suggest.
 
 ## Pitfall
 
