@@ -13,6 +13,7 @@ description: Keep provider statuses truthful when a command exits zero but retur
 - Separate "no data source at all" from "no rows in this window". For journal reads, a full read with zero parsed lines and no cursor means no journal. An incremental read with no new lines is normal and must stay `ok`.
 - Put the reason in `SourceStatus.detail` with the right noun (`records`, `apps`, `cgroup objects`) and set `mode="unavailable"`, not `"live"`.
 - Keep the rule in the provider, next to the read, with a fake-runner test for both the empty-full-read and empty-incremental cases.
+- This skill judges one provider. For the whole-snapshot fallback when every provider fails, see `snapshot-cache-fallback`.
 
 ## Verify
 
