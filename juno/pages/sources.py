@@ -1,4 +1,4 @@
-"""Sources: which providers are live, partial, demo or unavailable."""
+"""Sources: which providers are live, partial, cached, demo or unavailable."""
 from __future__ import annotations
 
 import gi
@@ -70,7 +70,8 @@ class SourcesPage(Page):
 
         summary = column(6)
         label = heading("Data sources", len(snapshot.sources))
-        tone = {"live": "good", "partial": "warn", "demo": "off"}.get(snapshot.mode, "off")
+        tone = {"live": "good", "partial": "warn", "cached": "warn",
+                "demo": "off", "unavailable": "off"}.get(snapshot.mode, "off")
         label.append(pill(snapshot.mode.title(), tone))
         if busy():
             label.append(pill("Refreshing", "busy"))
@@ -79,6 +80,11 @@ class SourcesPage(Page):
             "Live data is used where the sandbox and the host allow it. "
             "A missing provider is labelled, never filled with invented zeros.",
             "body", muted=True, wrap=True))
+        if snapshot.mode == "cached":
+            summary.append(text(
+                "No source could be read now. This is the last saved snapshot; "
+                "each provider keeps its sample age from that read.",
+                "caption", muted=True, wrap=True))
         cached = [s for s in snapshot.sources if s.cached]
         if cached:
             summary.append(text(

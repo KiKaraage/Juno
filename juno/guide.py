@@ -49,7 +49,7 @@ HELP_TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "A field such as `event=`, `state=` or `type=` is a label inside a metric, not a table column. A family groups metrics, and a report has about 65 families.",
         "Boot start comes from the earliest journal stamp and graphical finish from the manager's `ActiveTimestamp` field with `event=enter`. The step-safe duration uses the `FinishTimestamp.Monotonic` metric in microseconds when the host exports it.",
         "`ActiveTimestamp` is a wall-clock value that an NTP step can corrupt. Juno flags stamps outside the boot window and hides a wall-clock duration when no monotonic source exists.",
-        "The Flatpak cannot run `systemd-report` inside the sandbox, so the host helper supplies the report. Without the helper the mode is partial or demo data instead of fabricated zeros.",
+        "The Flatpak cannot run `systemd-report` inside the sandbox, so the host helper supplies the report. Without the helper the mode is partial, or cached when the last saved snapshot is shown, instead of fabricated zeros.",
     )),
     ("Ranges and boots", (
         "Range presets are All records, Past 15 minutes, Past hour, Today, Yesterday, Last three days and Selected boot.",
@@ -60,7 +60,7 @@ HELP_TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (
     )),
     ("Permissions", (
         "Juno asks for one session-bus name, `io.github.kikaraage.JunoHost1`, so a small unprivileged helper can read the journal, systemd state and cgroup counters on the host. It has no system bus and no blanket host filesystem grant, and declares no portals.",
-        "If the helper is not installed or a provider is blocked, Sources shows that provider as unavailable and the snapshot is partial or demo data instead of invented zeros.",
+        "If the helper is not installed or a provider is blocked, Sources shows that provider as unavailable and the snapshot is partial, or cached when a last saved snapshot exists, instead of invented zeros. With no saved snapshot the mode is unavailable.",
     )),
     ("Search", (
         "The search field in the sidebar foot is free text. It matches case-insensitively as a substring of a record's message, unit and identifier.",

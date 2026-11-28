@@ -167,7 +167,7 @@ def empty_text(kind: str, *, unavailable: bool = False, busy: bool = False) -> s
         return "Refreshing…"
     if unavailable:
         return {
-            "entries": "Log sources are unavailable here. Other panels use the labelled demo snapshot.",
+            "entries": "Log sources are unavailable here. Other panels use the last saved sample when one exists.",
             "patterns": "No log source to derive repeated messages from.",
             "timeline": "No log source to build a timeline from.",
             "list": "This provider is unavailable on this host.",

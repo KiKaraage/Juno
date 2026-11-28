@@ -25,6 +25,7 @@ from luma_appkit import (  # noqa: E402
 )
 
 from . import APP_ID  # noqa: E402
+from . import snapshot_cache  # noqa: E402
 from .about import show_about  # noqa: E402
 from .clipboard import write_text  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
@@ -32,8 +33,8 @@ from .derive import (BOOT_RANGE_LIMIT, app_predicates, boot_ranges,  # noqa: E40
                      scope_snapshot, unit_for_entry, unit_predicates)
 from .host_client import collect_via_helper, with_helper_status  # noqa: E402
 from .model import (RANGE_PRESETS, AppFootprint, BootRange, LogPattern, Query,  # noqa: E402
-                    Redaction, Snapshot, entry_copy_text, find_entry,
-                    health_copy_text)
+                    Redaction, Snapshot, empty_snapshot, entry_copy_text,
+                    find_entry, health_copy_text)
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
@@ -92,8 +93,8 @@ class JunoWindow(AppWindow):
         _ACTIVE = weakref.ref(self)
 
         self.closed = False
-        # Dev-only screenshot hook: pin the bundled fixture so a selection
-        # survives the capture. Normal launches always refresh live sources.
+        # Dev-only hooks: pin the bundled fixture so a selection survives a
+        # capture. Normal launches start from the last good snapshot.
         self.no_refresh = os.environ.get("JUNO_NO_REFRESH") == "1"
         self.gate = RefreshGate()
         self._refresh_progress = None
@@ -102,7 +103,15 @@ class JunoWindow(AppWindow):
         self._poll_source: int | None = None
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="juno-io")
         self.collector = Collector()
-        self.raw_snapshot: Snapshot = load_fixture()
+        self.raw_snapshot: Snapshot
+        self.last_good: Snapshot | None = None
+        self._cache_saved_at = 0.0
+        if self.no_refresh or os.environ.get("JUNO_FIXTURE"):
+            self.raw_snapshot = load_fixture()
+        else:
+            self.last_good = snapshot_cache.load()
+            self.raw_snapshot = (snapshot_cache.mark_cached(self.last_good)
+                                 if self.last_good is not None else empty_snapshot())
         self.query = Query()
         self.snapshot: Snapshot = scope_snapshot(self.raw_snapshot, self.query)
         self.place = PAGES[0].key
@@ -772,6 +781,19 @@ class JunoWindow(AppWindow):
 
     # -- data --------------------------------------------------------------
 
+    def _resolved(self, result: Snapshot) -> Snapshot:
+        resolved = snapshot_cache.resolve(result, self.last_good)
+        if resolved is result and snapshot_cache.usable(result):
+            self.last_good = result
+            self._save_cache(result)
+        return resolved
+
+    def _save_cache(self, snapshot: Snapshot) -> None:
+        if time.time() - self._cache_saved_at < snapshot_cache.CACHE_INTERVAL:
+            return
+        if snapshot_cache.save(snapshot):
+            self._cache_saved_at = time.time()
+
     def refresh(self, *, lookup: bool = False, force: bool = False) -> None:
         if lookup or force:
             self._note_activity()
@@ -826,6 +848,7 @@ class JunoWindow(AppWindow):
         return GLib.SOURCE_REMOVE
 
     def _apply(self, result: Snapshot, *, lookup: bool) -> None:
+        result = self._resolved(result)
         before = self.snapshot
         self.raw_snapshot = result
         self.snapshot = scope_snapshot(result, self.query)
@@ -848,8 +871,10 @@ class JunoWindow(AppWindow):
         self._render(refresh=True)
         self._schedule_poll()
         if changed and not lookup and self.place != "help":
-            Toast.show(self.host, "Updated from live sources" if result.mode == "live"
-                       else "Updated from available sources", kind="done")
+            label = ("Updated from live sources" if result.mode == "live" else
+                     "Showing last saved data" if result.mode == "cached" else
+                     "Updated from available sources")
+            Toast.show(self.host, label, kind="done")
         self.gate.applied += 1
 
     def _finish_lookup_progress(self) -> None:
@@ -923,6 +948,8 @@ class JunoWindow(AppWindow):
         if self._poll_source is not None:
             GLib.source_remove(self._poll_source)
             self._poll_source = None
+        if self.last_good is not None:
+            snapshot_cache.save(self.last_good)
         self.executor.shutdown(wait=False, cancel_futures=True)
         clear_list_cache()
         global _ACTIVE
