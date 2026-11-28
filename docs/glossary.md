@@ -165,6 +165,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | log file provider | `log_files()` reads windowed tails of `*.log` files. It is the fallback log source, read only when the journal is unreadable or when `JUNO_USE_JOURNAL=0` asks for it. |
 | journal provider | `journal()` reads the journal, the primary log source: one time-ordered stream across every unit and session. `JUNO_USE_JOURNAL=0` turns it off. |
 | log entry | One parsed record with time, unit, priority, message, identifier, cursor, boot ID and captured fields. |
+| traceback block | A contiguous journal run that carries `Traceback (most recent call last):`. `group_tracebacks()` joins it into one log entry: the header keeps the time and the newest line keeps the cursor (`juno/model.py`). |
 | template | A message with variable parts such as IDs, numbers and URLs collapsed into a stable shape. |
 | pattern | A group of entries with the same unit and template. Shown as one row with a count instead of many lines. |
 | sample | One representative message kept for a pattern. It is not the whole group. |

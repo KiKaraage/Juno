@@ -162,6 +162,28 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(src.cursor, "cursor-1")
         self.assertTrue(src.journal(after_cursor="cursor-1").status.ok)
 
+    def test_journal_joins_a_split_traceback(self):
+        lines = [
+            "Traceback (most recent call last):",
+            '  File "/app/x.py", line 1, in run',
+            "AttributeError: 'X' object has no attribute 'y'",
+        ]
+        rows = [{
+            "MESSAGE": message, "PRIORITY": "6",
+            "_SYSTEMD_UNIT": "user@1000.service",
+            "SYSLOG_IDENTIFIER": "python3", "_PID": "42",
+            "_BOOT_ID": "boot-a", "__CURSOR": "c%d" % (10 + offset),
+            "__REALTIME_TIMESTAMP": str(1795149192000000 + offset),
+            "__SEQNUM": str(10 + offset), "__SEQNUM_ID": "seq-id",
+        } for offset, message in enumerate(lines)]
+        payload = "".join(json.dumps(row) + "\n" for row in reversed(rows))
+        result = Sources(FakeRunner({"journalctl": (0, payload, "")})).journal()
+        self.assertEqual(len(result.value), 1)
+        entry = result.value[0]
+        self.assertIn("AttributeError", entry.message)
+        self.assertEqual(entry.cursor, "c12")
+        self.assertEqual(entry.fields["__SEQNUM"], "12")
+
     def test_invalid_cursor_is_rejected(self):
         fake = FakeRunner()
         src = Sources(fake)

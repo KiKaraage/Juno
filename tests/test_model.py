@@ -11,8 +11,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.model import (DEFAULT_LOG_WINDOW, AppFootprint, BootInfo, CounterSample,  # noqa: E402
                         Health, LogEntry, LogPattern, ReadWindow, Redaction, Snapshot,
                         Unit, boot_start, entry_copy_text, entry_identity, find_entry,
-                        format_full_time, health_copy_text, in_window, merge_logs,
-                        range_window, redact_text, snapshot_from_dict)
+                        format_full_time, group_tracebacks, health_copy_text, in_window,
+                        merge_logs, range_window, redact_text, snapshot_from_dict)
 
 try:
     from juno.widgets import format_count
@@ -90,6 +90,68 @@ class MergeTests(unittest.TestCase):
                    for i in range(10)]
         merged = merge_logs([], entries, max_entries=3)
         self.assertEqual([e.cursor for e in merged], ["c9", "c8", "c7"])
+
+
+def traceback_entries(*, pid: str = "42", start: int = 10) -> list[LogEntry]:
+    """The fixture's shape: one traceback, one record per line, newest first."""
+    lines = [
+        "Traceback (most recent call last):",
+        '  File "/app/x.py", line 1, in run',
+        "    center.grow(item)",
+        "AttributeError: 'X' object has no attribute 'y'",
+    ]
+    entries = []
+    for offset, message in enumerate(lines):
+        seq = start + offset
+        entries.append(LogEntry(
+            t=100.0 + offset * 0.003, unit="user@1000.service",
+            user_unit="app.scope", priority=6, message=message,
+            identifier="python3", boot_id="boot-a", cursor="c%d" % seq,
+            fields={"_PID": pid, "__SEQNUM": str(seq),
+                    "__SEQNUM_ID": "seq-id", "MESSAGE": message},
+        ))
+    return list(reversed(entries))
+
+
+class TracebackGroupTests(unittest.TestCase):
+    def test_one_traceback_becomes_one_entry(self):
+        entries = traceback_entries()
+        grouped = group_tracebacks(entries)
+        self.assertEqual(len(grouped), 1)
+        entry = grouped[0]
+        self.assertEqual(entry.message.splitlines()[0], "Traceback (most recent call last):")
+        self.assertIn("AttributeError", entry.message)
+        self.assertEqual(entry.t, 100.0)
+        self.assertEqual(entry.cursor, "c13")
+        self.assertEqual(entry.fields["__SEQNUM"], "13")
+        self.assertEqual(entry.fields["MESSAGE"], entry.message)
+
+    def test_a_run_without_the_header_is_left_alone(self):
+        entries = traceback_entries()[:-1]
+        self.assertEqual(group_tracebacks(entries), entries)
+
+    def test_a_different_pid_is_not_joined(self):
+        entries = traceback_entries()
+        header = entries[-1]
+        entries[-1] = LogEntry(**{**header.__dict__, "fields": {
+            **header.fields, "_PID": "99"}})
+        grouped = group_tracebacks(entries)
+        self.assertEqual(len(grouped), len(entries))
+
+    def test_a_seqnum_gap_is_not_joined(self):
+        entries = traceback_entries()
+        header = entries[-1]
+        entries[-1] = LogEntry(**{**header.__dict__, "fields": {
+            **header.fields, "__SEQNUM": "99"}})
+        grouped = group_tracebacks(entries)
+        self.assertEqual(len(grouped), len(entries))
+
+    def test_records_without_a_seqnum_pass_through(self):
+        file_entry = LogEntry(t=50.0, unit="tag", priority=6, message="x")
+        entries = [file_entry, *traceback_entries()]
+        grouped = group_tracebacks(entries)
+        self.assertIs(grouped[0], file_entry)
+        self.assertEqual(len(grouped), 2)
 
 
 class VisibleEqualTests(unittest.TestCase):

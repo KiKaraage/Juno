@@ -20,7 +20,7 @@ from typing import Any, Callable, Sequence
 
 from .model import (DEFAULT_LOG_WINDOW, LogEntry, NetworkInfo, ReadWindow,
                     RETAINED_LOG_LIMIT, Resource, SourceResult, SourceStatus,
-                    in_window)
+                    group_tracebacks, in_window)
 
 Runner = Callable[[list[str], int], tuple[int, str, str]]
 
@@ -566,6 +566,7 @@ class Sources:
         if not full and not over_budget:
             cursor = last or safe_cursor
         self.cursor = cursor
+        entries = group_tracebacks(entries)
         status = self._status(name, code, err, len(entries))
         if code == 0 and not lines_seen and not after_cursor:
             status = replace(status, ok=False, mode="unavailable",

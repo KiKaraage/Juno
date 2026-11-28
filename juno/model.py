@@ -548,6 +548,84 @@ def merge_logs(old: Iterable[LogEntry], new: Iterable[LogEntry], *,
     return merged[:max(0, max_entries)]
 
 
+TRACEBACK_HEADER = "Traceback (most recent call last):"
+
+
+def _seqnum(entry: LogEntry) -> int | None:
+    try:
+        return int(entry.fields.get("__SEQNUM", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def _same_stream(a: LogEntry, b: LogEntry) -> bool:
+    """Two journal records from one process's stream, not two processes."""
+    return (a.unit == b.unit and a.user_unit == b.user_unit
+            and a.identifier == b.identifier
+            and a.fields.get("_PID") == b.fields.get("_PID")
+            and a.fields.get("__SEQNUM_ID") == b.fields.get("__SEQNUM_ID"))
+
+
+def _merge_traceback(block: list[LogEntry]) -> LogEntry:
+    """One record from a traceback's lines, oldest first in ``block``."""
+    header = block[0]
+    newest = block[-1]
+    fields = dict(newest.fields)
+    fields["MESSAGE"] = "\n".join(entry.message for entry in block)
+    return LogEntry(
+        t=header.t, unit=header.unit, user_unit=header.user_unit,
+        priority=header.priority, message=fields["MESSAGE"],
+        identifier=header.identifier, boot_id=header.boot_id,
+        cursor=newest.cursor, fields=fields,
+    )
+
+
+def group_tracebacks(entries: Iterable[LogEntry]) -> list[LogEntry]:
+    """Join a Python traceback that journald split into one record per line.
+
+    A service writes a traceback to stderr, and journald stores each line as
+    its own record with consecutive ``__SEQNUM`` values and the same PID. A
+    contiguous run that carries ``Traceback (most recent call last):`` is
+    rebuilt into one entry from that header to the end of the run, so the
+    timeline shows the exception once. The header keeps the time and the
+    newest line keeps the cursor and the fields, so an incremental read
+    skips the whole block.
+    """
+    items = list(entries)
+    numbered = [(seq, entry) for entry in items
+                if (seq := _seqnum(entry)) is not None]
+    numbered.sort(key=lambda pair: pair[0])
+    groups: dict[int, LogEntry] = {}
+    index = 0
+    while index < len(numbered):
+        end = index + 1
+        while (end < len(numbered)
+               and numbered[end][0] == numbered[end - 1][0] + 1
+               and _same_stream(numbered[end - 1][1], numbered[end][1])):
+            end += 1
+        run = [entry for _seq, entry in numbered[index:end]]
+        start = next((at for at, entry in enumerate(run)
+                      if entry.message.startswith(TRACEBACK_HEADER)), None)
+        if start is not None and len(run) - start > 1:
+            block = run[start:]
+            merged = _merge_traceback(block)
+            for entry in block:
+                groups[_seqnum(entry)] = merged
+        index = end
+    if not groups:
+        return items
+    result: list[LogEntry] = []
+    emitted: set[int] = set()
+    for entry in items:
+        merged = groups.get(_seqnum(entry))
+        if merged is None:
+            result.append(entry)
+        elif id(merged) not in emitted:
+            emitted.add(id(merged))
+            result.append(merged)
+    return result
+
+
 @dataclass
 class LogPattern:
     """A repeated message template, shown as one table row with a count.
