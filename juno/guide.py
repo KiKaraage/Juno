@@ -49,6 +49,7 @@ HELP_TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "A field such as `event=`, `state=` or `type=` is a label inside a metric, not a table column. A family groups metrics, and a report has about 65 families.",
         "Boot start comes from the earliest journal stamp and graphical finish from the manager's `ActiveTimestamp` field with `event=enter`. The step-safe duration uses the `FinishTimestamp.Monotonic` metric in microseconds when the host exports it.",
         "`ActiveTimestamp` is a wall-clock value that an NTP step can corrupt. Juno flags stamps outside the boot window and hides a wall-clock duration when no monotonic source exists.",
+        "A slow unit is ranked by its activation span: from boot start or its own `InactiveExitTimestamp`, whichever is later, to the `ActiveTimestamp` enter stamp. Only units that entered active before graphical finish can be slow, so a service started later appears under `Latest unit transitions` instead.",
         "The Flatpak cannot run `systemd-report` inside the sandbox, so the host helper supplies the report. Without the helper the mode is partial, or cached when the last saved snapshot is shown, instead of fabricated zeros.",
     )),
     ("Ranges and boots", (

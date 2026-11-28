@@ -117,6 +117,10 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | `JobsQueued`, `ReloadCount` | Manager metrics shown as Health signals: queued jobs and manager reloads. |
 | `ActiveTimestamp` | When a unit entered a state (`event=enter`). A CLOCK_REALTIME value, used for active-since and app start; a clock step can corrupt it. |
 | `FinishTimestamp.Monotonic` | CLOCK_MONOTONIC microseconds from kernel start to userspace boot completion. The step-safe proxy for time to graphical. |
+| `InactiveExitTimestamp` | When a unit started, before it became active. A CLOCK_REALTIME value, used as the start of a unit's activation span. |
+| boot window | Kernel start to graphical finish. A slow unit must enter active inside it, and no window means no ranking (`juno/model.py`). |
+| activation span | Seconds from boot start, or a unit's own `InactiveExitTimestamp` when later, to its `ActiveTimestamp` enter stamp. The Boot performance ranking key. |
+| latest unit transitions | Units whose `InactiveExitTimestamp` is after graphical finish. They never affect boot duration, so they have their own section. |
 | clock step guard | Rejects boot timestamps outside the window derived from snapshot time and uptime, and drops stale unit activation times when no monotonic source is available. |
 | cgroup | A control group directory under `/sys/fs/cgroup`. Juno reads its counter files for resource rows. |
 | `cgroup.procs` | The file listing process IDs in a cgroup. Its length becomes the task count. |
