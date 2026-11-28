@@ -295,6 +295,21 @@ class PredicateTests(unittest.TestCase):
         self.assertTrue(entry_matches(log, query))
         self.assertFalse(entry_matches(log, query.with_filter("all").with_text("wifi")))
 
+    def test_level_filters_match_the_level_word_the_rows_show(self):
+        entries = {
+            "info": LogEntry(t=1, unit="u", priority=6, message="info"),
+            "warn": LogEntry(t=2, unit="u", priority=4, message="warn"),
+            "errors": LogEntry(t=3, unit="u", priority=3, message="error"),
+        }
+        for key in entries:
+            query = Query().with_filter(key)
+            for other_key, other in entries.items():
+                self.assertEqual(entry_matches(other, query), other_key == key,
+                                 "%s filter and %s entry" % (key, other_key))
+        everything = Query().with_filter("all")
+        self.assertTrue(all(entry_matches(entry, everything)
+                            for entry in entries.values()))
+
 
 class ClassificationTests(unittest.TestCase):
     def test_bare_denied_word_is_not_a_security_event(self):

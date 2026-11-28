@@ -315,10 +315,16 @@ def matches_predicates(entry: LogEntry, query) -> bool:
     return True
 
 
+# A level filter key maps to the level word the record rows show. Anything
+# else, including "all", leaves every level in view.
+LEVEL_FILTERS = {"info": "INFO", "warn": "WARN", "errors": "ERROR"}
+
+
 def entry_matches(entry: LogEntry, query) -> bool:
     """One record-level rule, shared by the timeline and any future entry view."""
+    level = LEVEL_FILTERS.get(query.filter)
     return (query.includes(entry)
-            and not (query.filter == "errors" and not entry.error)
+            and (level is None or entry.level == level)
             and query.matches(entry.message, entry.unit, entry.identifier)
             and matches_predicates(entry, query))
 

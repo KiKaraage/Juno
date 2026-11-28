@@ -86,7 +86,9 @@ class LogsTimelinePage(Page):
     title = "Logs Timeline"
     icon = "history"
     filters = (("all", "Everything", "list"),
-               ("errors", "Errors", "triangle-alert"))
+               ("info", "Info", "info"),
+               ("warn", "Warning", "triangle-alert"),
+               ("errors", "Error", "circle-alert"))
 
     def __init__(self) -> None:
         self._limits: dict[str, int] = {}
