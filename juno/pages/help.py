@@ -23,8 +23,7 @@ class HelpPage(Page):
     def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
         return []
 
-    def render(self, snapshot: Snapshot, query: Query,
-               selected: Item | None) -> Gtk.Widget:
+    def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
         page = column(14)
         intro = column(8)
         intro.append(text("How Juno works", "title-1"))
@@ -40,5 +39,5 @@ class HelpPage(Page):
             page.append(Card(child=section))
         return page
 
-    def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
+    def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
         return text("Help has no selectable records.", "body", muted=True)

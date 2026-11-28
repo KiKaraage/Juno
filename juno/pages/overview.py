@@ -53,10 +53,10 @@ class OverviewPage(Page):
                ("running", "Active", "check"),
                ("errors", "Failing units", "triangle-alert"))
 
-    def header(self, snapshot: Snapshot, selected: Item | None
+    def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("overview", snapshot)
-        return subtitle, (refresh_action(), copy_details_action(selected is not None))
+        return subtitle, (refresh_action(), copy_details_action(item is not None))
 
     def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
         result = []
@@ -87,13 +87,12 @@ class OverviewPage(Page):
             return bool(unit and (unit.failing or unit.restarting))
         return True
 
-    def render(self, snapshot: Snapshot, query: Query,
-               selected: Item | None) -> Gtk.Widget:
+    def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
         from ..window import active_window
         window = active_window()
         metric_key = window.metric_page if window is not None else None
         if metric_key:
-            return self._table_page(snapshot, query, metric_key, selected)
+            return self._table_page(snapshot, query, metric_key)
 
         page = column(14)
         page.set_margin_start(24)
@@ -125,7 +124,7 @@ class OverviewPage(Page):
             section.append(select_list(
                 [Item("unit", r.unit, r.unit, r.slice, label(values[r.unit]))
                  for r in top],
-                self._pick, selected,
+                self._pick,
                 lambda item: self._leader_row(
                     item, values.get(item.key, 0) / peak,
                     label(values.get(item.key, 0)),
@@ -144,7 +143,7 @@ class OverviewPage(Page):
         from ..window import active_window
         window = active_window()
         if window:
-            window.select(item)
+            window.open_detail(item)
 
     @staticmethod
     def _leader_row(item: Item, fraction: float, value: str, peak: str,
@@ -161,8 +160,8 @@ class OverviewPage(Page):
         if window is not None:
             window.open_metric_page(key)
 
-    def _table_page(self, snapshot: Snapshot, query: Query, key: str,
-                    selected: Item | None) -> Gtk.Widget:
+    def _table_page(self, snapshot: Snapshot, query: Query,
+                    key: str) -> Gtk.Widget:
         definition = next((m for m in LEADER_METRICS if m[0] == key), None)
         page = column(14)
         page.set_margin_start(24)
@@ -171,7 +170,7 @@ class OverviewPage(Page):
         page.set_margin_bottom(96)
         from ..window import active_window
         window = active_window()
-        subtitle, actions = self.header(snapshot, selected)
+        subtitle, actions = self.header(snapshot, None)
         header = (page_header(window.trail, subtitle=subtitle, actions=actions)
                   if window is not None else Gtk.Box())
         page.append(header)
@@ -193,7 +192,7 @@ class OverviewPage(Page):
             section.append(select_list(
                 [Item("unit", r.unit, r.unit, r.slice, label(values[r.unit]))
                  for r in matching],
-                self._pick, selected,
+                self._pick,
                 lambda item: self._leader_row(
                     item, values.get(item.key, 0) / peak,
                     label(values.get(item.key, 0)),
@@ -201,7 +200,7 @@ class OverviewPage(Page):
                 key="table-" + key, empty_text=note("list", snapshot),
                 header=leader_header(widths)))
         else:
-            section.append(select_list([], self._pick, selected,
+            section.append(select_list([], self._pick,
                                        lambda item: Gtk.Box(),
                                        key="table-" + key,
                                        empty_text=note("list", snapshot)))
@@ -360,14 +359,13 @@ class OverviewPage(Page):
                                 "body", muted=True))
         return Card(child=section)
 
-    def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
+    def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
         body = column(10)
-        if selected is None or selected.kind != "unit":
-            body.append(text("Select a resource leader to see its facts.", "body", muted=True))
+        if item is None or item.kind != "unit":
+            body.append(text("No resource on this page.", "body", muted=True))
             return body
-        resource = next((r for r in snapshot.resources if r.unit == selected.key), None)
-        unit = next((u for u in snapshot.units if u.name == selected.key), None)
-        body.append(text(selected.title, "title-2", wrap=True))
+        resource = next((r for r in snapshot.resources if r.unit == item.key), None)
+        unit = next((u for u in snapshot.units if u.name == item.key), None)
         body.append(Card(child=facts([
             ("Slice", resource.slice if resource else "—"),
             ("CPU total", format_ns(resource.cpu_total_ns) if resource else "—"),

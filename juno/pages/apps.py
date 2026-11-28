@@ -33,11 +33,11 @@ class AppsPage(Page):
         self._desktop_open = False
         self._limits: dict[str, int] = {}
 
-    def header(self, snapshot: Snapshot, selected: Item | None
+    def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("apps", snapshot)
-        actions = [refresh_action(), copy_details_action(selected is not None)]
-        if selected is not None and selected.kind == "app":
+        actions = [refresh_action(), copy_details_action(item is not None)]
+        if item is not None and item.kind == "app":
             actions.append(show_logs_action())
         return subtitle, tuple(actions)
 
@@ -65,8 +65,7 @@ class AppsPage(Page):
                                self._tone(app), data=app))
         return result
 
-    def render(self, snapshot: Snapshot, query: Query,
-               selected: Item | None) -> Gtk.Widget:
+    def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
         page = column(14)
         page.set_margin_start(24)
         page.set_margin_end(24)
@@ -91,7 +90,7 @@ class AppsPage(Page):
             section.append(select_list(
                 [Item("app", a.app_id, a.name or a.app_id, a.app_id,
                       format_bytes(values[a.app_id])) for a in top],
-                self._pick, selected,
+                self._pick,
                 lambda item: leader(item.title, item.meta,
                                     values.get(item.key, 0) / peak,
                                     peak=peak_text, tone="good", key=key,
@@ -128,14 +127,14 @@ class AppsPage(Page):
         desktop = [item for item in items if item.data.source == "desktop"]
         page.append(Disclosure(
             "Installed Flatpak apps (%d)" % len(flatpak),
-            content=self._listing(snapshot, flatpak, selected, "apps-installed",
+            content=self._listing(snapshot, flatpak, "apps-installed",
                                   self.INSTALLED_LIMIT),
             form="card", expanded=self._installed_open,
             on_toggled=self._set_installed_open))
 
         page.append(Disclosure(
             "Desktop apps (%d)" % len(desktop),
-            content=self._listing(snapshot, desktop, selected, "apps-desktop",
+            content=self._listing(snapshot, desktop, "apps-desktop",
                                   self.DESKTOP_LIMIT),
             form="card", expanded=self._desktop_open,
             on_toggled=self._set_desktop_open))
@@ -149,13 +148,13 @@ class AppsPage(Page):
         page.append(note_label)
         return page
 
-    def _listing(self, snapshot: Snapshot, items: list[Item], selected: Item | None,
+    def _listing(self, snapshot: Snapshot, items: list[Item],
                  key: str, limit: int) -> Gtk.Widget:
         """A bounded app list with an honest cap note and a widen control."""
         limit = self._limits.get(key, limit)
         shown = items[:limit]
         body = column(4)
-        body.append(select_list(shown, self._pick, selected, item_row, label="Apps",
+        body.append(select_list(shown, self._pick, item_row, label="Apps",
                                 key=key, empty_text=note("list", snapshot)))
         footer = cap_footer(
             cap_note(len(shown), len(items), "apps"),
@@ -176,15 +175,14 @@ class AppsPage(Page):
         from ..window import active_window
         window = active_window()
         if window:
-            window.select(item)
+            window.open_detail(item)
 
-    def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
+    def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
         body = column(10)
-        if selected is None or selected.kind != "app":
-            body.append(text("Select an app to see its footprint.", "body", muted=True))
+        if item is None or item.kind != "app":
+            body.append(text("No app on this page.", "body", muted=True))
             return body
-        app = next((a for a in snapshot.apps if a.app_id == selected.key), None)
-        body.append(text(selected.title, "title-2", wrap=True))
+        app = next((a for a in snapshot.apps if a.app_id == item.key), None)
         if app is None:
             return body
         state = pill("Running" if app.running else "Not running",

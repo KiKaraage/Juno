@@ -36,11 +36,11 @@ class UnitsPage(Page):
         self._bucket_open: dict[str, bool] = {}
         self._limits: dict[str, int] = {}
 
-    def header(self, snapshot: Snapshot, selected: Item | None
+    def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("units", snapshot)
-        actions = [refresh_action(), copy_details_action(selected is not None)]
-        if selected is not None and selected.kind == "unit":
+        actions = [refresh_action(), copy_details_action(item is not None)]
+        if item is not None and item.kind == "unit":
             actions.append(show_logs_action())
         return subtitle, tuple(actions)
 
@@ -81,8 +81,7 @@ class UnitsPage(Page):
                      unit.description, unit.active_state, self._tone(unit))
                 for unit in self.filtered_units(snapshot, query)]
 
-    def render(self, snapshot: Snapshot, query: Query,
-               selected: Item | None) -> Gtk.Widget:
+    def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
         page = column(14)
         page.set_margin_start(24)
         page.set_margin_end(24)
@@ -130,7 +129,7 @@ class UnitsPage(Page):
             listing = select_list(
                 [Item("unit", u.scope + ":" + u.name, u.name, u.description,
                       u.active_state, self._tone(u)) for u in shown],
-                self._pick, selected, item_row, label=title,
+                self._pick, item_row, label=title,
                 key="units-" + key, empty_text=note("list", snapshot))
             body = column(6)
             body.append(listing)
@@ -162,7 +161,7 @@ class UnitsPage(Page):
         from ..window import active_window
         window = active_window()
         if window:
-            window.select(item)
+            window.open_detail(item)
 
     @staticmethod
     def _flapping_compact(unit: Unit) -> Gtk.Widget:
@@ -180,15 +179,14 @@ class UnitsPage(Page):
                          (unit.n_restarts, unit.changes_last_hour), "caption", muted=True))
         return body
 
-    def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
+    def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
         body = column(10)
-        if selected is None or selected.kind != "unit":
-            body.append(text("Select a unit to see its state and history.", "body", muted=True))
+        if item is None or item.kind != "unit":
+            body.append(text("No unit on this page.", "body", muted=True))
             return body
-        name = selected.key.split(":", 1)[-1]
+        name = item.key.split(":", 1)[-1]
         unit = next((u for u in snapshot.units
-                     if u.name == name and selected.key == u.scope + ":" + u.name), None)
-        body.append(text(selected.title, "title-2", wrap=True))
+                     if u.name == name and item.key == u.scope + ":" + u.name), None)
         if unit is None:
             body.append(text("No longer present in this snapshot.", "body", muted=True))
             return body

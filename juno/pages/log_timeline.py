@@ -31,12 +31,12 @@ class LogsTimelinePage(Page):
     def __init__(self) -> None:
         self._limits: dict[str, int] = {}
 
-    def header(self, snapshot: Snapshot, selected: Item | None
+    def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("logs-timeline", snapshot)
-        actions = [refresh_action(), copy_details_action(selected is not None)]
-        if selected is not None and selected.kind == "entry":
-            entry = find_entry(snapshot.logs, selected.key)
+        actions = [refresh_action(), copy_details_action(item is not None)]
+        if item is not None and item.kind == "entry":
+            entry = find_entry(snapshot.logs, item.key)
             if unit_for_entry(entry, snapshot.units) is not None:
                 actions.append(unit_details_action())
         return subtitle, tuple(actions)
@@ -79,10 +79,9 @@ class LogsTimelinePage(Page):
         from ..window import active_window
         window = active_window()
         if window:
-            window.select(item)
+            window.open_detail(item)
 
-    def render(self, snapshot: Snapshot, query: Query,
-               selected: Item | None) -> Gtk.Widget:
+    def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
         entries = self._filtered(snapshot, query)
         items = [self.entry_item(entry) for entry in entries]
         limit = self._limits.get("logs-timeline-entries", TIMELINE_CAP)
@@ -117,7 +116,7 @@ class LogsTimelinePage(Page):
             section.append(text("Filtered by " + predicate_label(query),
                                 "caption", muted=True))
         section.append(select_list(
-            shown, self._pick, selected, render_item, label="Log entries",
+            shown, self._pick, render_item, label="Log entries",
             key="logs-timeline-entries", empty_text=note("entries", snapshot)))
         footer = cap_footer(
             cap_note(len(shown), len(items)),
@@ -128,17 +127,16 @@ class LogsTimelinePage(Page):
         page.append(Card(child=section))
         return page
 
-    def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
+    def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
         body = column(10)
-        if selected is None or selected.kind != "entry":
-            body.append(text("Select a timeline record to see its facts.", "body", muted=True))
+        if item is None or item.kind != "entry":
+            body.append(text("No record on this page.", "body", muted=True))
             return body
-        entry = find_entry(snapshot.logs, selected.key)
+        entry = find_entry(snapshot.logs, item.key)
         if entry is None:
             body.append(text("This record is no longer in the read window.",
                              "body", muted=True))
             return body
-        body.append(text(entry.message, "title-2", wrap=True))
         body.append(Card(child=facts([
             ("Time", format_full_time(entry.t)),
             ("Level", entry.level),

@@ -22,10 +22,10 @@ class SourcesPage(Page):
                ("running", "Available", "check"),
                ("errors", "Unavailable", "triangle-alert"))
 
-    def header(self, snapshot: Snapshot, selected: Item | None
+    def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("sources", snapshot)
-        return subtitle, (refresh_action(), copy_details_action(selected is not None))
+        return subtitle, (refresh_action(), copy_details_action(item is not None))
 
     @staticmethod
     def _tone(status: SourceStatus) -> str:
@@ -61,8 +61,7 @@ class SourcesPage(Page):
                                meta, self._tone(status)))
         return result
 
-    def render(self, snapshot: Snapshot, query: Query,
-               selected: Item | None) -> Gtk.Widget:
+    def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
         page = column(14)
         page.set_margin_start(24)
         page.set_margin_end(24)
@@ -92,7 +91,7 @@ class SourcesPage(Page):
         section = column(6)
         section.append(heading("Providers"))
         section.append(select_list(self.items(snapshot, query), self._pick,
-                                   selected, self._source_row, label="Sources",
+                                   self._source_row, label="Sources",
                                    key="sources-list", empty_text=note("list", snapshot)))
         page.append(Card(child=section))
 
@@ -118,15 +117,14 @@ class SourcesPage(Page):
         from ..window import active_window
         window = active_window()
         if window:
-            window.select(item)
+            window.open_detail(item)
 
-    def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
+    def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
         body = column(10)
-        if selected is None or selected.kind != "source":
-            body.append(text("Select a provider to see its status.", "body", muted=True))
+        if item is None or item.kind != "source":
+            body.append(text("No provider on this page.", "body", muted=True))
             return body
-        status = next((s for s in snapshot.sources if s.name == selected.key), None)
-        body.append(text(selected.title, "title-2"))
+        status = next((s for s in snapshot.sources if s.name == item.key), None)
         if status is None:
             return body
         body.append(Card(child=facts([

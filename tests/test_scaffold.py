@@ -66,7 +66,7 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn('key="logs-timeline-entries"', source)
         self.assertIn("select_list(", source)
         self.assertIn("cap_note(len(shown), len(items))", source)
-        self.assertIn("find_entry(snapshot.logs, selected.key)", source)
+        self.assertIn("find_entry(snapshot.logs, item.key)", source)
         self.assertIn("Disclosure(", source)
         self.assertIn("format_full_time(entry.t)", source)
         shell = (ROOT / "juno/window.py").read_text()
@@ -215,13 +215,13 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("juno-page-header", widgets)
         for name in ("overview", "units", "logs", "log_timeline", "apps", "sources"):
             source = (ROOT / ("juno/pages/%s.py" % name)).read_text()
-            self.assertIn("def header(self, snapshot: Snapshot, selected: Item | None",
+            self.assertIn("def header(self, snapshot: Snapshot, item: Item | None",
                           source)
             self.assertIn("header_subtitle(", source)
         shell = (ROOT / "juno/window.py").read_text()
-        self.assertIn("subtitle, actions = page.header(self.snapshot, self.selected)",
+        self.assertIn("subtitle, actions = page.header(self.snapshot, self.detail_item)",
                       shell)
-        self.assertIn("active=self.selected is not None", shell)
+        self.assertIn("actions=actions))", shell)
 
     def test_leader_track_expands_and_fills_by_fraction(self):
         widgets = (ROOT / "juno/widgets.py").read_text()
@@ -281,7 +281,7 @@ class ScaffoldTests(unittest.TestCase):
     def test_log_places_share_one_composed_query(self):
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn("self.query = Query()", shell)
-        self.assertIn("page.render(self.snapshot, self.query, self.selected)", shell)
+        self.assertIn("page.render(self.snapshot, self.query)", shell)
         self.assertIn("window=query.window()", shell)
         self.assertIn("return scope_snapshot(result, query)", shell)
         self.assertIn("self.query = self.query.with_text(value)", shell)
@@ -302,7 +302,6 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("self.center.grow(\"export\", self._export_panel)", shell)
         self.assertIn("if self.content_narrow:", shell)
         self.assertIn("more.extend((self._more_export(\"Export\"), copy))", shell)
-        self.assertIn('more.append(self._more_export("Export snapshot"))', shell)
 
     def test_pattern_filter_reuses_the_composed_query(self):
         shell = (ROOT / "juno/window.py").read_text()
@@ -310,7 +309,9 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("def clear_predicates(self)", shell)
         self.assertIn("def show_pattern_entries(self)", shell)
         self.assertIn('dismiss_label="Clear filter"', shell)
-        self.assertIn('"list", "View entries", on_activate=self.show_pattern_entries', shell)
+        base = (ROOT / "juno/pages/base.py").read_text()
+        self.assertIn("def view_entries_action()", base)
+        self.assertIn('HeaderAction("View entries", "list", run', base)
         timeline = (ROOT / "juno/pages/log_timeline.py").read_text()
         self.assertIn("entry_matches(entry, query)", timeline)
         self.assertIn("Filtered by ", timeline)
@@ -321,14 +322,12 @@ class ScaffoldTests(unittest.TestCase):
     def test_cross_place_drill_down_reuses_one_query(self):
         shell = (ROOT / "juno/window.py").read_text()
         for name in ("drill_to", "back_from_drill", "show_logs_for_selection",
-                     "show_unit_for_entry", "_entry_unit_available"):
+                     "show_unit_for_entry"):
             self.assertIn("def %s(" % name, shell)
-        self.assertIn('"file-text", "Show logs"', shell)
-        self.assertIn('"server", "Unit details"', shell)
         self.assertIn('"arrow-left", "Back to "', shell)
         base = (ROOT / "juno/pages/base.py").read_text()
-        self.assertIn("def show_logs_action()", base)
-        self.assertIn("def unit_details_action()", base)
+        self.assertIn('HeaderAction("Show logs", "file-text", run', base)
+        self.assertIn('HeaderAction("Unit details", "server", run', base)
         for name in ("units", "apps", "log_timeline"):
             self.assertIn("show_logs_action()" if name != "log_timeline"
                           else "unit_details_action()",
@@ -357,17 +356,21 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn('if preset == "yesterday":', source)
         self.assertIn('if preset == "3d":', source)
 
-    def test_phone_detail_page_is_a_shared_shell_view(self):
+    def test_one_detail_page_is_a_shared_shell_view(self):
         shell = (ROOT / "juno/window.py").read_text()
         overview = (ROOT / "juno/pages/overview.py").read_text()
         self.assertIn("self.detail_page", shell)
         self.assertIn('Place("detail", item.title, (item.kind, item.key))', shell)
+        self.assertIn("def open_detail", shell)
         self.assertIn("def _detail_view", shell)
         self.assertIn("self._detail_view(page) if self.detail_page", shell)
-        self.assertIn("page_header(self.trail, subtitle=subtitle, actions=actions,", shell)
-        self.assertIn("def detail_body", shell)
-        self.assertIn("if self.detail_page is not None and self.trail.back():", shell)
-        self.assertNotIn('self.place == "overview"', shell)
+        self.assertIn("page_header(self.trail, subtitle=subtitle, actions=actions)", shell)
+        self.assertIn("def _detail_body", shell)
+        self.assertIn("if self.detail_page is None:", shell)
+        self.assertNotIn("DetailsPane", shell)
+        self.assertNotIn("self.selected", shell)
+        self.assertNotIn('BarChip(self.selected.title', shell)
+        self.assertNotIn("if self.phone:", shell)
         self.assertNotIn("def _detail_page", overview)
         self.assertIn("page_header(window.trail, subtitle=subtitle, actions=actions)", overview)
         widgets = (ROOT / "juno/widgets.py").read_text()
@@ -375,6 +378,7 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn('w.has_css_class("lumaui-trail-back")', widgets)
         self.assertIn("back.set_halign(Gtk.Align.START)", widgets)
         self.assertIn("image.set_halign(Gtk.Align.CENTER)", widgets)
+        self.assertIn("listing.select_row(None)", widgets)
 
 
 if __name__ == "__main__":

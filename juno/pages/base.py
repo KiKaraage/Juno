@@ -36,18 +36,18 @@ def refresh_action() -> HeaderAction:
 
 
 def copy_details_action(enabled: bool) -> HeaderAction:
-    """Copy the selected record, disabled when there is nothing selected."""
+    """Copy the detail page's subject, disabled without one."""
     def run() -> None:
         from ..window import active_window
         window = active_window()
         if window is not None:
             window.copy_details()
     return HeaderAction("Copy details", "copy", run, enabled=enabled,
-                        tooltip="Copy the selected record")
+                        tooltip="Copy this record")
 
 
 def view_entries_action() -> HeaderAction:
-    """Jump from a selected pattern to the raw records of that pattern."""
+    """Jump from a pattern detail page to the raw records of that pattern."""
     def run() -> None:
         from ..window import active_window
         window = active_window()
@@ -58,14 +58,14 @@ def view_entries_action() -> HeaderAction:
 
 
 def show_logs_action() -> HeaderAction:
-    """Carry the current unit or app selection into the raw log place."""
+    """Carry the unit or app on this detail page into the raw log place."""
     def run() -> None:
         from ..window import active_window
         window = active_window()
         if window is not None:
             window.show_logs_for_selection()
     return HeaderAction("Show logs", "file-text", run,
-                        tooltip="Show log records for this selection")
+                        tooltip="Show log records for this unit or app")
 
 
 def unit_details_action() -> HeaderAction:
@@ -76,7 +76,7 @@ def unit_details_action() -> HeaderAction:
         if window is not None:
             window.show_unit_for_entry()
     return HeaderAction("Unit details", "server", run,
-                        tooltip="Show details of the unit that emitted this record")
+                        tooltip="Open the page for the unit that emitted this record")
 
 
 def busy() -> bool:
@@ -101,16 +101,15 @@ class Page(ABC):
     def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
         """Selectable items for this place, already filtered."""
 
-    def header(self, snapshot: Snapshot, selected: Item | None
+    def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         """Subtitle and trailing actions for this place's in-island header."""
         return "", ()
 
     @abstractmethod
-    def render(self, snapshot: Snapshot, query: Query,
-               selected: Item | None) -> Gtk.Widget:
+    def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
         """The island's content for this place."""
 
     @abstractmethod
-    def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
-        """Facts about the selected item."""
+    def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
+        """Facts about the detail page's subject."""

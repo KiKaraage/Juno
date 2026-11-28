@@ -644,11 +644,11 @@ def _reconcile_listing(listing: Gtk.ListBox, items: Iterable[Item],
 
 
 def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
-                selected: Item | None, render: Callable[[Item], Gtk.Widget],
+                render: Callable[[Item], Gtk.Widget],
                 *, label: str = "Results", key: str = "",
                 empty_text: str = "Nothing here.",
                 header: Gtk.Widget | None = None) -> Gtk.Widget:
-    """Rows in a rounded LumaUI well; the selected row wears the raised chip.
+    """Rows in a rounded LumaUI well that open a detail page on activation.
 
     A keyed list keeps both its Gtk.ListBox and its Inset well between renders.
     Only new items create rows and only vanished items remove them, so a refresh
@@ -656,7 +656,7 @@ def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
     the same well also avoids reparenting the list on every render, which keeps
     its allocated geometry and row widgets stable across refreshes.
     LumaUI does not round each row or draw dividers: an Inset supplies the
-    corners and Selection.apply gives the chosen row its own rounded chip.
+    corners and Selection.apply gives the keyboard cursor its own rounded chip.
     """
     items = list(items)
     listing = _LISTINGS.get(key) if key else None
@@ -682,12 +682,7 @@ def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
             _LISTINGS[key] = listing
     else:
         _reconcile_listing(listing, items, render)
-    if selected is not None:
-        chosen = next((row for row in _walk_rows(listing)
-                       if getattr(row, "item", None) is not None and
-                       (row.item.kind, row.item.key) == (selected.kind, selected.key)), None)
-        if chosen is not None:
-            listing.select_row(chosen)
+    listing.select_row(None)
     well = _LIST_WELLS.get(key) if key else None
     if well is None:
         well = Inset(padding="list")

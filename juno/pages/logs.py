@@ -41,11 +41,11 @@ class LogsPage(Page):
     def __init__(self) -> None:
         self._limits: dict[str, int] = {}
 
-    def header(self, snapshot: Snapshot, selected: Item | None
+    def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("logs", snapshot)
-        actions = [refresh_action(), copy_details_action(selected is not None)]
-        if selected is not None and selected.kind == "pattern":
+        actions = [refresh_action(), copy_details_action(item is not None)]
+        if item is not None and item.kind == "pattern":
             actions.append(view_entries_action())
         return subtitle, tuple(actions)
 
@@ -91,8 +91,7 @@ class LogsPage(Page):
         body.append(metrics)
         return body
 
-    def render(self, snapshot: Snapshot, query: Query,
-               selected: Item | None) -> Gtk.Widget:
+    def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
         page = column(14)
         page.set_margin_start(24)
         page.set_margin_end(24)
@@ -123,7 +122,7 @@ class LogsPage(Page):
         if query.range != "all" or query.boot_id:
             section.append(text(query_window_label(query), "caption", muted=True))
         section.append(select_list(
-            shown_items, self._pick, selected, render_item, label="Log patterns",
+            shown_items, self._pick, render_item, label="Log patterns",
             key="logs-patterns", empty_text=note("patterns", snapshot)))
         if pattern_footer is not None:
             section.append(pattern_footer)
@@ -172,16 +171,15 @@ class LogsPage(Page):
         from ..window import active_window
         window = active_window()
         if window:
-            window.select(item)
+            window.open_detail(item)
 
-    def details(self, snapshot: Snapshot, selected: Item | None) -> Gtk.Widget:
+    def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
         body = column(10)
-        if selected is None or selected.kind != "pattern":
-            body.append(text("Select a repeated message to see its shape.", "body", muted=True))
+        if item is None or item.kind != "pattern":
+            body.append(text("No pattern on this page.", "body", muted=True))
             return body
-        pattern = (selected.data if isinstance(selected.data, LogPattern) else
-                   next((p for p in snapshot.patterns if p.template == selected.key), None))
-        body.append(text(selected.title, "title-2", wrap=True))
+        pattern = (item.data if isinstance(item.data, LogPattern) else
+                   next((p for p in snapshot.patterns if p.template == item.key), None))
         if pattern is None:
             return body
         stable = pattern.key_method == "id" and bool(pattern.key)

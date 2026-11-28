@@ -82,7 +82,7 @@ def maybe_screenshot(window: JunoWindow) -> None:
         page = next(p for p in PAGES if p.key == window.place)
         for item in page.items(window.snapshot):
             if wanted in (item.key, item.title):
-                window.select(item)
+                window.open_detail(item)
                 break
     drill = os.environ.get("JUNO_DRILL")
     if drill == "logs":
