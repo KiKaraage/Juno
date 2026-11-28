@@ -88,22 +88,24 @@ class Collector:
         apps_live = self.sources.flatpak_apps(force=force)
         desktop_live = self.sources.desktop_apps(force=force)
         network_live = self.sources.network(force=force)
-        # *.log files are the primary log source. Only fall back to a manual
-        # journalctl read when no files are readable, or on explicit request.
-        file_logs = self.sources.log_files(window=window)
-        want_journal = (not file_logs.value or
-                        os.environ.get("JUNO_USE_JOURNAL") == "1")
         view = MetricView(list(report.value) + list(user_report.value))
         taken = time.time()
         boot_id = str(view.basic("BootID", ""))
-        cursor = previous.cursor if previous else None
-        if previous and previous.boot_id and boot_id and previous.boot_id != boot_id:
-            cursor = None  # cursors are boot-scoped; a reboot makes the old one stale
-        journal = (self.sources.journal(after_cursor=cursor, window=window)
-                   if want_journal else None)
-        log_results = [file_logs] + ([journal] if journal is not None else [])
-        log_statuses = ([r.status for r in log_results if self.sources.log_roots] or
-                        [r.status for r in log_results if r is journal])
+        # The journal is the primary log source: it is one time-ordered stream
+        # across every unit and session. Plain *.log files are read only when
+        # the journal is unreadable, or when JUNO_USE_JOURNAL=0 asks for them.
+        journal = None
+        if os.environ.get("JUNO_USE_JOURNAL") != "0":
+            cursor = previous.cursor if previous else None
+            if previous and previous.boot_id and boot_id and previous.boot_id != boot_id:
+                cursor = None  # cursors are boot-scoped; a reboot makes it stale
+            journal = self.sources.journal(after_cursor=cursor, window=window)
+            if not journal.value:
+                journal = None
+        file_logs = (None if journal is not None else
+                     self.sources.log_files(window=window))
+        log_results = [r for r in (journal, file_logs) if r is not None]
+        log_statuses = [r.status for r in log_results]
 
         statuses = [r.status for r in (report, user_report, units_live,
                                        units_user, cgroups, apps_live,

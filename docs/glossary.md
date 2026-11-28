@@ -162,7 +162,8 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | field allow-list | The explicit `JOURNAL_FIELDS` list passed with `--output-fields=`. It bounds how much the journal returns. |
 | journal tail | A bounded recent read using `-n` plus a byte budget. Juno samples the tail instead of reading a whole boot. |
 | `--after-cursor` | Reads only entries newer than a stored cursor. This is how an incremental refresh avoids rereading history. |
-| log file provider | `log_files()` reads windowed tails of `*.log` files and is the primary log source; the journal is the fallback. |
+| log file provider | `log_files()` reads windowed tails of `*.log` files. It is the fallback log source, read only when the journal is unreadable or when `JUNO_USE_JOURNAL=0` asks for it. |
+| journal provider | `journal()` reads the journal, the primary log source: one time-ordered stream across every unit and session. `JUNO_USE_JOURNAL=0` turns it off. |
 | log entry | One parsed record with time, unit, priority, message, identifier, cursor, boot ID and captured fields. |
 | template | A message with variable parts such as IDs, numbers and URLs collapsed into a stable shape. |
 | pattern | A group of entries with the same unit and template. Shown as one row with a count instead of many lines. |

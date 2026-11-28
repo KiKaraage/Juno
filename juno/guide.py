@@ -28,7 +28,7 @@ def shortcut_rows(registry) -> tuple[tuple[str, str], ...]:
 
 HELP_TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Journal records", (
-        "A journal record is a structured entry with named fields, not a line of plain text. Juno reads it through bounded tails of log files and falls back to `journalctl` only when no log file is readable.",
+        "A journal record is a structured entry with named fields, not a line of plain text. Juno reads the journal first through `journalctl`, because it is one time-ordered stream across every unit and session; it falls back to bounded tails of log files only when the journal is unreadable.",
         "One read window has a row limit, a byte budget and a time range. A read that hits its budget is labelled sampled, so a busy host gives an honest slice instead of a whole boot.",
         "A `__CURSOR` marks one position in the journal. Juno validates it, scopes it to a boot ID and drops it when the boot changes, so an incremental read never reuses a stale position.",
         "Repeated messages form a pattern grouped by `MESSAGE_ID` when the emitter supplies one, otherwise by the message template. One row shows a count and keeps a representative sample.",

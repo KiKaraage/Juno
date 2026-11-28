@@ -388,6 +388,47 @@ class CollectorTests(unittest.TestCase):
         wide_bytes = next(s.bytes_read for s in wide.sources if s.name == "journalctl")
         self.assertGreater(wide_bytes, narrow_bytes)
 
+    def test_journal_is_the_primary_log_source(self):
+        """An old *.log tail must not outrank the live journal.
+
+        This host keeps a dnf5.log from days ago. Reading files first made the
+        newest rows of Logs Timeline older than the journal's newest records.
+        """
+        fake = CollectFake()
+        tmp = tempfile.mkdtemp(prefix="juno-log-")
+        DIRS.append(tmp)
+        Path(tmp, "dnf5.log").write_text(
+            "2026-11-25T10:47:49+0700 [1] INFO DNF5 finished\n")
+        sources = Sources(fake, proc_root=tmp, cgroup_root=tmp, log_roots=[tmp],
+                          desktop_roots=[str(Path(tmp, "applications"))])
+        snap = Collector(sources).collect()
+        self.assertEqual([entry.message for entry in snap.logs],
+                         ["Started SSH daemon."])
+        names = [status.name for status in snap.sources]
+        self.assertIn("journalctl", names)
+        self.assertNotIn("*.log files", names)
+
+    def test_log_files_fill_in_when_the_journal_is_empty(self):
+        class EmptyJournal(CollectFake):
+            def __call__(self, argv, timeout):
+                if argv[0].rsplit("/", 1)[-1] == "journalctl":
+                    return 0, "", ""
+                return super().__call__(argv, timeout)
+
+        tmp = tempfile.mkdtemp(prefix="juno-log-")
+        DIRS.append(tmp)
+        Path(tmp, "boot.log").write_text(
+            "2026-11-28T21:39:24+0700 [9] INFO Started file only service.\n")
+        sources = Sources(EmptyJournal(), proc_root=tmp, cgroup_root=tmp,
+                          log_roots=[tmp],
+                          desktop_roots=[str(Path(tmp, "applications"))])
+        snap = Collector(sources).collect()
+        self.assertEqual([entry.message for entry in snap.logs],
+                         ["Started file only service."])
+        names = [status.name for status in snap.sources]
+        self.assertIn("*.log files", names)
+        self.assertNotIn("journalctl", names)
+
     def test_window_change_drops_out_of_range_history(self):
         collector = Collector(make_sources(CollectFake()))
         first = collector.collect()
