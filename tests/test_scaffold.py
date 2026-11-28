@@ -340,6 +340,8 @@ class ScaffoldTests(unittest.TestCase):
         # never existed and raised AttributeError when the bar opened.
         self.assertIn("current=self.query.filter == key", shell)
         self.assertNotIn("current=self.filter == key", shell)
+        # The bar panel and the sidebar picker share one filter value.
+        self.assertIn("self.foot.set_filter(key)", shell)
 
     def test_pattern_filter_reuses_the_composed_query(self):
         shell = (ROOT / "juno/window.py").read_text()

@@ -641,6 +641,9 @@ class JunoWindow(AppWindow):
 
     def _filter(self, key: str) -> None:
         self.query = self.query.with_filter(key)
+        # The bar's Filter panel and the sidebar picker are two doors to one
+        # value; keep the picker's check in step when the panel chooses.
+        self.foot.set_filter(key)
         self._render()
         self._note_activity()
 
