@@ -17,10 +17,11 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import model
-from .derive import DerivedViews
+from .derive import DerivedViews, latest_units, slowest_units
 from .model import (DEFAULT_LOG_WINDOW, AppFootprint, BootInfo, Health, Identity,
                     LogEntry, ReadWindow, Resource, SecurityEvent, Snapshot,
-                    TimelineEvent, Unit, in_window, merge_logs, timestamp_us)
+                    TimelineEvent, Unit, boot_start, in_window, merge_logs,
+                    timestamp_us)
 from .sources import Sources
 
 _WALL_CLOCK_RE = re.compile(
@@ -128,7 +129,8 @@ class Collector:
                           desktop_live.value)
         connectivity = self.derived.connectivity
         security = self.derived.security
-        boots = self._boots(view, logs, boot_id, taken, identity.uptime_seconds)
+        boots = self._boots(view, logs, boot_id, taken, identity.uptime_seconds,
+                            units)
 
         ok = [s for s in statuses if s.ok]
         mode = ("unavailable" if not ok else
@@ -219,6 +221,8 @@ class Collector:
             unit("system", obj).status_errno = MetricView.as_int(value)
         for obj, _f, value in view.values("io.systemd.Manager.StateChangeTimestamp"):
             unit("system", obj).state_change_ts = timestamp_us(value)
+        for obj, _f, value in view.values("io.systemd.Manager.InactiveExitTimestamp"):
+            unit("system", obj).inactive_exit_ts = timestamp_us(value)
         for obj, fields, value in view.values("io.systemd.Manager.ActiveTimestamp"):
             if fields.get("event") == "enter":
                 unit("system", obj).active_ts = timestamp_us(value)
@@ -360,7 +364,8 @@ class Collector:
 
     @staticmethod
     def _boots(view: MetricView, logs: list[LogEntry], boot_id: str,
-               taken: float, uptime_seconds: int) -> list[BootInfo]:
+               taken: float, uptime_seconds: int,
+               units: list[Unit]) -> list[BootInfo]:
         boot = BootInfo(boot_id=boot_id)
         finish = MetricView.as_int(
             view.first("io.systemd.Manager.FinishTimestamp.Monotonic", 0))
@@ -369,23 +374,15 @@ class Collector:
         for obj, fields, value in view.values("io.systemd.Manager.ActiveTimestamp"):
             if obj == "graphical.target" and fields.get("event") == "enter":
                 boot.graphical = timestamp_us(value)
-        if logs:
-            boot.kernel_start = min(e.t for e in logs if e.t)
-            boot.slowest = [(obj, timestamp_us(value))
-                            for obj, fields, value in
-                            view.values("io.systemd.Manager.ActiveTimestamp")
-                            if fields.get("event") == "enter" and timestamp_us(value)]
-            boot.slowest.sort(key=lambda pair: pair[1])
-            boot.slowest = boot.slowest[-5:]
+        boot.kernel_start = boot_start(logs)
         if uptime_seconds:
             boot_realtime = taken - uptime_seconds
-            stamps = [boot.kernel_start, boot.graphical] + [t for _n, t in boot.slowest]
-            boot.clock_stepped = any(
-                stamp and not Collector._in_boot_window(stamp, boot_realtime, taken)
-                for stamp in stamps)
-            if boot.clock_stepped:
-                boot.slowest = [(name, stamp) for name, stamp in boot.slowest
-                                if Collector._in_boot_window(stamp, boot_realtime, taken)]
+            stamps = [stamp for stamp in (boot.kernel_start, boot.graphical) if stamp]
+            boot.clock_stepped = (not stamps or any(
+                not Collector._in_boot_window(stamp, boot_realtime, taken)
+                for stamp in stamps))
+        boot.slowest = slowest_units(units, boot, taken)
+        boot.steps = latest_units(units, boot, taken)
         return [boot]
 
 
