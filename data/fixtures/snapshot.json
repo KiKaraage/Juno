@@ -201,10 +201,11 @@
       "description": "System Logging Service",
       "n_restarts": 1,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132251.8,
+      "active_ts": 1795127990.3,
       "changes_last_hour": 2,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795127988.7
     },
     {
       "name": "systemd-udevd.service",
@@ -215,10 +216,11 @@
       "description": "Rule-based Manager for Device Events",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132259.4,
+      "active_ts": 1795127997.9,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795127989.0
     },
     {
       "name": "user@1000.service",
@@ -229,10 +231,11 @@
       "description": "User Manager for UID 1000",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132302.0,
+      "active_ts": 1795128040.5,
       "changes_last_hour": 4,
-      "flapping": true
+      "flapping": true,
+      "inactive_exit_ts": 1795128008.5
     },
     {
       "name": "tailscaled.service",
@@ -243,10 +246,11 @@
       "description": "Tailscale daemon",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132283.0,
+      "active_ts": 1795128021.5,
       "changes_last_hour": 3,
-      "flapping": true
+      "flapping": true,
+      "inactive_exit_ts": 1795127994.5
     },
     {
       "name": "graphical.target",
@@ -257,10 +261,11 @@
       "description": "Graphical Interface",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132305.0,
+      "active_ts": 1795128043.5,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795128036.5
     },
     {
       "name": "multi-user.target",
@@ -271,10 +276,11 @@
       "description": "Multi-User System",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132304.0,
+      "active_ts": 1795128042.5,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795128034.5
     },
     {
       "name": "dbus-org.freedesktop.systemd1.service",
@@ -285,10 +291,11 @@
       "description": "dbus-org.freedesktop.systemd1.service",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132253.4,
+      "active_ts": 1795127991.9,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795127989.5
     },
     {
       "name": "NetworkManager.service",
@@ -299,10 +306,11 @@
       "description": "Network Manager",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132272.0,
+      "active_ts": 1795128010.5,
       "changes_last_hour": 2,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795127992.0
     },
     {
       "name": "systemd-resolved.service",
@@ -313,10 +321,11 @@
       "description": "Network Name Resolution",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132254.9,
+      "active_ts": 1795127993.4,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795127991.0
     },
     {
       "name": "chronyd.service",
@@ -327,10 +336,11 @@
       "description": "NTP Client/Server",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132256.2,
+      "active_ts": 1795127994.7,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795127992.5
     },
     {
       "name": "sshd.service",
@@ -341,10 +351,11 @@
       "description": "OpenSSH server daemon",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132257.1,
+      "active_ts": 1795127995.6,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795127993.5
     },
     {
       "name": "firewalld.service",
@@ -355,10 +366,11 @@
       "description": "firewalld - dynamic firewall daemon",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132268.5,
+      "active_ts": 1795128007.0,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795127991.5
     },
     {
       "name": "auditd.service",
@@ -369,10 +381,11 @@
       "description": "Security Auditing Service",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132256.0,
+      "active_ts": 1795127994.5,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795127994.0
     },
     {
       "name": "auto-cpufreq.service",
@@ -383,10 +396,11 @@
       "description": "CPU frequency optimization (missing)",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132258.2,
+      "active_ts": 1795127996.7,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795127995.5
     },
     {
       "name": "systemd-backlight@leds:kbd_backlight.service",
@@ -397,10 +411,11 @@
       "description": "systemd-backlight@leds:kbd_backlight.service",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132253.1,
+      "active_ts": 1795127991.6,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795127990.7
     },
     {
       "name": "debug-shell.service",
@@ -411,10 +426,11 @@
       "description": "debug-shell.service",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132262.5,
+      "active_ts": 1795128001.0,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795128000.5
     },
     {
       "name": "app-flatpak-app.drey.Damask-799490385.scope",
@@ -425,10 +441,11 @@
       "description": "Flatpak: Damask",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132312.0,
+      "active_ts": 1795128050.5,
       "changes_last_hour": 3,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795128048.5
     },
     {
       "name": "app-flatpak-rocks.shy.VacuumTube-1680728480.scope",
@@ -439,10 +456,11 @@
       "description": "Flatpak: VacuumTube",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132347.5,
+      "active_ts": 1795128086.0,
       "changes_last_hour": 1,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795128083.5
     },
     {
       "name": "session-3.scope",
@@ -453,10 +471,11 @@
       "description": "Session 3 of user ki",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132301.0,
+      "active_ts": 1795128039.5,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795128028.5
     },
     {
       "name": "systemd-report-basic.service",
@@ -467,10 +486,11 @@
       "description": "systemd-report-basic.service",
       "n_restarts": 0,
       "status_errno": 0,
-      "state_change_ts": 1795149200.0,
-      "active_ts": 1795142100.0,
+      "state_change_ts": 1795132265.0,
+      "active_ts": 1795128003.5,
       "changes_last_hour": 0,
-      "flapping": false
+      "flapping": false,
+      "inactive_exit_ts": 1795128002.5
     }
   ],
   "logs": [
@@ -1028,21 +1048,41 @@
   "boots": [
     {
       "boot_id": "3f1c9a74-2e5b-4d08-8f6a-91b2c7e4d0a5",
-      "kernel_start": 1795127300.0,
+      "kernel_start": 1795127988.5,
       "graphical": 1795128050.0,
-      "finish_monotonic": 750000000.0,
+      "finish_monotonic": 61500000.0,
       "slowest": [
         [
+          "tailscaled.service",
+          3590255294.5,
+          3590255321.5
+        ],
+        [
+          "NetworkManager.service",
+          3590255292.0,
+          3590255310.5
+        ],
+        [
           "systemd-udevd.service",
-          1795127400.0
+          3590255289.0,
+          3590255297.9
+        ]
+      ],
+      "steps": [
+        [
+          "flatpak-portal.socket",
+          1795134286.0,
+          1795134286.2
         ],
         [
-          "network-online.target",
-          1795127800.0
+          "systemd-hostnamed.service",
+          1795136194.0,
+          1795136194.6
         ],
         [
-          "graphical.target",
-          1795128050.0
+          "systemd-timedated.service",
+          1795136988.0,
+          1795136988.4
         ]
       ]
     }
