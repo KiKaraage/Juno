@@ -433,7 +433,7 @@ class JunoWindow(AppWindow):
         page = next(p for p in PAGES if p.key == self.place)
         rows = []
         for key, label, glyph in page.filters:
-            rows.append(PanelRow(label, icon=glyph, current=self.filter == key,
+            rows.append(PanelRow(label, icon=glyph, current=self.query.filter == key,
                                  on_activate=lambda k=key: self._filter(k)))
         return panel_list(rows, label="Filter")
 

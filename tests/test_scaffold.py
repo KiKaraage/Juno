@@ -334,6 +334,13 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("if self.content_narrow:", shell)
         self.assertIn("more.extend((self._more_export(\"Export\"), copy))", shell)
 
+    def test_filter_panel_reads_the_query_filter(self):
+        shell = (ROOT / "juno/window.py").read_text()
+        # The panel marks the active row from the composed query; self.filter
+        # never existed and raised AttributeError when the bar opened.
+        self.assertIn("current=self.query.filter == key", shell)
+        self.assertNotIn("current=self.filter == key", shell)
+
     def test_pattern_filter_reuses_the_composed_query(self):
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn("def filter_pattern(self, pattern: LogPattern)", shell)
