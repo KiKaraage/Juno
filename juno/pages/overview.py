@@ -348,7 +348,10 @@ class OverviewPage(Page):
                 duration = info.time_to_graphical
                 if duration is not None:
                     rows.append(("Time to graphical", format_count(duration)))
-            for name, start, finish in info.slowest[:4]:
+            for row in info.slowest[:4]:
+                if len(row) != 3:
+                    continue
+                name, start, finish = row
                 rows.append((name, "%s, from %s after boot start"
                              % (format_count(finish - start),
                                 format_count(start))))
@@ -370,9 +373,9 @@ class OverviewPage(Page):
                        "never affect boot duration.", "caption",
                        muted=True, wrap=True)
         section.append(caption)
-        rows = [(name, "%s after boot start" % format_count(finish))
-                for name, _start, finish in snapshot.boots[0].steps[:4]] \
-            if snapshot.boots else []
+        steps = snapshot.boots[0].steps if snapshot.boots else []
+        rows = [(row[0], "%s after boot start" % format_count(row[2]))
+                for row in steps[:4] if len(row) == 3]
         if rows:
             section.append(fact_table(rows))
         else:

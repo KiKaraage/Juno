@@ -851,8 +851,9 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
     boots = []
     for item in data.get("boots") or []:
         item = dict(item)
-        for key in ("slowest", "steps"):
-            item[key] = [tuple(x) for x in item.get(key, [])]
+        for key, width in (("slowest", 3), ("steps", 3)):
+            item[key] = [tuple(row) for row in item.get(key, [])
+                         if isinstance(row, (list, tuple)) and len(row) == width]
         allowed = {f.name for f in fields(BootInfo)}
         boots.append(BootInfo(**{k: v for k, v in item.items() if k in allowed}))
     return Snapshot(

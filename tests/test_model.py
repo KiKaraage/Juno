@@ -161,6 +161,23 @@ class BootInfoTests(unittest.TestCase):
         self.assertIsNone(boot.boot_window(1_795_124_900.0))
 
 
+class LegacyBootCacheTests(unittest.TestCase):
+    def test_two_value_slowest_rows_from_an_old_cache_are_dropped(self):
+        snapshot = snapshot_from_dict({"boots": [{
+            "boot_id": "boot-a",
+            "slowest": [["flatpak-portal.service", 1_795_871_046.0],
+                        ["tailscaled.service", 10.0, 40.0]],
+            "steps": [["systemd-hostnamed.service", 1.0, 2.0]],
+        }]})
+        self.assertEqual(snapshot.boots[0].slowest, [("tailscaled.service", 10.0, 40.0)])
+        self.assertEqual(snapshot.boots[0].steps,
+                         [("systemd-hostnamed.service", 1.0, 2.0)])
+
+    def test_missing_rows_stay_empty(self):
+        snapshot = snapshot_from_dict({"boots": [{"boot_id": "boot-a"}]})
+        self.assertEqual((snapshot.boots[0].slowest, snapshot.boots[0].steps), ([], []))
+
+
 class BootStartTests(unittest.TestCase):
     def test_earliest_stamp_is_the_boot_start(self):
         logs = [LogEntry(t=1_700_000_030.0, unit="a", priority=6, message="a"),

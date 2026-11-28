@@ -119,7 +119,8 @@ class ScaffoldTests(unittest.TestCase):
 
     def test_overview_boot_ranks_units_by_activation_duration(self):
         source = (ROOT / "juno/pages/overview.py").read_text()
-        self.assertIn("for name, start, finish in info.slowest[:4]", source)
+        self.assertIn("for row in info.slowest[:4]", source)
+        self.assertIn("if len(row) != 3:", source)
         self.assertIn("format_count(finish - start)", source)
         self.assertIn("format_count(start)", source)
         self.assertIn("format_count(duration)", source)
