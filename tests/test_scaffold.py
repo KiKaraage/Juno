@@ -396,7 +396,7 @@ class ScaffoldTests(unittest.TestCase):
         timeline = (ROOT / "juno/pages/log_timeline.py").read_text()
         self.assertIn("REPEATED_FIELDS", timeline)
         self.assertIn('("PID", fields["_PID"])', timeline)
-        self.assertIn('("Seqnum ID", fields["__SEQNUM_ID"])', timeline)
+        self.assertIn('("Sequence Number ID", fields["__SEQNUM_ID"])', timeline)
 
     def test_stable_grouping_key_is_visible_in_details(self):
         source = (ROOT / "juno/pages/logs.py").read_text()

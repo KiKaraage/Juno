@@ -194,7 +194,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | item | A selectable thing with a kind, key, title, subtitle, meta and status (`juno/widgets.py:26`). Activating its row opens a detail page with this item as subject; the row keeps no persistent selection. |
 | `select_list` | The helper that builds a reused `Gtk.ListBox` inside an `Inset` well. |
 | `facts` | The fact strip used in detail pages and cards: one narrow name column sized to the strip's longest name, and values that take the remaining width; stacks name over value when narrow (`juno/widgets.py:274`). |
-| registered field | A captured journal field the detail page presents under its own name, such as PID, Seqnum and Seqnum ID, instead of the raw key. The captured-fields card does not repeat a registered field (`juno/pages/log_timeline.py`). |
+| registered field | A captured journal field the detail page presents under its own name, such as PID, Sequence Number and Sequence Number ID, instead of the raw key. The captured-fields card does not repeat a registered field (`juno/pages/log_timeline.py`). |
 | leader | One leaderboard row: label, proportional track and formatted value (`juno/widgets.py:113`). |
 | query / filter | The free-text search and the per-place filter key that narrow what a place shows. |
 | render key | The tuple of place, query, tier, active subpage and detail subject. With `visible_equal()` it lets Juno skip a render when nothing visible changed. |

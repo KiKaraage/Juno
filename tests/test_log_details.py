@@ -25,19 +25,19 @@ class SummaryFactsTests(unittest.TestCase):
                                  "__SEQNUM_ID": "aa93"})
         rows = dict(summary_facts(entry))
         self.assertEqual(rows["PID"], "1")
-        self.assertEqual(rows["Seqnum"], "7")
-        self.assertEqual(rows["Seqnum ID"], "aa93")
+        self.assertEqual(rows["Sequence Number"], "7")
+        self.assertEqual(rows["Sequence Number ID"], "aa93")
         self.assertEqual(list(rows), ["Time", "Level", "Unit", "User unit",
                                       "Identifier", "PID", "Boot ID", "Cursor",
-                                      "Seqnum", "Seqnum ID"])
+                                      "Sequence Number", "Sequence Number ID"])
 
     def test_uncaptured_registered_fields_get_no_row(self):
         entry = LogEntry(t=100.0, unit="tag", priority=6, message="m",
                          fields={"SOURCE_FILE": "messages"})
         rows = dict(summary_facts(entry))
         self.assertNotIn("PID", rows)
-        self.assertNotIn("Seqnum", rows)
-        self.assertNotIn("Seqnum ID", rows)
+        self.assertNotIn("Sequence Number", rows)
+        self.assertNotIn("Sequence Number ID", rows)
         self.assertIn("Time", rows)
 
 

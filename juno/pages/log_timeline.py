@@ -61,9 +61,9 @@ def summary_facts(entry: LogEntry) -> list[tuple[str, object]]:
         rows.append(("PID", fields["_PID"]))
     rows.extend((("Boot ID", entry.boot_id), ("Cursor", entry.cursor)))
     if fields.get("__SEQNUM"):
-        rows.append(("Seqnum", fields["__SEQNUM"]))
+        rows.append(("Sequence Number", fields["__SEQNUM"]))
     if fields.get("__SEQNUM_ID"):
-        rows.append(("Seqnum ID", fields["__SEQNUM_ID"]))
+        rows.append(("Sequence Number ID", fields["__SEQNUM_ID"]))
     return rows
 
 
