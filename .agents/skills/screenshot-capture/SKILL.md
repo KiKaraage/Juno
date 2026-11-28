@@ -53,6 +53,20 @@ Do not report a panel as visually verified from an offscreen capture. Inspect th
 
 Check the output directory before blaming the hook, since `save_to_png` fails silently without it.
 
+## One data source per capture
+
+A harness that collects its own snapshot silently overrides the running app's data. The harness called `collect_via_helper()` before `app.main()`; the real window then collected again on its first refresh, so every PNG showed the app's live rows while the harness believed it had pinned something. Only the log source order differed, and that turned out to be the bug being fixed, so the captures were both plausible and wrong.
+
+- Keep the app's data as the only source. Let the real window open on the snapshot it collects itself; never collect in the harness and then start the app on top.
+- To force fixtures, pre-empt the helper (raise `RuntimeError` from `window_module.collect_via_helper`) and seed a snapshot with a distinct app id, for example `io.github.kikaraage.Juno.shot`, so the helper's own call cannot replace it.
+- Check which data reached the window: the heading count and the first row's time must match what you meant to show. A seeded three-record snapshot must show three rows.
+
+## Inside the Flatpak sandbox
+
+- `/tmp` is private to the sandbox: `/tmp/opencode/...` exists on the host but not inside, so `os.access(dir, W_OK)` is false and `save_to_png` silently writes nothing. Write the PNG and read the harness from a `--filesystem=home` path such as `~`.
+- The host helper refuses callers whose process has no `/.flatpak-info`, so a capture that needs live data must run with `flatpak run`. A plain `python3` in a private bus gets `JunoHost1.Refused ... /.flatpak-info`.
+- `--command=python3` skips Juno's `GApplication`. For a harness that builds its own window, construct a separate `Adw.Application(application_id="io.github.kikaraage.Juno", flags=Gio.ApplicationFlags.NON_UNIQUE)`; the id is what the helper authenticates. `application_id=None` raises `Unable to register the application ... NameHasNoOwner` and the window never opens.
+
 ## Verify
 
 `ls -l` the PNG and compare `md5sum` with the previous capture to know the render is fresh. Read the image and check the specific thing you changed, not just that a file exists. For colour or corner inspection, hand the image to `ffmpeg-ui-pixel-check`.
