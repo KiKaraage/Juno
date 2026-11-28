@@ -33,6 +33,46 @@ def load_more_window(shown: int) -> ReadWindow:
     return ReadWindow(limit=max(1, shown))
 
 
+# Captured fields the summary card presents under a registered name, so the
+# captured-fields card does not repeat them. The seqnum pair and the boot
+# metadata ride along on every journal read even though the field allow-list
+# does not name them.
+REPEATED_FIELDS = ("_SYSTEMD_UNIT", "_SYSTEMD_USER_UNIT", "USER_UNIT",
+                   "SYSLOG_IDENTIFIER", "_BOOT_ID", "__CURSOR",
+                   "_PID", "__SEQNUM", "__SEQNUM_ID")
+
+
+def summary_facts(entry: LogEntry) -> list[tuple[str, object]]:
+    """The record's registered facts, in reading order.
+
+    A captured field the page registers (the PID or a seqnum) becomes a
+    named row; when the source did not capture it, no row appears, because
+    a dash would claim a value the source never supplied.
+    """
+    fields = entry.fields
+    rows: list[tuple[str, object]] = [
+        ("Time", format_full_time(entry.t)),
+        ("Level", entry.level),
+        ("Unit", entry.unit),
+        ("User unit", entry.user_unit),
+        ("Identifier", entry.identifier),
+    ]
+    if fields.get("_PID"):
+        rows.append(("PID", fields["_PID"]))
+    rows.extend((("Boot ID", entry.boot_id), ("Cursor", entry.cursor)))
+    if fields.get("__SEQNUM"):
+        rows.append(("Seqnum", fields["__SEQNUM"]))
+    if fields.get("__SEQNUM_ID"):
+        rows.append(("Seqnum ID", fields["__SEQNUM_ID"]))
+    return rows
+
+
+def captured_fields(entry: LogEntry) -> list[tuple[str, str]]:
+    """The captured fields without the ones the summary card already shows."""
+    return [(name, value) for name, value in sorted(entry.fields.items())
+            if name not in REPEATED_FIELDS]
+
+
 def _column_label(value: str, width: int) -> "Gtk.Widget":
     label = text(value, "caption", muted=True)
     label.set_size_request(width, -1)
@@ -190,15 +230,7 @@ class LogsTimelinePage(Page):
             body.append(text("This record is no longer in the read window.",
                              "body", muted=True))
             return body
-        body.append(Card(child=facts([
-            ("Time", format_full_time(entry.t)),
-            ("Level", entry.level),
-            ("Unit", entry.unit),
-            ("User unit", entry.user_unit),
-            ("Identifier", entry.identifier),
-            ("Boot ID", entry.boot_id),
-            ("Cursor", entry.cursor),
-        ])))
+        body.append(Card(child=facts(summary_facts(entry))))
         labels = classify_entry(entry)
         if labels:
             body.append(Card(child=facts([
@@ -206,8 +238,9 @@ class LogsTimelinePage(Page):
                  "%s · %s" % (item.label, classification_method_label(item.method)))
                 for item in labels
             ])))
-        if entry.fields:
-            body.append(Card(child=facts(sorted(entry.fields.items()))))
+        captured = captured_fields(entry)
+        if captured:
+            body.append(Card(child=facts(captured)))
         body.append(Disclosure(
             "Raw record", content=text(entry_copy_text(entry), "caption", wrap=True)))
         return body

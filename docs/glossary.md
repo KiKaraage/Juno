@@ -56,7 +56,7 @@ Each entry gives a plain meaning and, where useful, the file where the term is d
 | `EmptyState`, `ListEmptyState` | An explanatory empty panel and the short version used inside a list. |
 | `Card` | A padded block for a section of Juno content. |
 | `Inset` | A recessed well. `Inset(padding="list")` groups rows without divider lines. |
-| `TwoColumnInset` | A fact grid that can collapse to one column when narrow. It is for facts, not for cards. |
+| `TwoColumnInset` | A fact grid that can collapse to one column when narrow. Juno no longer builds fact strips on it: runtime 44 gives both of its slots exactly half the width, so `facts()` composes rows on a plain `Inset` instead. |
 | `Selection` | Applies LumaUI's selection look to a `Gtk.ListBox`. Never draw a selection colour by hand. |
 | `CountBadge`, `StatusPill` | A count and a status word with a tone. |
 | `ProgressLine` | The single progress look. Its `label=` is accessibility text, not visible text. |
@@ -159,7 +159,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | `__REALTIME_TIMESTAMP` | Wall-clock time in microseconds since the epoch. |
 | priority | Syslog severity from 0 (emergency) to 7 (debug). Priority 3 or lower counts as an error in Juno. |
 | `MESSAGE_ID` | A stable identifier for a message type when the emitter supplies one. Juno's primary grouping key; without it, grouping falls back to the template text and says so in details. |
-| field allow-list | The explicit `JOURNAL_FIELDS` list passed with `--output-fields=`. It bounds how much the journal returns. |
+| field allow-list | The explicit `JOURNAL_FIELDS` list passed with `--output-fields=`. It bounds how much the journal returns. The `__` metadata fields (cursor, seqnum pair, timestamps) and `_BOOT_ID` ride along on every read whether listed or not, which is why they appear on records the list does not name. |
 | journal tail | A bounded recent read using `-n` plus a byte budget. Juno samples the tail instead of reading a whole boot. |
 | `--after-cursor` | Reads only entries newer than a stored cursor. This is how an incremental refresh avoids rereading history. |
 | log file provider | `log_files()` reads windowed tails of `*.log` files. It is the fallback log source, read only when the journal is unreadable or when `JUNO_USE_JOURNAL=0` asks for it. |
@@ -193,7 +193,8 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | sidebar foot | Search, filters and Refresh for the current place. |
 | item | A selectable thing with a kind, key, title, subtitle, meta and status (`juno/widgets.py:26`). Activating its row opens a detail page with this item as subject; the row keeps no persistent selection. |
 | `select_list` | The helper that builds a reused `Gtk.ListBox` inside an `Inset` well. |
-| `facts` | The two-column fact grid used in detail pages and cards. |
+| `facts` | The fact strip used in detail pages and cards: one narrow name column sized to the strip's longest name, and values that take the remaining width; stacks name over value when narrow (`juno/widgets.py:274`). |
+| registered field | A captured journal field the detail page presents under its own name, such as PID, Seqnum and Seqnum ID, instead of the raw key. The captured-fields card does not repeat a registered field (`juno/pages/log_timeline.py`). |
 | leader | One leaderboard row: label, proportional track and formatted value (`juno/widgets.py:113`). |
 | query / filter | The free-text search and the per-place filter key that narrow what a place shows. |
 | render key | The tuple of place, query, tier, active subpage and detail subject. With `visible_equal()` it lets Juno skip a render when nothing visible changed. |

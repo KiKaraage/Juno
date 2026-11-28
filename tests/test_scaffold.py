@@ -372,6 +372,23 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("def classify_entry(entry: LogEntry)", source)
         self.assertIn("Security events come from captured fields", source)
 
+    def test_fact_strip_gives_values_the_remaining_width(self):
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("def facts(pairs: Sequence[tuple[str, object]]) -> Inset:",
+                      widgets)
+        self.assertNotIn("TwoColumnInset()", widgets)
+        self.assertIn("Gtk.Grid(column_spacing=10, row_spacing=4)", widgets)
+        # Gtk.Grid.attach() takes child, column, row, width and height; the
+        # four-argument form raises TypeError and leaves the detail page empty.
+        self.assertIn("grid.attach(name_label, 0, index, 1, 1)", widgets)
+        self.assertIn("grid.attach(_fact_value(value), 1, index, 1, 1)", widgets)
+
+    def test_entry_details_register_pid_and_seqnums(self):
+        timeline = (ROOT / "juno/pages/log_timeline.py").read_text()
+        self.assertIn("REPEATED_FIELDS", timeline)
+        self.assertIn('("PID", fields["_PID"])', timeline)
+        self.assertIn('("Seqnum ID", fields["__SEQNUM_ID"])', timeline)
+
     def test_stable_grouping_key_is_visible_in_details(self):
         source = (ROOT / "juno/pages/logs.py").read_text()
         self.assertIn('("Grouped by", "MESSAGE_ID" if stable', source)

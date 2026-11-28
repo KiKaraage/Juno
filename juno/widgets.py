@@ -19,7 +19,7 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 from luma_appkit import (  # noqa: E402
     Card, CountBadge, Inset, ListEmptyState, PageHeader, Selection, StatusPill,
-    TwoColumnInset, TypeLabel, apply_type, lumaui_icon,
+    TypeLabel, apply_type, lumaui_icon,
 )
 
 from .navigation import move_index
@@ -271,20 +271,42 @@ def card_grid(bodies: Sequence[Gtk.Widget], *, columns: int | None = None) -> Gt
     return grid
 
 
-def facts(pairs: Sequence[tuple[str, object]]) -> TwoColumnInset:
-    """A two-column fact grid; collapses to one column when space is tight."""
-    inset = TwoColumnInset()
-    narrow = is_narrow()
-    if narrow:
-        inset.set_columns(1)
-    for name, value in pairs:
+def facts(pairs: Sequence[tuple[str, object]]) -> Inset:
+    """A fact well: names hold one narrow column, values take the rest.
+
+    TwoColumnInset hands both of its slots half the width, so short names
+    left dead space while long values cramped into the other half. A name
+    here is as wide as the strip's longest name and its value takes every
+    remaining pixel; the narrow tier stacks each name over its value.
+    """
+    inset = Inset(padding="list")
+    if is_narrow():
+        for name, value in pairs:
+            stack = column(2)
+            stack.append(text(name, "label", muted=True))
+            stack.append(_fact_value(value))
+            inset.append(stack)
+        return inset
+    grid = Gtk.Grid(column_spacing=10, row_spacing=4)
+    for index, (name, value) in enumerate(pairs):
         name_label = text(name, "label", muted=True)
-        name_label.label.set_size_request(112 if narrow else 132, -1)
-        inset.append(name_label)
-        # Wrapping keeps the minimum width down to the longest word; long
-        # host/OS strings then reflow instead of widening the whole island.
-        inset.append(text(_display(value), "body", wrap=True))
+        # A name keeps its whole text as the column minimum: ellipsizing it
+        # would let the column shrink under the longest name and truncate it.
+        name_label.label.set_ellipsize(Pango.EllipsizeMode.NONE)
+        name_label.set_valign(Gtk.Align.START)
+        grid.attach(name_label, 0, index, 1, 1)
+        grid.attach(_fact_value(value), 1, index, 1, 1)
+    inset.append(grid)
     return inset
+
+
+def _fact_value(value: object) -> TypeLabel:
+    # Wrapping keeps the minimum width down to the longest word; long
+    # host/OS strings then reflow instead of widening the whole island.
+    value_label = text(_display(value), "body", wrap=True)
+    value_label.set_hexpand(True)
+    value_label.set_valign(Gtk.Align.START)
+    return value_label
 
 
 def fact_table(pairs: Sequence[tuple[str, object]], *, name_width: int = 132) -> Gtk.Box:
