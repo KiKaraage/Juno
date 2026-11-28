@@ -108,7 +108,7 @@ class JunoWindow(AppWindow):
         self.place = PAGES[0].key
         self.trail = NavigationTrail(
             Place(self.place, PAGES[0].title), on_change=self._trail_changed)
-        self.selected: Item | None = None
+        self.detail_item: Item | None = None
         self._drill_return: tuple[str, Item | None, str, str] | None = None
         self.metric_page: str | None = None
         self.detail_page: tuple[str, str] | None = None
@@ -250,7 +250,8 @@ class JunoWindow(AppWindow):
     def _render(self, *, refresh: bool = False) -> None:
         key = (self.place, self.query, self._drawn_tier, self.metric_page,
                self.detail_page,
-               (self.selected.kind, self.selected.key) if self.selected else None)
+               ((self.detail_item.kind, self.detail_item.key)
+                if self.detail_item else None))
         if (refresh and key == self._render_key and
                 self.snapshot.visible_equal(self._rendered_snapshot, scope=self.place)):
             return  # nothing the active place can show changed; touch no widgets
@@ -266,7 +267,7 @@ class JunoWindow(AppWindow):
         self._sidebar()
         page = next(p for p in PAGES if p.key == self.place)
         content = (self._detail_view(page) if self.detail_page else
-                   page.render(self.snapshot, self.query, self.selected))
+                   page.render(self.snapshot, self.query))
         self._tune_margins(content)
         self.clamps[self.place].set_child(content)
         self.stack.set_visible_child_name(self.place)
@@ -313,17 +314,16 @@ class JunoWindow(AppWindow):
             self.foot.entry.set_text(self.query.text)
 
     def _detail_view(self, page: Page) -> Gtk.Widget:
-        """The in-island detail page shared by every place on the phone tier."""
-        subtitle, actions = page.header(self.snapshot, self.selected)
+        """The one in-island detail page, used by every place on every tier."""
+        subtitle, actions = page.header(self.snapshot, self.detail_item)
         view = column(14)
-        view.append(page_header(self.trail, subtitle=subtitle, actions=actions,
-                                active=self.selected is not None))
-        view.append(self.detail_body(page))
+        view.append(page_header(self.trail, subtitle=subtitle, actions=actions))
+        view.append(self._detail_body(page))
         return view
 
-    def detail_body(self, page: Page) -> Gtk.Widget:
-        """Facts or an honest state for the selection, shared by the pane and phone page."""
-        if self.selected is None:
+    def _detail_body(self, page: Page) -> Gtk.Widget:
+        """Facts or an honest state for this page's subject."""
+        if self.detail_item is None:
             return TypeLabel("Nothing selected", role="body")
         if self.detail_lookup == "loading":
             return ListEmptyState("Looking up details…")
@@ -333,7 +333,7 @@ class JunoWindow(AppWindow):
                 self.detail_error or "The source did not answer in time.",
                 lumaui_icon("circle-alert"),
                 primary=("Retry", self.retry_details), compact=True)
-        return page.details(self.snapshot, self.selected)
+        return page.details(self.snapshot, self.detail_item)
 
     def _pause_action(self) -> BarAction:
         if self.poll.paused:
@@ -341,7 +341,7 @@ class JunoWindow(AppWindow):
         return BarAction("pause", "Pause", on_activate=self._toggle_pause)
 
     def _chip_tooltip(self, chip: BarChip, label: str, *,
-                      dismiss_label: str = "Clear selection") -> None:
+                      dismiss_label: str = "Clear") -> None:
         for widget in descendants(self.center):
             if getattr(widget, "bar_item", None) is chip:
                 widget.set_tooltip_text(label)
@@ -358,61 +358,31 @@ class JunoWindow(AppWindow):
                          on_activate=lambda: self.center.grow("export", self._export_panel))
 
     def _bar(self) -> None:
+        """The bar is about the place, never about the detail page's subject."""
         more: list[object] = [BarAction("search", "Search", on_activate=self._open_search)]
-        chip: BarChip | None = None
         filter_chip: BarChip | None = None
         if self.query.predicates:
             filter_chip = BarChip(predicate_label(self.query), icon="list-filter",
                                   on_dismiss=self.clear_predicates)
-        if self.selected is not None:
-            # With a selection, the bar is about that item. Everything about
-            # the place instead moves under ⋯.
-            chip = BarChip(self.selected.title, on_dismiss=self.deselect)
-            actions = [
-                chip,
-                self._pause_action(),
-                BarAction("copy", "Copy details", on_activate=self.copy_details,
-                          primary=True),
-            ]
-            if self.content_narrow:
-                more.append(self._more_export("Export snapshot"))
-            else:
-                actions.append(BarAction("download", "Export snapshot", key="export",
-                                         panel=self._export_panel))
-            if self.selected.kind == "pattern":
-                actions.append(BarAction(
-                    "list", "View entries", on_activate=self.show_pattern_entries))
-            if self.selected.kind in ("unit", "app"):
-                actions.append(BarAction(
-                    "file-text", "Show logs", on_activate=self.show_logs_for_selection))
-            if self.selected.kind == "entry" and self._entry_unit_available():
-                actions.append(BarAction(
-                    "server", "Unit details", on_activate=self.show_unit_for_entry))
-            more.extend((
-                BarAction("refresh-cw", "Refresh",
-                          on_activate=lambda: self.refresh(force=True)),
-                BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
+        actions = [
+            BarAction("refresh-cw", "Refresh",
+                      on_activate=lambda: self.refresh(force=True), primary=True),
+            BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
+        ]
+        if self.place in ("logs-timeline", "logs"):
+            actions.extend((
+                BarAction("clock", "Range", key="range", panel=self._range_panel),
+                BarAction("cpu", "Boot", key="boot", panel=self._boot_panel),
             ))
+        copy = BarAction("copy", "Copy summary", on_activate=self.copy)
+        if self.content_narrow:
+            more.extend((self._more_export("Export"), copy))
         else:
-            actions = [
-                BarAction("refresh-cw", "Refresh",
-                          on_activate=lambda: self.refresh(force=True), primary=True),
-                BarAction("list-filter", "Filter", key="filter", panel=self._filter_panel),
-            ]
-            if self.place in ("logs-timeline", "logs"):
-                actions.extend((
-                    BarAction("clock", "Range", key="range", panel=self._range_panel),
-                    BarAction("cpu", "Boot", key="boot", panel=self._boot_panel),
-                ))
-            copy = BarAction("copy", "Copy summary", on_activate=self.copy)
-            if self.content_narrow:
-                more.extend((self._more_export("Export"), copy))
-            else:
-                actions.extend((
-                    BarAction("download", "Export", key="export", panel=self._export_panel),
-                    copy,
-                ))
-            actions.append(self._pause_action())
+            actions.extend((
+                BarAction("download", "Export", key="export", panel=self._export_panel),
+                copy,
+            ))
+        actions.append(self._pause_action())
         if self._drill_return is not None:
             title = next((p.title for p in PAGES
                           if p.key == self._drill_return[0]), "Back")
@@ -421,8 +391,6 @@ class JunoWindow(AppWindow):
         if filter_chip is not None:
             actions.insert(0, filter_chip)
         self.center.show_bar(actions, more=tuple(more))
-        if chip is not None:
-            self._chip_tooltip(chip, self.selected.title)
         if filter_chip is not None:
             self._chip_tooltip(filter_chip, predicate_label(self.query),
                                dismiss_label="Clear filter")
@@ -485,6 +453,9 @@ class JunoWindow(AppWindow):
     def _trail_changed(self, place: Place, _direction: str) -> None:
         self.metric_page = place.subject if place.view == "metric" else None
         self.detail_page = place.subject if place.view == "detail" else None
+        if self.detail_page is None:
+            self.detail_item = None
+            self._clear_lookup()
         self._render()
 
     def open_metric_page(self, key: str) -> None:
@@ -533,7 +504,7 @@ class JunoWindow(AppWindow):
         self.metric_page = None
         self.detail_page = None
         self.trail.start(Place(key, next(p.title for p in PAGES if p.key == key)))
-        self.selected = None
+        self.detail_item = None
         self._cancel_refresh()
         self._clear_lookup()
         if changed:
@@ -557,12 +528,6 @@ class JunoWindow(AppWindow):
             progress.finish()
             self._lookup_progress = None
 
-    def _entry_unit_available(self) -> bool:
-        item = self.selected
-        return bool(item is not None and item.kind == "entry" and
-                    unit_for_entry(find_entry(self.snapshot.logs, item.key),
-                                   self.snapshot.units))
-
     def _item_resolvable(self, item: Item) -> bool:
         """Whether the current snapshot holds the record this item points at."""
         snap = self.snapshot
@@ -577,13 +542,13 @@ class JunoWindow(AppWindow):
             return any(s.name == item.key for s in snap.sources)
         return True
 
-    def select(self, item: Item) -> None:
-        self.selected = item
+    def open_detail(self, item: Item) -> None:
+        """Open one detail page for the item, on every tier."""
+        self.detail_item = item
         self._clear_lookup()
         if isinstance(item.data, LogPattern):
             self.query = self._pattern_query(item.data)
-        if self.phone:
-            self.trail.open(Place("detail", item.title, (item.kind, item.key)))
+        self.trail.open(Place("detail", item.title, (item.kind, item.key)))
         if self._item_resolvable(item):
             self._render()
         else:
@@ -591,30 +556,17 @@ class JunoWindow(AppWindow):
 
     def _start_lookup(self) -> None:
         """A missing record triggers a real fetch with a visible progress state."""
-        if self.selected is None:
+        if self.detail_item is None:
             return
         self.detail_lookup = "loading"
         self.detail_error = ""
         self._render()
         self._lookup_progress = Toast.progress(
-            self.host, "Looking up details", count=self.selected.title)
+            self.host, "Looking up details", count=self.detail_item.title)
         self.refresh(lookup=True, force=True)
 
     def retry_details(self) -> None:
         self._start_lookup()
-
-    def deselect(self) -> None:
-        previous = self.selected
-        self.selected = None
-        self._clear_lookup()
-        if (previous is not None and isinstance(previous.data, LogPattern) and
-                (self.query.predicate("template") is not None or
-                 self.query.predicate("message_id") is not None)):
-            self.query = self.query.without_predicates(
-                "template", "message_id", "unit")
-        if self.detail_page is not None and self.trail.back():
-            return
-        self._render()
 
     def _search(self, value: str) -> None:
         self.query = self.query.with_text(value)
@@ -649,7 +601,7 @@ class JunoWindow(AppWindow):
 
     def show_pattern_entries(self) -> None:
         """Jump from the grouped card to the raw records of that pattern."""
-        item = self.selected
+        item = self.detail_item
         if item is None or item.kind != "pattern":
             return
         pattern = (item.data if isinstance(item.data, LogPattern) else
@@ -664,7 +616,7 @@ class JunoWindow(AppWindow):
                  select: Item | None = None) -> None:
         """Switch place with one active predicate and a way back to the origin."""
         if self._drill_return is None:
-            self._drill_return = (self.place, self.selected,
+            self._drill_return = (self.place, self.detail_item,
                                   self.query.text, self.query.filter)
         self.query = self.query.without_predicates(
             "unit", "template", "message_id", "identifier").with_text("").with_filter("all")
@@ -674,10 +626,10 @@ class JunoWindow(AppWindow):
         self._note_activity()
         self.show_place(key)
         if select is not None:
-            self.select(select)
+            self.open_detail(select)
 
     def back_from_drill(self) -> None:
-        """Return to the place and selection the drill-down started from."""
+        """Return to the place and detail subject the drill-down started from."""
         if self._drill_return is None:
             return
         key, item, text, filter_key = self._drill_return
@@ -688,11 +640,11 @@ class JunoWindow(AppWindow):
         self._note_activity()
         self.show_place(key)
         if item is not None:
-            self.select(item)
+            self.open_detail(item)
 
     def show_logs_for_selection(self) -> None:
-        """Carry a selected unit or app into Logs Timeline as a unit predicate."""
-        item = self.selected
+        """Carry the unit or app on this page into Logs Timeline as a predicate."""
+        item = self.detail_item
         if item is None:
             return
         if item.kind == "unit":
@@ -713,7 +665,7 @@ class JunoWindow(AppWindow):
 
     def show_unit_for_entry(self) -> None:
         """Carry a log entry back to the unit that actually emitted it."""
-        item = self.selected
+        item = self.detail_item
         if item is None or item.kind != "entry":
             return
         unit = unit_for_entry(find_entry(self.snapshot.logs, item.key),
@@ -839,16 +791,17 @@ class JunoWindow(AppWindow):
         self.raw_snapshot = result
         self.snapshot = scope_snapshot(result, self.query)
         if lookup:
-            if self.selected is not None:
-                if self._item_resolvable(self.selected):
+            if self.detail_item is not None:
+                if self._item_resolvable(self.detail_item):
                     self.detail_lookup = "idle"
                     self.detail_error = ""
                 else:
                     self.detail_lookup = "error"
                     self.detail_error = "No matching record in the available sources."
             self._finish_lookup_progress()
-        elif self.selected and not self._still_present():
-            self.selected = None
+        elif self.detail_item and not self._still_present():
+            self.detail_item = None
+            self._clear_lookup()
             if self.detail_page is not None:
                 self.trail.back()
         changed = not before.visible_equal(self.snapshot, scope=self.place)
@@ -882,7 +835,7 @@ class JunoWindow(AppWindow):
 
     def _still_present(self) -> bool:
         page = next(p for p in PAGES if p.key == self.place)
-        return any(item.key == self.selected.key for item in
+        return any(item.key == self.detail_item.key for item in
                    page.items(self.snapshot))
 
     def export(self) -> None:
@@ -905,7 +858,7 @@ class JunoWindow(AppWindow):
         Toast.show(self.host, "Health details copied", kind="copied")
 
     def copy_details(self) -> None:
-        item = self.selected
+        item = self.detail_item
         if item is None:
             return
         if item.kind == "entry":
