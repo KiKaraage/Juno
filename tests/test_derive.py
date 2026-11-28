@@ -11,9 +11,10 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, app_predicates,  # noqa: E402
                          build_connectivity, build_patterns, build_security,
                          build_timeline, classify_entry, classify_units, entry_matches, extract_after,
-                         field_values, lifecycle_bucket, merge_network, pattern_occurrences,
-                         pattern_identity, stable_message_id, started_in_boot,
-                         template_of, unit_for_entry, unit_predicates)
+                         field_values, latest_units, lifecycle_bucket, merge_network,
+                         pattern_occurrences, pattern_identity, slowest_units,
+                         stable_message_id, started_in_boot, template_of,
+                         unit_for_entry, unit_predicates)
 from juno.model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, LogEntry,  # noqa: E402
                         Connectivity, LogPattern, NetworkInfo, Query, Unit,
                         entry_identity, find_entry, merge_logs)
@@ -105,6 +106,52 @@ class BootScopeTests(unittest.TestCase):
         apps = [AppFootprint("new", started=120.0)]
         self.assertEqual(started_in_boot(apps, [], "boot-a"), [])
         self.assertEqual(started_in_boot(apps, [BootInfo("boot-a")], "boot-a"), [])
+
+
+class BootUnitRankingTests(unittest.TestCase):
+    boot = BootInfo("boot-a", kernel_start=100.0, graphical=150.0)
+    now = 1000.0
+
+    def unit(self, name, exit_ts, active_ts, *, state="active", scope="system"):
+        return Unit(name=name, scope=scope, active_state=state,
+                    inactive_exit_ts=exit_ts, active_ts=active_ts)
+
+    def test_slowest_is_ranked_by_activation_duration_not_recency(self):
+        units = [
+            self.unit("late.socket", 148.0, 149.0),
+            self.unit("fstrim.service", 101.0, 140.0),
+            self.unit("udevd.service", 100.5, 110.0),
+        ]
+        ranked = slowest_units(units, self.boot, self.now)
+        self.assertEqual([name for name, _s, _f in ranked],
+                         ["fstrim.service", "udevd.service", "late.socket"])
+        self.assertEqual(ranked[0][1:], (1.0, 40.0))
+
+    def test_span_starts_when_the_unit_started_not_at_boot(self):
+        units = [self.unit("slow.service", 130.0, 145.0)]
+        self.assertEqual(slowest_units(units, self.boot, self.now)[0][1:],
+                         (30.0, 45.0))
+
+    def test_units_after_graphical_finish_never_rank_as_slow(self):
+        units = [self.unit("hostnamed.service", 151.0, 152.0)]
+        self.assertEqual(slowest_units(units, self.boot, self.now), [])
+        self.assertEqual([name for name, _s, _f in latest_units(units, self.boot,
+                                                                self.now)],
+                         ["hostnamed.service"])
+
+    def test_only_active_system_units_with_a_span_are_ranked(self):
+        units = [
+            self.unit("glow.service", 110.0, 120.0, state="failed"),
+            self.unit("app-flatpak-x.scope", 110.0, 120.0, scope="user"),
+            self.unit("closed.service", 120.0, 0.0),
+        ]
+        self.assertEqual(slowest_units(units, self.boot, self.now), [])
+
+    def test_no_window_means_no_rows(self):
+        synthetic = BootInfo("boot-a", kernel_start=900.0, graphical=150.0)
+        units = [self.unit("udevd.service", 100.5, 110.0)]
+        self.assertEqual(slowest_units(units, synthetic, self.now), [])
+        self.assertEqual(latest_units(units, synthetic, self.now), [])
 
 
 class DerivedViewTests(unittest.TestCase):

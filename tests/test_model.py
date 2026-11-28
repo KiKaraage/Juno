@@ -10,9 +10,14 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from juno.model import (DEFAULT_LOG_WINDOW, AppFootprint, BootInfo, CounterSample,  # noqa: E402
                         Health, LogEntry, LogPattern, ReadWindow, Redaction, Snapshot,
-                        Unit, entry_copy_text, entry_identity, find_entry,
+                        Unit, boot_start, entry_copy_text, entry_identity, find_entry,
                         format_full_time, health_copy_text, in_window, merge_logs,
                         range_window, redact_text, snapshot_from_dict)
+
+try:
+    from juno.widgets import format_count
+except (ImportError, ValueError):
+    format_count = None
 
 
 class CounterTests(unittest.TestCase):
@@ -132,6 +137,58 @@ class BootInfoTests(unittest.TestCase):
     def test_future_start_is_not_recent(self):
         boot = BootInfo(boot_id="boot-a", kernel_start=1_795_150_000.0)
         self.assertFalse(boot.start_is_recent(1_795_150_000.0 - 1))
+
+    def test_boot_window_spans_kernel_start_to_graphical_finish(self):
+        boot = BootInfo(boot_id="boot-a", kernel_start=1_795_150_000.0,
+                        graphical=1_795_150_026.5)
+        self.assertEqual(boot.boot_window(1_795_150_100.0),
+                         (1_795_150_000.0, 1_795_150_026.5))
+
+    def test_no_window_when_finish_precedes_start(self):
+        synthetic = BootInfo(boot_id="boot-a", kernel_start=1_795_150_000.0,
+                             graphical=1_795_100_000.0)
+        self.assertIsNone(synthetic.boot_window(1_795_150_100.0))
+
+    def test_no_window_for_an_old_or_missing_boot(self):
+        boot = BootInfo(boot_id="boot-a", kernel_start=1_795_150_000.0,
+                        graphical=1_795_150_026.5)
+        self.assertIsNone(boot.boot_window(1_795_150_000.0 + 25 * 3600))
+        self.assertIsNone(BootInfo(boot_id="boot-a").boot_window(1_795_150_100.0))
+
+    def test_no_window_when_the_finish_is_not_after_the_start(self):
+        boot = BootInfo(boot_id="boot-a", kernel_start=1_795_124_800.0,
+                        graphical=1_795_124_800.0)
+        self.assertIsNone(boot.boot_window(1_795_124_900.0))
+
+
+class BootStartTests(unittest.TestCase):
+    def test_earliest_stamp_is_the_boot_start(self):
+        logs = [LogEntry(t=1_700_000_030.0, unit="a", priority=6, message="a"),
+                LogEntry(t=1_700_000_010.0, unit="b", priority=6, message="b"),
+                LogEntry(t=0.0, unit="c", priority=6, message="c")]
+        self.assertEqual(boot_start(logs), 1_700_000_010.0)
+
+    def test_an_unset_clock_stamp_is_not_the_boot_start(self):
+        logs = [LogEntry(t=22.5, unit="kernel", priority=6, message="early"),
+                LogEntry(t=1_700_000_010.0, unit="b", priority=6, message="b")]
+        self.assertEqual(boot_start(logs), 1_700_000_010.0)
+
+    def test_no_timed_record_means_no_boot_start(self):
+        self.assertEqual(boot_start([]), 0.0)
+
+
+@unittest.skipIf(format_count is None, "GTK widgets are unavailable")
+class CountFormatTests(unittest.TestCase):
+    def test_below_a_minute_keeps_one_decimal(self):
+        self.assertEqual(format_count(23.5), "23.5 s")
+        self.assertEqual(format_count(23.456), "23.5 s")
+
+    def test_whole_seconds_drop_the_decimal(self):
+        self.assertEqual(format_count(24.0), "24 s")
+
+    def test_a_minute_and_above_has_no_decimal(self):
+        self.assertEqual(format_count(81.6), "1 min 21 s")
+        self.assertEqual(format_count(0.04), "0 s")
 
 
 class HealthTests(unittest.TestCase):

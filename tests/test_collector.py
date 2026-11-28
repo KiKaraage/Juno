@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.collector import (Collector, FixtureSnapshot, MetricView,  # noqa: E402
                             load_fixture, wall_clock_seconds)
 from juno.derive import build_patterns, template_of  # noqa: E402
-from juno.model import LogEntry, ReadWindow, Snapshot  # noqa: E402
+from juno.model import LogEntry, ReadWindow, Snapshot, Unit  # noqa: E402
 from juno.sources import Sources  # noqa: E402
 
 DIRS: list[str] = []
@@ -263,7 +263,7 @@ class CollectorTests(unittest.TestCase):
                    obj="sshd.service", fields={"event": "enter"}),
         ]
         logs = [LogEntry(t=taken - 12, unit="kernel", priority=6, message="boot")]
-        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 12)[0]
+        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 12, [])[0]
         self.assertFalse(boot.clock_stepped)
         self.assertAlmostEqual(boot.time_to_graphical, 2.0)
 
@@ -274,7 +274,7 @@ class CollectorTests(unittest.TestCase):
                    obj="graphical.target", fields={"event": "enter"}),
         ]
         logs = [LogEntry(t=taken - 10, unit="kernel", priority=6, message="boot")]
-        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 10)[0]
+        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 10, [])[0]
         self.assertTrue(boot.clock_stepped)
         self.assertIsNone(boot.time_to_graphical)
 
@@ -286,24 +286,40 @@ class CollectorTests(unittest.TestCase):
                    obj="graphical.target", fields={"event": "enter"}),
         ]
         logs = [LogEntry(t=taken - 10, unit="kernel", priority=6, message="boot")]
-        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 10)[0]
+        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 10, [])[0]
         self.assertTrue(boot.clock_stepped)
         self.assertAlmostEqual(boot.time_to_graphical, 23.5)
 
-    def test_clock_step_drops_stale_unit_activation_times(self):
+    def test_an_unset_clock_does_not_leave_boot_start_unknown(self):
         taken = 1_795_150_000.0
         metrics = [
             metric("io.systemd.Manager.ActiveTimestamp",
-                   int((taken + 40_000) * 1_000_000),
-                   obj="stale.service", fields={"event": "enter"}),
-            metric("io.systemd.Manager.ActiveTimestamp",
-                   int((taken - 5) * 1_000_000),
-                   obj="fresh.service", fields={"event": "enter"}),
+                   int((taken - 10) * 1_000_000),
+                   obj="graphical.target", fields={"event": "enter"}),
         ]
-        logs = [LogEntry(t=taken - 10, unit="kernel", priority=6, message="boot")]
-        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 10)[0]
-        self.assertTrue(boot.clock_stepped)
-        self.assertEqual([name for name, _t in boot.slowest], ["fresh.service"])
+        logs = [
+            LogEntry(t=22.0, unit="kernel", priority=6, message="unset clock"),
+            LogEntry(t=taken - 20, unit="kernel", priority=6, message="boot"),
+        ]
+        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 20, [])[0]
+        self.assertEqual(boot.kernel_start, taken - 20)
+        self.assertFalse(boot.clock_stepped)
+
+    def test_boot_step_excludes_units_started_after_graphical_finish(self):
+        taken = 1_795_150_000.0
+        metrics = [
+            metric("io.systemd.Manager.ActiveTimestamp",
+                   int((taken - 10) * 1_000_000),
+                   obj="graphical.target", fields={"event": "enter"}),
+        ]
+        units = [Unit(name="flatpak-portal.socket", inactive_exit_ts=taken - 3,
+                      active_ts=taken - 3, active_state="active")]
+        logs = [LogEntry(t=taken - 12, unit="kernel", priority=6, message="boot")]
+        boot = Collector._boots(MetricView(metrics), logs, "boot-a", taken, 12,
+                                units)[0]
+        self.assertEqual(boot.slowest, [])
+        self.assertEqual([name for name, _s, _f in boot.steps],
+                         ["flatpak-portal.socket"])
 
     def test_health_without_restarts_is_good(self):
         metrics = [m for m in METRICS if m["name"] != "io.systemd.Manager.NRestarts"]

@@ -117,6 +117,29 @@ class ScaffoldTests(unittest.TestCase):
         self.assertNotIn("def _boot_rows", source)
         self.assertNotIn("card_grid(cells[:1])", source)
 
+    def test_overview_boot_ranks_units_by_activation_duration(self):
+        source = (ROOT / "juno/pages/overview.py").read_text()
+        self.assertIn("for name, start, finish in info.slowest[:4]", source)
+        self.assertIn("format_count(finish - start)", source)
+        self.assertIn("format_count(start)", source)
+        self.assertIn("format_count(duration)", source)
+        self.assertNotIn("format_duration", source)
+
+    def test_overview_latest_unit_transitions_is_its_own_section(self):
+        source = (ROOT / "juno/pages/overview.py").read_text()
+        self.assertIn("def _boot_transitions", source)
+        self.assertIn('heading("Latest unit transitions")', source)
+        boot = source.index("page.append(self._boot(snapshot))")
+        transitions = source.index("page.append(self._boot_transitions(snapshot))")
+        connectivity = source.index("page.append(self._connectivity(snapshot))")
+        self.assertLess(boot, transitions)
+        self.assertLess(transitions, connectivity)
+
+    def test_count_formatter_keeps_one_decimal_below_a_minute(self):
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("def format_count", widgets)
+        self.assertIn('"%.1f s" % rounded', widgets)
+
     def test_overview_leaders_have_named_columns_and_a_show_more_control(self):
         source = (ROOT / "juno/pages/overview.py").read_text()
         self.assertIn("heading(title, len(matching), action=action)", source)
