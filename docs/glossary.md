@@ -128,7 +128,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 
 ## 4. systemd-report
 
-`systemd-report` is an experimental systemd command that gathers static system facts and runtime metrics from local providers into one timestamped JSON report. It is available in systemd 260 and newer; `generate` was added in 261. This host has systemd 261.2 and the binary at `/usr/lib/systemd/systemd-report`, which is not on `PATH`. Juno finds it through `default_report_binary()`. Local runs use live report data when sources are reachable; the fixture appears only in demo mode or in a forced run with `JUNO_NO_REFRESH=1`.
+`systemd-report` is an experimental systemd command that gathers static system facts and runtime metrics from local providers into one timestamped JSON report. It is available in systemd 260 and newer; `generate` was added in 261. This host has systemd 261.2 and the binary at `/usr/lib/systemd/systemd-report`, which is not on `PATH`. Juno finds it through `default_report_binary()`. Local runs use live report data when sources are reachable; the fixture appears only through `JUNO_FIXTURE` or `JUNO_NO_REFRESH=1`.
 
 | Term | Meaning |
 | --- | --- |
@@ -199,9 +199,11 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | --- | --- |
 | source | One provider of raw data: systemd-report, journalctl, log files, systemctl, cgroupfs, flatpak list, network commands (nmcli, resolvectl, tailscale, timedatectl). |
 | `SourceStatus` | The honest report for one provider: `ok`, `mode`, `detail`, `count`, `sampled`, `cached` and sample age. |
-| mode | `live` when all sources work, `partial` when some fail, `demo` when the bundled fixture is used. |
+| mode | `live` when all sources work, `partial` when some fail, `cached` when the last-good snapshot is shown, `demo` only through an explicit dev hook, `unavailable` when no data was ever saved. |
 | slow provider | A provider whose data rarely changes, such as installed apps and unit enablement. Reused for 180 seconds. |
 | cache hit | A reused last-good result with a truthful sample age. It is never presented as fresh. |
+| last-good snapshot | The most recent snapshot with at least one usable source, saved unredacted in Juno's XDG cache folder and read back at startup or on a failed refresh. |
+| cached snapshot | A last-good snapshot shown when no source can be read now. Its source statuses carry `cached` and the sample age from the saved read. |
 | snapshot | The single object the UI reads, assembled by the collector from all sources. |
 | collector | The layer that calls sources and merges their results into a snapshot. |
 | model | Pure dataclasses for snapshots, units, logs, patterns, apps and resources. |
@@ -210,7 +212,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | reconcile | Update rows in place by identity: reuse, append, remove, reorder. Avoids rebuilding widgets on every refresh. |
 | generation guard | A token on each refresh so a stale result cannot overwrite a newer one, and no callback fires after close. |
 | poll | The timer-driven refresh. It is suspended while unmapped or paused. |
-| fixture | `data/fixtures/snapshot.json`, used in demo mode so every panel is populated. |
+| fixture | `data/fixtures/snapshot.json`, loaded only through `JUNO_FIXTURE` or `JUNO_NO_REFRESH=1` so every panel is populated for a capture. |
 | cap | A hard limit on displayed rows or retained records. A cap should be reported, for example "showing 24 of 900". |
 | budget | A limit on work or bytes per refresh, such as the default 500 kB parsed-log budget. |
 | truncation | Shortening text by character count. Juno is moving away from this toward ellipsize by available width. |
