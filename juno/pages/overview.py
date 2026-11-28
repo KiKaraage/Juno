@@ -13,7 +13,7 @@ from ..model import (Query, Resource, Snapshot, failure_detail,  # noqa: E402
                      format_full_time)
 from ..states import HeaderAction, header_subtitle  # noqa: E402
 from ..widgets import (Item, card_grid, column, fact_line,  # noqa: E402
-                       fact_table, facts, format_bytes, format_duration, format_ns,
+                       fact_table, facts, format_bytes, format_count, format_ns,
                        format_seconds, heading, icon_button,
                        is_narrow, leader, leader_header, leader_widths,
                        page_header, pill, row, select_list, show_more, spark,
@@ -135,6 +135,7 @@ class OverviewPage(Page):
 
         page.append(self._identity(snapshot))
         page.append(self._boot(snapshot))
+        page.append(self._boot_transitions(snapshot))
         page.append(self._connectivity(snapshot))
         return page
 
@@ -346,9 +347,11 @@ class OverviewPage(Page):
             if info.start_is_recent(snapshot.taken):
                 duration = info.time_to_graphical
                 if duration is not None:
-                    rows.append(("Time to graphical", format_duration(duration)))
-            for name, when in info.slowest[:4]:
-                rows.append((name, "at " + format_full_time(when)))
+                    rows.append(("Time to graphical", format_count(duration)))
+            for name, start, finish in info.slowest[:4]:
+                rows.append((name, "%s, from %s after boot start"
+                             % (format_count(finish - start),
+                                format_count(start))))
         if len(rows) > 1:
             section.append(fact_table(rows))
         else:
@@ -357,6 +360,24 @@ class OverviewPage(Page):
                for info in snapshot.boots[:2]):
             section.append(text("Clock changed during boot; boot timing unavailable.",
                                 "body", muted=True))
+        return Card(child=section)
+
+    @staticmethod
+    def _boot_transitions(snapshot: Snapshot) -> Gtk.Widget:
+        section = column(6)
+        section.append(heading("Latest unit transitions"))
+        caption = text("Started after graphical finish, most recent first. These "
+                       "never affect boot duration.", "caption",
+                       muted=True, wrap=True)
+        section.append(caption)
+        rows = [(name, "%s after boot start" % format_count(finish))
+                for name, _start, finish in snapshot.boots[0].steps[:4]] \
+            if snapshot.boots else []
+        if rows:
+            section.append(fact_table(rows))
+        else:
+            section.append(text("No unit started after graphical finish in this "
+                                "snapshot.", "body", muted=True))
         return Card(child=section)
 
     def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:

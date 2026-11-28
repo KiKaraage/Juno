@@ -763,6 +763,17 @@ def format_duration(seconds: float) -> str:
     return "%d h %d min" % (minutes // 60, minutes % 60)
 
 
+def format_count(seconds: float) -> str:
+    """A compact measured count, with one decimal for seconds under a minute."""
+    value = float(seconds or 0)
+    if value >= 60:
+        return format_duration(value)
+    rounded = round(value, 1)
+    if rounded == int(rounded):
+        return "%d s" % int(rounded)
+    return "%.1f s" % rounded
+
+
 def format_seconds(seconds: float) -> str:
     value = float(seconds or 0)
     if value < 1:
