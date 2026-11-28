@@ -145,6 +145,11 @@ def widen_step(current: int, total: int, factor: int = 4) -> int:
     return min(max(1, current) * factor, total)
 
 
+def load_more_step(current: int, total: int, step: int) -> int:
+    """The next limit when a screenful is one page, never past the total."""
+    return min(max(1, current) + step, max(total, current))
+
+
 def classification_method_label(method: str) -> str:
     """Name how a record was classified, without implying a field that was absent."""
     return {"field": "Captured field", "heuristic": "Message text"}.get(

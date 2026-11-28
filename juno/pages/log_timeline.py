@@ -9,20 +9,28 @@ from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, Disclosure  # noqa: E402
 
 from ..derive import classify_entry, entry_matches, unit_for_entry  # noqa: E402
-from ..model import (LogEntry, Query, Snapshot, entry_copy_text,  # noqa: E402
+from ..model import (LogEntry, Query, ReadWindow, Snapshot, entry_copy_text,  # noqa: E402
                      entry_identity, find_entry, format_full_time)
 from ..states import (HeaderAction, cap_note, classification_method_label,  # noqa: E402
-                      header_subtitle, predicate_label, query_window_label)
+                      header_subtitle, load_more_step, predicate_label,
+                      query_window_label)
 from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
-                       is_narrow, pill, row, select_list, text, widen_limit)
+                       is_narrow, page_more, pill, row, select_list, text)
 from .base import (Page, busy, copy_details_action, note, refresh_action,  # noqa: E402
                    unit_details_action)
 
-TIMELINE_CAP = 24
+# One load reads a screenful, not a sample of the journal: Load more asks the
+# sources for another page, and the window grows with the rows it shows.
+TIMELINE_PAGE = 250
 
 TIME_WIDTH = 64
 LEVEL_WIDTH = 56
 UNIT_WIDTH = 150
+
+
+def load_more_window(shown: int) -> ReadWindow:
+    """A window large enough to supply the rows a page has asked to show."""
+    return ReadWindow(limit=max(1, shown))
 
 
 def _column_label(value: str, width: int) -> "Gtk.Widget":
@@ -118,7 +126,7 @@ class LogsTimelinePage(Page):
     def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
         entries = self._filtered(snapshot, query)
         items = [self.entry_item(entry) for entry in entries]
-        limit = self._limits.get("logs-timeline-entries", TIMELINE_CAP)
+        limit = self._limits.get("logs-timeline-entries", TIMELINE_PAGE)
         shown = items[:limit]
         by_key = {item.key: entry for item, entry in zip(items, entries)}
 
@@ -153,14 +161,24 @@ class LogsTimelinePage(Page):
             shown, self._pick, render_item, label="Log entries",
             key="logs-timeline-entries", empty_text=note("entries", snapshot),
             header=self._entry_header()))
-        footer = cap_footer(
-            cap_note(len(shown), len(items)),
-            widen_limit(self._limits, "logs-timeline-entries", limit, len(items)),
-            remaining=len(items) - len(shown))
-        if footer is not None:
+        if len(items) > len(shown):
+            footer = cap_footer(
+                cap_note(len(shown), len(items)),
+                page_more(self._limits, "logs-timeline-entries", limit,
+                          load_more_step(len(shown), len(items), TIMELINE_PAGE),
+                          self._read_more),
+                remaining=min(TIMELINE_PAGE, len(items) - len(shown)))
             section.append(footer)
         page.append(Card(child=section))
         return page
+
+    @staticmethod
+    def _read_more(shown: int) -> None:
+        """Read the window that the next page of rows needs, not just its slice."""
+        from ..window import active_window
+        window = active_window()
+        if window is not None:
+            window.rerender_and_read(load_more_window(shown))
 
     def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
         body = column(10)

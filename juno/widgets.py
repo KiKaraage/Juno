@@ -473,6 +473,19 @@ def widen_limit(limits: dict[str, int], key: str, current: int, total: int,
     return widen
 
 
+def page_more(limits: dict[str, int], key: str, limit: int, step: int,
+              on_grow: Callable[[int], None]) -> Callable[[], None]:
+    """Grow one keyed list by a page, then read the window that page needs.
+
+    A list that can only show what one read returned cannot widen past it, so
+    the page is read from the sources instead of being sliced from memory.
+    """
+    def grow() -> None:
+        limits[key] = max(limit, step)
+        on_grow(limits[key])
+    return grow
+
+
 def cap_footer(note: str, on_widen: Callable[[], None], *,
                remaining: int | None = None) -> Gtk.Widget | None:
     """An honest cap line with a quiet control to widen the list."""

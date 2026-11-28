@@ -6,6 +6,7 @@ import os
 import time
 import weakref
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import gi
@@ -33,7 +34,7 @@ from .derive import (BOOT_RANGE_LIMIT, app_predicates, boot_ranges,  # noqa: E40
                      scope_snapshot, unit_for_entry, unit_predicates)
 from .host_client import collect_via_helper, with_helper_status  # noqa: E402
 from .model import (RANGE_PRESETS, AppFootprint, BootRange, LogPattern, Query,  # noqa: E402
-                    Redaction, Snapshot, empty_snapshot, entry_copy_text,
+                    ReadWindow, Redaction, Snapshot, empty_snapshot, entry_copy_text,
                     find_entry, health_copy_text)
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
@@ -447,6 +448,9 @@ class JunoWindow(AppWindow):
         self.query = self.query.with_range(
             key or "all", now=time.time(), boot=self._selected_boot())
         self._rescope()
+        # A named range is a different read, not just a filter over the default
+        # one: ask the sources for the newest records inside it.
+        self.refresh(force=True)
 
     def _boot_panel(self) -> Gtk.Widget:
         """Recent boots discovered from the current read window, newest first."""
@@ -567,6 +571,20 @@ class JunoWindow(AppWindow):
     def rerender(self) -> None:
         """Rebuild the current island after a page-level view control changes."""
         self._render()
+
+    def rerender_and_read(self, window: ReadWindow | None = None) -> None:
+        """Rebuild now, then read again so the window can supply new rows.
+
+        A place that only shows a bounded slice of entries grows its slice in
+        memory; the snapshot still holds what earlier reads merged, so the new
+        slice is on screen before the slower read completes.
+        """
+        if window is not None:
+            self.query = replace(self.query, since=window.since,
+                                 until=window.until)
+        self.snapshot = scope_snapshot(self.raw_snapshot, self.query)
+        self._render()
+        self.refresh(force=True)
 
     def _clear_lookup(self) -> None:
         self.detail_lookup = "idle"

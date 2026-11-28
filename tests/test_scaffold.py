@@ -68,6 +68,7 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("cap_note(len(shown), len(items))", source)
         self.assertIn("header=self._entry_header()", source)
         self.assertIn("wrap=True", source)
+        self.assertIn("TIMELINE_PAGE = 250", source)
         self.assertIn("find_entry(snapshot.logs, item.key)", source)
         self.assertIn("Disclosure(", source)
         self.assertIn("format_full_time(entry.t)", source)
@@ -205,13 +206,17 @@ class ScaffoldTests(unittest.TestCase):
         widgets = (ROOT / "juno/widgets.py").read_text()
         self.assertIn("def cap_footer", widgets)
         self.assertIn("def widen_limit", widgets)
+        self.assertIn("def page_more", widgets)
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn("def rerender", shell)
-        for name, key in (("units", "units-"), ("logs", "logs-patterns"),
-                          ("log_timeline", "logs-timeline-entries")):
+        self.assertIn("def rerender_and_read", shell)
+        for name, key, control in (("units", "units-", "widen_limit("),
+                                   ("logs", "logs-patterns", "widen_limit("),
+                                   ("log_timeline", "logs-timeline-entries",
+                                    "page_more(")):
             source = (ROOT / ("juno/pages/%s.py" % name)).read_text()
             self.assertIn("cap_footer(", source, name)
-            self.assertIn("widen_limit(", source, name)
+            self.assertIn(control, source, name)
             self.assertIn(key, source, name)
 
     def test_apps_sections_separate_active_boot_and_installed(self):
