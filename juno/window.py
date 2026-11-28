@@ -112,6 +112,8 @@ class JunoWindow(AppWindow):
         self._drill_return: tuple[str, Item | None, str, str] | None = None
         self.metric_page: str | None = None
         self.detail_page: tuple[str, str] | None = None
+        self._return_scroll: float | None = None
+        self._scroll_restore_gen = 0
         self.redaction = Redaction()
         self.detail_lookup = "idle"          # idle | loading | error
         self.detail_error = ""
@@ -206,6 +208,28 @@ class JunoWindow(AppWindow):
     def content_narrow(self) -> bool:
         """Reflow facts and margins when the island itself is squeezed."""
         return self.phone or self.content_width < 720
+
+    def _scroll_offset(self) -> float:
+        """The island's current vertical scroll offset."""
+        adj = Gtk.ScrolledWindow.get_vadjustment(self.scrolls[self.place])
+        return adj.get_value()
+
+    def _set_scroll_offset(self, value: float) -> None:
+        adj = Gtk.ScrolledWindow.get_vadjustment(self.scrolls[self.place])
+        adj.set_value(value)
+
+    def _restore_scroll(self, scroll: ScrollView, value: float, gen: int,
+                        attempts: int = 0) -> bool:
+        """Apply a saved offset once the returned list has been allocated."""
+        if gen != self._scroll_restore_gen:
+            return GLib.SOURCE_REMOVE
+        adj = Gtk.ScrolledWindow.get_vadjustment(scroll)
+        bottom = max(0.0, adj.get_upper() - adj.get_page_size())
+        if bottom >= value - 1 or attempts >= 20:
+            adj.set_value(min(value, bottom))
+            return GLib.SOURCE_REMOVE
+        GLib.idle_add(self._restore_scroll, scroll, value, gen, attempts + 1)
+        return GLib.SOURCE_REMOVE
 
     def _make_foot(self) -> SidebarFoot:
         """The search/filter foot belongs to the current place."""
@@ -451,12 +475,24 @@ class JunoWindow(AppWindow):
         self._note_activity()
 
     def _trail_changed(self, place: Place, _direction: str) -> None:
+        subpage = place.view in ("detail", "metric")
+        was_subpage = self.metric_page is not None or self.detail_page is not None
+        self._scroll_restore_gen += 1
+        if subpage and not was_subpage:
+            self._return_scroll = self._scroll_offset()
         self.metric_page = place.subject if place.view == "metric" else None
         self.detail_page = place.subject if place.view == "detail" else None
         if self.detail_page is None:
             self.detail_item = None
             self._clear_lookup()
         self._render()
+        if subpage:
+            self._set_scroll_offset(0)
+        elif was_subpage:
+            saved = self._return_scroll or 0
+            self._return_scroll = None
+            GLib.idle_add(self._restore_scroll, self.scrolls[self.place], saved,
+                          self._scroll_restore_gen)
 
     def open_metric_page(self, key: str) -> None:
         from .pages.overview import LEADER_METRICS
@@ -503,6 +539,8 @@ class JunoWindow(AppWindow):
         self.place = key
         self.metric_page = None
         self.detail_page = None
+        self._return_scroll = None
+        self._scroll_restore_gen += 1
         self.trail.start(Place(key, next(p.title for p in PAGES if p.key == key)))
         self.detail_item = None
         self._cancel_refresh()
@@ -510,6 +548,7 @@ class JunoWindow(AppWindow):
         if changed:
             self._rebuild_foot()
         self._render()
+        self._set_scroll_offset(0)
         if changed:
             self._note_activity()
 

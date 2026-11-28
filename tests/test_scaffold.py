@@ -356,6 +356,18 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn('if preset == "yesterday":', source)
         self.assertIn('if preset == "3d":', source)
 
+    def test_subpages_reset_scroll_and_restore_the_list_offset(self):
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn("def _scroll_offset(self)", shell)
+        self.assertIn("def _set_scroll_offset(self, value: float)", shell)
+        self.assertIn("def _restore_scroll(self, scroll: ScrollView, value: float, gen: int,",
+                      shell)
+        self.assertIn("self._return_scroll = self._scroll_offset()", shell)
+        self.assertIn("GLib.idle_add(self._restore_scroll", shell)
+        self.assertIn("self._scroll_restore_gen += 1", shell)
+        self.assertIn("if subpage:\n            self._set_scroll_offset(0)", shell)
+        self.assertIn("self._set_scroll_offset(0)\n        if changed:", shell)
+
     def test_one_detail_page_is_a_shared_shell_view(self):
         shell = (ROOT / "juno/window.py").read_text()
         overview = (ROOT / "juno/pages/overview.py").read_text()
