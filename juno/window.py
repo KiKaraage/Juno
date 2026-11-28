@@ -1,4 +1,4 @@
-"""Juno's window shell: five places, one island each, a bar and a details pane."""
+"""Juno's window shell: places, one island each, a bar and a trail detail page."""
 from __future__ import annotations
 
 import json
@@ -17,7 +17,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 from luma_appkit import (  # noqa: E402
     ActionCenter, AppWindow, BarAction, BarChip, Command, CommandGroup,
-    CommandRegistry, DetailsPane, EmptyState, Island, ListEmptyState,
+    CommandRegistry, EmptyState, Island, ListEmptyState,
     NavigationSidebar, NavigationTrail, PanelRow, Place, RowLead,
     ScrollView, SidebarFoot, SidebarRow,
     SidebarToggle, Toast, ToastHost, TypeLabel, add_style_sheet, lumaui_icon,
@@ -113,10 +113,8 @@ class JunoWindow(AppWindow):
         self.metric_page: str | None = None
         self.detail_page: tuple[str, str] | None = None
         self.redaction = Redaction()
-        self.details_wanted = True
         self.detail_lookup = "idle"          # idle | loading | error
         self.detail_error = ""
-        self._sidebar_hidden_for_details = False
         self._mapped = False
         self._drawn_tier = self.tier
         self._render_key: tuple = ()
@@ -173,16 +171,10 @@ class JunoWindow(AppWindow):
         self.host.set_hexpand(True)
         self.host.set_vexpand(True)
         self.center = ActionCenter().attach(self.host)
-        self.details = DetailsPane("Details", on_close=self._details_closed)
-        self.details.set_name("juno-details")
-        self.details.set_size_request(320, -1)
 
-        main = Gtk.Box(hexpand=True, vexpand=True)
-        main.append(self.host)
-        main.append(self.details)
         body = Gtk.Box(hexpand=True, vexpand=True)
         body.append(self.sidebar)
-        body.append(main)
+        body.append(self.host)
         self.sidebar_toggle = SidebarToggle(self.sidebar, drawer_below=901)
         # The toggle lives in the title row, including on a phone (F9 also works).
         self.set_leading(self.sidebar_toggle)
@@ -206,12 +198,9 @@ class JunoWindow(AppWindow):
 
     @property
     def content_width(self) -> int:
-        """Width left for the island once the current chrome is paid for."""
+        """Width left for the island once the sidebar is paid for."""
         width = self.get_width() or int(os.environ.get("JUNO_WIDTH", "1180"))
-        width -= self.sidebar_width
-        if self.selected and self.details_wanted and not self.phone:
-            width -= self.details.get_width() or 320
-        return max(320, width)
+        return max(320, width - self.sidebar_width)
 
     @property
     def content_narrow(self) -> bool:
@@ -281,7 +270,6 @@ class JunoWindow(AppWindow):
         self._tune_margins(content)
         self.clamps[self.place].set_child(content)
         self.stack.set_visible_child_name(self.place)
-        self._details()
         self._bar()
         self._render_key = key
         self._rendered_snapshot = self.snapshot
@@ -335,7 +323,7 @@ class JunoWindow(AppWindow):
 
     def detail_body(self, page: Page) -> Gtk.Widget:
         """Facts or an honest state for the selection, shared by the pane and phone page."""
-        if self.selected is None or not self.details_wanted:
+        if self.selected is None:
             return TypeLabel("Nothing selected", role="body")
         if self.detail_lookup == "loading":
             return ListEmptyState("Looking up details…")
@@ -346,18 +334,6 @@ class JunoWindow(AppWindow):
                 lumaui_icon("circle-alert"),
                 primary=("Retry", self.retry_details), compact=True)
         return page.details(self.snapshot, self.selected)
-
-    def _details(self) -> None:
-        page = next(p for p in PAGES if p.key == self.place)
-        holder = self.details.body
-        while (child := holder.get_first_child()) is not None:
-            holder.remove(child)
-        holder.append(self.detail_body(page))
-        if self.selected is None or not self.details_wanted:
-            self.details.show(open=False, subject=None)
-        else:
-            self.details.show(open=True, subject=(self.selected.kind, self.selected.key))
-        self.details.set_visible(bool(self.selected) and not self.phone)
 
     def _pause_action(self) -> BarAction:
         if self.poll.paused:
@@ -560,7 +536,6 @@ class JunoWindow(AppWindow):
         self.selected = None
         self._cancel_refresh()
         self._clear_lookup()
-        self._balance_chrome()
         if changed:
             self._rebuild_foot()
         self._render()
@@ -602,30 +577,9 @@ class JunoWindow(AppWindow):
             return any(s.name == item.key for s in snap.sources)
         return True
 
-    def _balance_chrome(self) -> None:
-        """Give the island room when the details pane and sidebar both show.
-
-        Below roughly 1280 px the three columns cannot all fit a readable
-        content measure, so the sidebar yields while a selection is open and
-        comes back when it closes. The drawer on smaller screens is unaffected.
-        """
-        if self.phone or not self.sidebar_toggle.shown:
-            return
-        width = self.get_width() or int(os.environ.get("JUNO_WIDTH", "1180"))
-        sidebar = self.sidebar_width or 248
-        cramped = bool(self.selected) and self.details_wanted and width < sidebar + 320 + 720
-        if cramped and not self._sidebar_hidden_for_details:
-            self._sidebar_hidden_for_details = True
-            self.sidebar_toggle.set_active(False)
-        elif not cramped and self._sidebar_hidden_for_details:
-            self._sidebar_hidden_for_details = False
-            self.sidebar_toggle.set_active(True)
-
     def select(self, item: Item) -> None:
         self.selected = item
-        self.details_wanted = True
         self._clear_lookup()
-        self._balance_chrome()
         if isinstance(item.data, LogPattern):
             self.query = self._pattern_query(item.data)
         if self.phone:
@@ -653,7 +607,6 @@ class JunoWindow(AppWindow):
         previous = self.selected
         self.selected = None
         self._clear_lookup()
-        self._balance_chrome()
         if (previous is not None and isinstance(previous.data, LogPattern) and
                 (self.query.predicate("template") is not None or
                  self.query.predicate("message_id") is not None)):
@@ -662,10 +615,6 @@ class JunoWindow(AppWindow):
         if self.detail_page is not None and self.trail.back():
             return
         self._render()
-
-    def _details_closed(self) -> None:
-        self.details_wanted = False
-        self.deselect()
 
     def _search(self, value: str) -> None:
         self.query = self.query.with_text(value)
@@ -798,7 +747,6 @@ class JunoWindow(AppWindow):
         show_shortcuts(self, self.commands)
 
     def _tier_changed(self, *_args) -> None:
-        self._balance_chrome()
         self._render()
 
     def _mapped_changed(self, mapped: bool):
