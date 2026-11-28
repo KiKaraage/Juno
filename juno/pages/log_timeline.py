@@ -14,11 +14,23 @@ from ..model import (LogEntry, Query, Snapshot, entry_copy_text,  # noqa: E402
 from ..states import (HeaderAction, cap_note, classification_method_label,  # noqa: E402
                       header_subtitle, predicate_label, query_window_label)
 from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
-                       pill, row, select_list, text, widen_limit)
+                       is_narrow, pill, row, select_list, text, widen_limit)
 from .base import (Page, busy, copy_details_action, note, refresh_action,  # noqa: E402
                    unit_details_action)
 
 TIMELINE_CAP = 24
+
+TIME_WIDTH = 64
+LEVEL_WIDTH = 56
+UNIT_WIDTH = 150
+
+
+def _column_label(value: str, width: int) -> "Gtk.Widget":
+    label = text(value, "caption", muted=True)
+    label.set_size_request(width, -1)
+    label.set_valign(Gtk.Align.START)
+    label.label.set_xalign(0.0)
+    return label
 
 
 class LogsTimelinePage(Page):
@@ -56,22 +68,44 @@ class LogsTimelinePage(Page):
 
     @staticmethod
     def _entry_row(entry: LogEntry) -> Gtk.Widget:
+        """A wrapped record row under same-width columns as the table header.
+
+        The message wraps instead of ellipsizing: a record cut after its first
+        words hides the reason the log was opened. The facts stay in one fixed
+        column each so the list reads as a table at every width; the phone tier
+        drops the unit column so the message keeps the room.
+        """
         line = row(10)
         line.add_css_class("juno-log-entry")
-        line.append(text(format_time(entry.t), "caption", muted=True))
+        line.append(_column_label(format_time(entry.t), TIME_WIDTH))
         flag = text(entry.level, "label", muted=(entry.priority > 4))
-        flag.label.set_size_request(40, -1)
+        flag.set_size_request(LEVEL_WIDTH, -1)
+        flag.set_valign(Gtk.Align.START)
+        flag.label.set_xalign(0.0)
         flag.add_css_class("juno-log-level")
         flag.add_css_class(entry.tone)
         line.append(flag)
-        unit = text(entry.unit or entry.identifier or "system", "caption", muted=True)
-        unit.label.set_size_request(120, -1)
-        line.append(unit)
-        message = text(entry.message, "body")
+        if not is_narrow():
+            line.append(_column_label(entry.unit or entry.identifier or "system",
+                                      UNIT_WIDTH))
+        message = text(entry.message, "body", wrap=True)
         message.set_hexpand(True)
-        message.label.set_ellipsize(Pango.EllipsizeMode.END)
-        message.label.set_tooltip_text(entry.message)
+        message.label.set_xalign(0.0)
+        message.label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         line.append(message)
+        return line
+
+    @staticmethod
+    def _entry_header() -> Gtk.Widget:
+        """Column titles aligned with the cells of every record row."""
+        line = row(10)
+        line.add_css_class("juno-log-entry")
+        line.add_css_class("juno-table-head")
+        line.append(_column_label("Time", TIME_WIDTH))
+        line.append(_column_label("Level", LEVEL_WIDTH))
+        if not is_narrow():
+            line.append(_column_label("Unit", UNIT_WIDTH))
+        line.append(_column_label("Message", 0))
         return line
 
     @staticmethod
@@ -117,7 +151,8 @@ class LogsTimelinePage(Page):
                                 "caption", muted=True))
         section.append(select_list(
             shown, self._pick, render_item, label="Log entries",
-            key="logs-timeline-entries", empty_text=note("entries", snapshot)))
+            key="logs-timeline-entries", empty_text=note("entries", snapshot),
+            header=self._entry_header()))
         footer = cap_footer(
             cap_note(len(shown), len(items)),
             widen_limit(self._limits, "logs-timeline-entries", limit, len(items)),

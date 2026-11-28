@@ -66,6 +66,8 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn('key="logs-timeline-entries"', source)
         self.assertIn("select_list(", source)
         self.assertIn("cap_note(len(shown), len(items))", source)
+        self.assertIn("header=self._entry_header()", source)
+        self.assertIn("wrap=True", source)
         self.assertIn("find_entry(snapshot.logs, item.key)", source)
         self.assertIn("Disclosure(", source)
         self.assertIn("format_full_time(entry.t)", source)
