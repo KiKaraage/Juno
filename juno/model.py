@@ -449,6 +449,7 @@ class Unit:
     status_errno: int = 0
     state_change_ts: float = 0.0
     active_ts: float = 0.0
+    inactive_exit_ts: float = 0.0
     changes_last_hour: int = 0
     flapping: bool = False
 
@@ -649,9 +650,10 @@ class BootInfo:
     boot_id: str
     kernel_start: float = 0.0
     graphical: float = 0.0
-    slowest: list[tuple[str, float]] = field(default_factory=list)
+    slowest: list[tuple[str, float, float]] = field(default_factory=list)
     finish_monotonic: float = 0.0
     clock_stepped: bool = False
+    steps: list[tuple[str, float, float]] = field(default_factory=list)
 
     @property
     def time_to_graphical(self) -> float | None:
@@ -672,6 +674,22 @@ class BootInfo:
             return False
         age = now - self.kernel_start
         return 0 <= age <= MAX_BOOT_SECONDS
+
+    def boot_window(self, now: float) -> tuple[float, float] | None:
+        """The wall-clock span from kernel start to graphical finish.
+
+        None when boot start is missing, older than MAX_BOOT_SECONDS, or not
+        before the finish. A wider span means two clocks were mixed, and a span
+        that runs backwards means a synthetic start, so neither is evidence for
+        ranking units.
+        """
+        if not (self.kernel_start and self.graphical and now):
+            return None
+        if not 0 < now - self.kernel_start <= MAX_BOOT_SECONDS:
+            return None
+        if self.graphical <= self.kernel_start:
+            return None
+        return self.kernel_start, self.graphical
 
 
 @dataclass
@@ -833,7 +851,8 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
     boots = []
     for item in data.get("boots") or []:
         item = dict(item)
-        item["slowest"] = [tuple(x) for x in item.get("slowest", [])]
+        for key in ("slowest", "steps"):
+            item[key] = [tuple(x) for x in item.get(key, [])]
         allowed = {f.name for f in fields(BootInfo)}
         boots.append(BootInfo(**{k: v for k, v in item.items() if k in allowed}))
     return Snapshot(
@@ -863,6 +882,17 @@ def timestamp_us(value: Any) -> float:
         return float(value) / 1_000_000.0
     except (TypeError, ValueError):
         return 0.0
+
+
+def boot_start(logs: Iterable[LogEntry]) -> float:
+    """The earliest plausible journal stamp, or 0 when none is plausible.
+
+    The kernel logs before the clock is set, so a first record stamped near the
+    epoch is the unset clock rather than the boot. Such a stamp would otherwise
+    stretch every boot span by decades.
+    """
+    found = [entry.t for entry in logs if entry.t and entry.t > MAX_BOOT_SECONDS]
+    return min(found, default=0.0)
 
 
 def now() -> float:

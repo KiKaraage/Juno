@@ -53,13 +53,68 @@ def classify_units(units: Iterable[Unit]) -> dict[str, list[Unit]]:
     return buckets
 
 
+def current_boot(boots: Iterable[BootInfo], boot_id: str) -> BootInfo | None:
+    return next((b for b in boots if b.boot_id == boot_id), None)
+
+
 def started_in_boot(apps: Iterable[AppFootprint], boots: Iterable[BootInfo],
                     boot_id: str) -> list[AppFootprint]:
     """Apps whose recorded start falls inside the current boot's window."""
-    boot = next((b for b in boots if b.boot_id == boot_id), None)
+    boot = current_boot(boots, boot_id)
     if boot is None or not boot.kernel_start:
         return []
     return [app for app in apps if app.started and app.started >= boot.kernel_start]
+
+
+BOOT_UNIT_LIMIT = 4
+
+
+def boot_unit_span(unit: Unit, boot: BootInfo) -> tuple[float, float] | None:
+    """Activation seconds after boot start and before graphical finish.
+
+    The span starts at boot start, or at the unit's own InactiveExit stamp when
+    that is later, so a long-running activation counts its whole duration.
+    """
+    if not boot.kernel_start or not unit.active_ts:
+        return None
+    starts = [boot.kernel_start]
+    if unit.inactive_exit_ts > boot.kernel_start:
+        starts.append(unit.inactive_exit_ts)
+    start = max(starts)
+    if unit.active_ts <= start:
+        return None
+    return start - boot.kernel_start, unit.active_ts - boot.kernel_start
+
+
+def slowest_units(units: Iterable[Unit], boot: BootInfo, now: float,
+                  *, limit: int = BOOT_UNIT_LIMIT) -> list[tuple[str, float, float]]:
+    """Units that entered active during this boot, slowest activation first."""
+    window = boot.boot_window(now)
+    if window is None:
+        return []
+    start, finish = window
+    spans = []
+    for unit in units:
+        if unit.scope != "system" or unit.active_state != "active":
+            continue
+        span = boot_unit_span(unit, boot)
+        if span is None or not start <= unit.active_ts <= finish:
+            continue
+        spans.append((unit.name, span[0], span[1]))
+    spans.sort(key=lambda row: row[2] - row[1], reverse=True)
+    return spans[:limit]
+
+
+def latest_units(units: Iterable[Unit], boot: BootInfo, now: float,
+                 *, limit: int = BOOT_UNIT_LIMIT) -> list[tuple[str, float, float]]:
+    """Units that entered a state after graphical finish, most recent first."""
+    window = boot.boot_window(now)
+    if window is None:
+        return []
+    entered = [(unit.name, unit.inactive_exit_ts, unit.active_ts) for unit in units
+               if unit.inactive_exit_ts > window[1]]
+    entered.sort(key=lambda row: row[2], reverse=True)
+    return entered[:limit]
 
 
 def boot_ranges(logs: Iterable[LogEntry], *, limit: int = BOOT_RANGE_LIMIT
