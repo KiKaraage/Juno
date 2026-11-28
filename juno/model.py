@@ -677,7 +677,7 @@ class BootInfo:
 @dataclass
 class Snapshot:
     taken: float = 0.0
-    mode: str = "demo"                 # live | partial | demo
+    mode: str = "unavailable"          # live | partial | cached | demo | unavailable
     boot_id: str = ""
     identity: Identity = field(default_factory=Identity)
     health: Health = field(default_factory=Health)
@@ -774,6 +774,11 @@ class Snapshot:
         return data
 
 
+def empty_snapshot() -> Snapshot:
+    """An honest starting snapshot before any source has been read."""
+    return Snapshot(taken=time.time(), mode="unavailable")
+
+
 def _strip_sensitive(value: Any, choices: Redaction) -> None:
     """Recursively drop the field groups selected for redaction."""
     if isinstance(value, dict):
@@ -833,7 +838,7 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
         boots.append(BootInfo(**{k: v for k, v in item.items() if k in allowed}))
     return Snapshot(
         taken=float(data.get("taken", 0.0)),
-        mode=data.get("mode", "demo"),
+        mode=data.get("mode", "unavailable"),
         boot_id=data.get("boot_id", ""),
         identity=ident,
         health=health,
