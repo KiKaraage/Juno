@@ -45,4 +45,4 @@ Read the current `text()` helper and the row code before adding another ellipsiz
 
 ## Verify
 
-After the window is mapped, compare scroll, clamp and content widths, or capture at two window widths with the details pane open. Short counts must stay readable and long values must not widen the card.
+After the window is mapped, compare scroll, clamp and content widths, or capture at two window widths with a detail page open. Short counts must stay readable and long values must not widen the card.

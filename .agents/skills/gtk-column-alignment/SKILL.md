@@ -49,4 +49,4 @@ At the phone tier, a single line cannot hold a long process name, a bar and two 
 
 - Force allocation with a small offscreen `Gtk.Window` and print each label's `get_allocation()`; header and row labels must have identical x and width.
 - Capture at 360, 500 and 1180 px. Watch for clipped values at the window edge, not just ellipsized titles.
-- Check that the full value is still reachable through a tooltip or the details pane.
+- Check that the full value is still reachable through a tooltip or the detail page.

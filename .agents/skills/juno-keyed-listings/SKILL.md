@@ -38,7 +38,7 @@ if narrow != getattr(self, "_rendered_narrow", None):
     self._rendered_narrow = narrow
 ```
 
-Put this in the window's `_render()` after `_drawn_tier` is recomputed and before pages render. It covers both a window resize and the details pane changing the content budget at desktop widths. `clear_list_cache()` drops all keyed listings, including full-table subpages; they rebuild on the next render and `select_list()` reselects the still-present item.
+Put this in the window's `_render()` after `_drawn_tier` is recomputed and before pages render. It covers a window resize or a sidebar toggle changing the content budget. `clear_list_cache()` drops all keyed listings, including full-table subpages; they rebuild on the next render with no row selected, because `select_list()` clears GTK row selection instead of restoring a detail subject.
 
 ## Verify with parentage, not row counts
 
@@ -49,6 +49,6 @@ Use the environment and `JunoWindow` construction from `juno-headless-gtk-harnes
 - Assert `any(node is well for node in descendants(window.clamps[place].get_child()))`, and that `listing.get_parent()` is the well.
 - Capture stderr and assert there is no `gtk_box_append` CRITICAL. A green run without checking parentage can pass while the table is missing.
 
-Run without `JUNO_WIDTH`: create the window, present it, then resize to 360 px. Before the cache clear the scrolled content measures about 743 px minimum; after it measures about 372 px and fits the island. A screenshot taken with `JUNO_WIDTH=360` will not reproduce the clip, because the first paint is already narrow. Re-run the selection functional check: after Back the highlighted row must still match `selected`, even though the cache was cleared.
+Run without `JUNO_WIDTH`: create the window, present it, then resize to 360 px. Before the cache clear the scrolled content measures about 743 px minimum; after it measures about 372 px and fits the island. A screenshot taken with `JUNO_WIDTH=360` will not reproduce the clip, because the first paint is already narrow. Re-run the detail-page functional check: after Back the trail is clear and no item row is selected, even though the cache was cleared.
 
 Keep the harness in a temporary folder; it is an ephemeral functional check, not a unit-suite file. This skill covers a real missing widget and stale geometry. The pixman warning in `gtk-overlay-scroll-invalid-rect` is a separate symptom with no visible defect; do not conflate the two just because both fire during a re-render.

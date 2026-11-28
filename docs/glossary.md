@@ -47,9 +47,9 @@ Each entry gives a plain meaning and, where useful, the file where the term is d
 | `SidebarRow`, `RowLead` | One place row and its leading icon or count. |
 | `SidebarFoot` | The footer of the sidebar. In Juno it holds search, the place's filters and Refresh, below the pinned Sources and Help rows. |
 | `SidebarToggle` | Shows or hides the sidebar; a drawer when narrow. It lives in the title row, never in the bar. |
-| `DetailsPane` | A pane for facts about the selection, filled by `Page.details()` (`juno/window.py:282`). LumaUI docs describe a bottom drawer on a phone, but Juno currently hides it at phone widths (`juno/window.py:305`). Confirm runtime-44 behaviour before relying on either. |
+| `DetailsPane` | A LumaUI pane for facts about a selection. Juno no longer uses it; facts now appear on the in-island detail page. Keep the import check in `PLAN.md` for reference only. |
 | `ActionCenter` | The floating action bar. Refresh, Filter, Export, Copy and Pause live here. |
-| `BarAction`, `BarChip` | A bar action and the chip that names the selected item. The bar is about what you do now. |
+| `BarAction`, `BarChip` | A bar action and a chip. The bar is about the place and what you do now; its remaining chip names the active filter predicates, not a detail subject. |
 | `Toast`, `ToastHost` | Brief past-tense feedback and progress. |
 | `panel_list`, `PanelRow` | The small menu grown from a bar action, used today for Filter. It is the safe pattern for a range picker. |
 | `Command`, `CommandRegistry` | Keyboard commands with one ID and one accessible label. |
@@ -180,17 +180,18 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | --- | --- |
 | place | A top-level destination: Overview, Logs Timeline, Logs Analysis, Units, Apps, Sources or Help. One place, one page, one island. Sources and Help are the two bottom places pinned above the search field. |
 | section | A titled card inside a place, for example "Inventory" or "Boot performance". |
-| page | The Python object that renders one place and builds its details content. |
+| page | The Python object that renders one place and builds its detail-page content. |
+| detail page | The one in-island view for an item's facts, opened on `window.trail` from a row on every tier. It carries a subject (`kind`, `key`) and a `PageHeader` with Back and the item's actions. |
 | island | The one scrollable content surface of a place. |
-| details pane | Where facts about the selected item appear on desktop widths. |
+| details pane | The retired side pane that once showed facts on desktop widths. Read `detail page` for current behaviour. |
 | action center | The contextual bar at the foot of the island. |
 | sidebar foot | Search, filters and Refresh for the current place. |
-| item | A selectable thing with a kind, key, title, subtitle, meta and status (`juno/widgets.py:26`). |
+| item | A selectable thing with a kind, key, title, subtitle, meta and status (`juno/widgets.py:26`). Activating its row opens a detail page with this item as subject; the row keeps no persistent selection. |
 | `select_list` | The helper that builds a reused `Gtk.ListBox` inside an `Inset` well. |
-| `facts` | The two-column fact grid used in details panes and cards. |
+| `facts` | The two-column fact grid used in detail pages and cards. |
 | leader | One leaderboard row: label, proportional track and formatted value (`juno/widgets.py:113`). |
 | query / filter | The free-text search and the per-place filter key that narrow what a place shows. |
-| render key | The tuple of place, query, filter, tier and selection. With `visible_equal()` it lets Juno skip a render when nothing visible changed. |
+| render key | The tuple of place, query, tier, active subpage and detail subject. With `visible_equal()` it lets Juno skip a render when nothing visible changed. |
 
 ### 6.2 Data pipeline
 
@@ -225,11 +226,11 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | "the list" | A `select_list` ListBox inside an `Inset(padding="list")` well. |
 | "big numbers" | A type role such as `numeric` or `title-1`, not a CSS font size. |
 | "dropdown" | A `BarAction` panel built with `panel_list`, or `ModeSwitch` for a few presets. |
-| "page with a back button" | An in-island detail view with our own header and Back, unless a runtime-44 part is verified. |
+| "page with a back button" | The `NavigationTrail` detail page in the island, with `PageHeader` and the kit's Back. It is used on every tier. |
 | "the thing at the bottom of the sidebar" | `SidebarFoot`. |
 | "the top right pill" | `CornerPill`, which is not verified in runtime 44 here. |
 | "the bar" | `ActionCenter`, not a toolbar we draw ourselves. |
-| "the side panel" | `DetailsPane`. |
+| "the side panel" | `DetailsPane`, now retired. The current equivalent is the detail page. |
 | "health is wrong" | A specific Health level and one of its triggers: failed units, errno units, error rate, restarts or `SystemState`. |
 | "services" | systemd units, grouped by `active_state`, `load_state` and enablement. |
 | "app" | An `AppFootprint`, seeded from `flatpak list` and joined to `app-flatpak-*` scopes. |

@@ -16,7 +16,7 @@ description: Keep a LumaUI ActionCenter row inside its island at compact desktop
 1. Gate the bar's action list on the app's own narrow predicate, not on the kit's tier: in Juno, `content_narrow` (`phone or content_width < 720`).
 2. Keep the frequent keys in the row and move the occasional ones into the `more` list passed to `show_bar(..., more=...)`. In Juno that is Refresh, Filter, Range, Boot and Pause in the row; Export and Copy summary under ⋯.
 3. A `BarAction` with `panel=` that is listed in `more` is inert: `panel_list()` only reads `row.on_activate`. Give the moved key an `on_activate`, for example `BarAction("download", label, on_activate=lambda: center.grow("export", panel))`.
-4. Do the same for the selection bar when its island is narrow, otherwise a chip plus contextual actions clips when the details pane is closed.
+4. Do not reintroduce a second bar for a selection. Item actions belong in the detail page header; the only chip left in the bar is the filter-predicate chip, and its dismiss clears predicates.
 
 ## Verify
 
