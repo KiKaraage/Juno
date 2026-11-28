@@ -43,6 +43,14 @@ Run it with the same `DISPLAY`, private bus, appkit env and `JUNO_*` variables a
 
 A fixture with a short value proves nothing about wrap or ellipsis work. The bundled source detail is `bundled offline fixture`, so a normal Sources capture cannot show whether a long detail wraps. Force the value in a one-off script, then capture the same way `application.py` does.
 
+## `JUNO_SELECT` matches a title or key exactly
+
+`maybe_screenshot()` tests `wanted in (item.key, item.title)`, which is exact membership, not a substring. A message fragment matches nothing, the hook opens no detail page, and the PNG looks like a plausible list capture. Read the full message or the `repr(entry_identity(entry))` key from the fixture and pass that whole string. When a harness selects rows itself, print the match count before capturing; `matches: 0` is the failure, not a rendering problem.
+
+## A harness may outlive the GTK loop
+
+A window owns a non-daemon `ThreadPoolExecutor`, so a harness that saves with `screenshot()` and calls `window.close()` can leave the interpreter waiting after the main loop ends. The PNG is already on disk while the process hangs. Call `os._exit(0)` after the save, and keep the outer `timeout` so a broken render cannot consume the session.
+
 ## A grown action-center panel is not in the offscreen snapshot
 
 Do not report a panel as visually verified from an offscreen capture. Inspect the panel's widgets directly in a local script instead, then state in the handoff that no screenshot of the open panel exists.
@@ -59,6 +67,7 @@ A harness that collects its own snapshot silently overrides the running app's da
 
 - Keep the app's data as the only source. Let the real window open on the snapshot it collects itself; never collect in the harness and then start the app on top.
 - To force fixtures, pre-empt the helper (raise `RuntimeError` from `window_module.collect_via_helper`) and seed a snapshot with a distinct app id, for example `io.github.kikaraage.Juno.shot`, so the helper's own call cannot replace it.
+- A saved live sample is the simplest deterministic fixture: collect once with `Collector().collect()`, write `snapshot.to_dict(redact=False)` to a JSON file, then point `JUNO_FIXTURE` at it. The real window loads that file through its normal fixture hook, so the capture still has one source and no collector runs during the screenshot. Read the fixture's `logs` to pick a `JUNO_SELECT` title.
 - Check which data reached the window: the heading count and the first row's time must match what you meant to show. A seeded three-record snapshot must show three rows.
 
 ## Inside the Flatpak sandbox
