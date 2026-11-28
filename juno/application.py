@@ -99,4 +99,9 @@ def maybe_screenshot(window: JunoWindow) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    return JunoApp().run(argv if argv is not None else sys.argv[:])
+    app = JunoApp()
+    launched = app.run(argv if argv is not None else sys.argv[:])
+    if app.window is None and not (app.get_is_registered() and app.get_is_remote()):
+        print("Juno: the application never activated, so no window was opened. "
+              "Check that a session bus is reachable.", file=sys.stderr)
+    return launched
