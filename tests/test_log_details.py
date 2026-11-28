@@ -51,8 +51,7 @@ class CapturedFieldsTests(unittest.TestCase):
                                  "__SEQNUM_ID": "aa93", "_BOOT_ID": "b",
                                  "__CURSOR": "c", "SYSLOG_IDENTIFIER": "audit"})
         self.assertEqual(captured_fields(entry),
-                         [("_COMM", "systemd"), ("MESSAGE", "m"),
-                          ("PRIORITY", "4")])
+                         [("_COMM", "systemd"), ("PRIORITY", "4")])
 
 
 if __name__ == "__main__":

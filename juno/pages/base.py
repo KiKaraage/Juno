@@ -106,6 +106,10 @@ class Page(ABC):
         """Subtitle and trailing actions for this place's in-island header."""
         return "", ()
 
+    def detail_title(self, item: Item) -> str:
+        """The detail header's title; a page may name its subject shorter."""
+        return item.title
+
     @abstractmethod
     def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
         """The island's content for this place."""

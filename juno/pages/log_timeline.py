@@ -37,7 +37,7 @@ def load_more_window(shown: int) -> ReadWindow:
 # captured-fields card does not repeat them. The seqnum pair and the boot
 # metadata ride along on every journal read even though the field allow-list
 # does not name them.
-REPEATED_FIELDS = ("_SYSTEMD_UNIT", "_SYSTEMD_USER_UNIT", "USER_UNIT",
+REPEATED_FIELDS = ("MESSAGE", "_SYSTEMD_UNIT", "_SYSTEMD_USER_UNIT", "USER_UNIT",
                    "SYSLOG_IDENTIFIER", "_BOOT_ID", "__CURSOR",
                    "_PID", "__SEQNUM", "__SEQNUM_ID")
 
@@ -99,6 +99,8 @@ class LogsTimelinePage(Page):
         actions = [refresh_action(), copy_details_action(item is not None)]
         if item is not None and item.kind == "entry":
             entry = find_entry(snapshot.logs, item.key)
+            if entry is not None:
+                subtitle = "%s · %s" % (format_full_time(entry.t), entry.level)
             if unit_for_entry(entry, snapshot.units) is not None:
                 actions.append(unit_details_action())
         return subtitle, tuple(actions)
@@ -111,7 +113,15 @@ class LogsTimelinePage(Page):
     @staticmethod
     def entry_item(entry: LogEntry) -> Item:
         return Item("entry", repr(entry_identity(entry)), entry.message, entry.unit,
-                    format_time(entry.t), entry.tone)
+                    format_time(entry.t), entry.tone, data=entry)
+
+    @staticmethod
+    def detail_title(item: Item) -> str:
+        """The unit names the record; the message belongs in the body."""
+        entry = item.data if isinstance(item.data, LogEntry) else None
+        if entry is None:
+            return item.title
+        return entry.unit or entry.identifier or "system"
 
     def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
         return [self.entry_item(entry) for entry in self._filtered(snapshot, query)]
@@ -232,6 +242,10 @@ class LogsTimelinePage(Page):
             body.append(text("This record is no longer in the read window.",
                              "body", muted=True))
             return body
+        message = column(6)
+        message.append(text("Message", "label", muted=True))
+        message.append(text(entry.message, "body", wrap=True))
+        body.append(Card(child=message))
         body.append(Card(child=facts(summary_facts(entry))))
         labels = classify_entry(entry)
         if labels:

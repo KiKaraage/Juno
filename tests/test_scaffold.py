@@ -252,7 +252,7 @@ class ScaffoldTests(unittest.TestCase):
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn("subtitle, actions = page.header(self.snapshot, self.detail_item)",
                       shell)
-        self.assertIn("actions=actions))", shell)
+        self.assertIn("subtitle=subtitle, actions=actions", shell)
 
     def test_leader_track_expands_and_fills_by_fraction(self):
         widgets = (ROOT / "juno/widgets.py").read_text()
@@ -398,6 +398,18 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn('("PID", fields["_PID"])', timeline)
         self.assertIn('("Sequence Number ID", fields["__SEQNUM_ID"])', timeline)
 
+    def test_entry_detail_header_names_the_unit_not_the_message(self):
+        timeline = (ROOT / "juno/pages/log_timeline.py").read_text()
+        self.assertIn("def detail_title(item: Item) -> str:", timeline)
+        self.assertIn('return entry.unit or entry.identifier or "system"', timeline)
+        self.assertIn('subtitle = "%s · %s" % (format_full_time(entry.t), entry.level)',
+                      timeline)
+        self.assertIn('message.append(text("Message", "label", muted=True))', timeline)
+        self.assertIn("def detail_title(self, item: Item) -> str:",
+                      (ROOT / "juno/pages/base.py").read_text())
+        self.assertIn("title=page.detail_title(self.detail_item)",
+                      (ROOT / "juno/window.py").read_text())
+
     def test_stable_grouping_key_is_visible_in_details(self):
         source = (ROOT / "juno/pages/logs.py").read_text()
         self.assertIn('("Grouped by", "MESSAGE_ID" if stable', source)
@@ -433,7 +445,8 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("def open_detail", shell)
         self.assertIn("def _detail_view", shell)
         self.assertIn("self._detail_view(page) if self.detail_page", shell)
-        self.assertIn("page_header(self.trail, subtitle=subtitle, actions=actions)", shell)
+        self.assertIn("self.trail, subtitle=subtitle, actions=actions", shell)
+        self.assertIn("title=page.detail_title(self.detail_item)", shell)
         self.assertIn("def _detail_body", shell)
         self.assertIn("if self.detail_page is None:", shell)
         self.assertNotIn("DetailsPane", shell)

@@ -77,7 +77,7 @@ def icon_button(icon: str, label: str, callback: Callable[[], None], *,
 
 def page_header(trail, *, subtitle: str = "",
                 actions: Sequence[HeaderAction] = (),
-                active: bool = True) -> Gtk.Widget:
+                active: bool = True, title: str | None = None) -> Gtk.Widget:
     """A Messages-style page header inside the island, with the trail's Back.
 
     NavigationTrail still owns Back: the button keeps the kit's clicked signal,
@@ -85,7 +85,9 @@ def page_header(trail, *, subtitle: str = "",
     expanding glyph reserves width before the title; our identity cluster
     expands straight after Back, so the title reads left-aligned at every tier.
     The subtitle and trailing actions come from the page, derived from the
-    current snapshot and selection rather than cached in the widget.
+    current snapshot and selection rather than cached in the widget. ``title``
+    overrides the trail's title when a detail page names its subject differently
+    from the row that opened it, such as a log record's unit.
     """
     header = PageHeader(trail)
     back = next((w for w in descendants(header)
@@ -111,13 +113,14 @@ def page_header(trail, *, subtitle: str = "",
     identity = column(2)
     identity.set_hexpand(True)
     identity.set_valign(Gtk.Align.CENTER)
-    title = text(trail.current.title, "title-1")
-    title.set_hexpand(True)
-    title.label.set_halign(Gtk.Align.START)
-    title.label.set_xalign(0.0)
-    title.label.set_ellipsize(Pango.EllipsizeMode.END)
-    title.label.set_tooltip_text(trail.current.title)
-    identity.append(title)
+    heading_text = title if title is not None else trail.current.title
+    heading = text(heading_text, "title-1")
+    heading.set_hexpand(True)
+    heading.label.set_halign(Gtk.Align.START)
+    heading.label.set_xalign(0.0)
+    heading.label.set_ellipsize(Pango.EllipsizeMode.END)
+    heading.label.set_tooltip_text(heading_text)
+    identity.append(heading)
     if subtitle:
         caption = text(subtitle, "caption", muted=True, wrap=True)
         caption.set_hexpand(True)

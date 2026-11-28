@@ -351,7 +351,9 @@ class JunoWindow(AppWindow):
         """The one in-island detail page, used by every place on every tier."""
         subtitle, actions = page.header(self.snapshot, self.detail_item)
         view = column(14)
-        view.append(page_header(self.trail, subtitle=subtitle, actions=actions))
+        view.append(page_header(
+            self.trail, subtitle=subtitle, actions=actions,
+            title=page.detail_title(self.detail_item) if self.detail_item else None))
         view.append(self._detail_body(page))
         return view
 

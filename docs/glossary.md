@@ -187,7 +187,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | place | A top-level destination: Overview, Logs Timeline, Logs Analysis, Units, Apps, Sources or Help. One place, one page, one island. Sources and Help are the two bottom places pinned above the search field. |
 | section | A titled card inside a place, for example "Inventory" or "Boot performance". |
 | page | The Python object that renders one place and builds its detail-page content. |
-| detail page | The one in-island view for an item's facts, opened on `window.trail` from a row on every tier. It carries a subject (`kind`, `key`) and a `PageHeader` with Back and the item's actions. |
+| detail page | The one in-island view for an item's facts, opened on `window.trail` from a row on every tier. It carries a subject (`kind`, `key`) and a `PageHeader` with Back and the item's actions. `Page.detail_title()` may override the header title; a log entry names its unit there and puts the time and level in the subtitle. |
 | island | The one scrollable content surface of a place. |
 | details pane | The retired side pane that once showed facts on desktop widths. Read `detail page` for current behaviour. |
 | action center | The contextual bar at the foot of the island. |
