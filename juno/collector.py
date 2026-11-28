@@ -1,8 +1,8 @@
 """Merge the streams into one Snapshot.
 
 The collector never invents values. Each provider reports its own status; if
-none are usable the result is ``mode="demo"`` and the caller loads the bundled
-fixture instead. Journal reads can be incremental via the stored cursor.
+none are usable the result is ``mode="unavailable"`` and the caller keeps the
+last good snapshot. Journal reads can be incremental via the stored cursor.
 
 Metric families are indexed once per collection: a systemd-report contains
 thousands of rows, and linear scans per lookup would dominate refresh time.
@@ -131,7 +131,8 @@ class Collector:
         boots = self._boots(view, logs, boot_id, taken, identity.uptime_seconds)
 
         ok = [s for s in statuses if s.ok]
-        mode = "demo" if not ok else ("live" if all(s.ok for s in statuses) else "partial")
+        mode = ("unavailable" if not ok else
+                ("live" if all(s.ok for s in statuses) else "partial"))
         snapshot_cursor = (self.sources.cursor if journal is not None
                            else (cursor or ""))
         return Snapshot(
