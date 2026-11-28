@@ -483,7 +483,10 @@ class Sources:
             if user_unit:
                 # Plain -u misses user units; match the field instead.
                 argv.append("_SYSTEMD_USER_UNIT=" + user_unit)
-            argv += ["-n", str(argv_limit)]
+            # Without --reverse, -n keeps the last rows and then filters them:
+            # a record outside the range could drop rows inside it and leave a
+            # gap under the newest ones. Newest first matches the page order.
+            argv += ["--reverse", "-n", str(argv_limit)]
             try:
                 code, out, err = self._run(argv)
             except (OSError, subprocess.SubprocessError) as exc:
@@ -550,6 +553,10 @@ class Sources:
                 over_budget = retry_budget
                 full = lines_seen >= wider
         cursor = "" if invalid else safe_cursor
+        # Only a read that reached the end of the journal may move the cursor
+        # forward. A read cut at the row limit or the byte budget stops in the
+        # middle of newer history; reusing its last row would skip everything
+        # between that row and the true end.
         if not full and not over_budget:
             cursor = last or safe_cursor
         self.cursor = cursor
@@ -560,7 +567,7 @@ class Sources:
         if invalid:
             status.detail = "invalid cursor ignored; " + status.detail
         if over_budget:
-            status.detail = "byte budget reached; " + status.detail
+            status.detail = "byte budget reached, cursor held; " + status.detail
         if full:
             status.detail = "read limit reached, cursor held; " + status.detail
         elif widened:

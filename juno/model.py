@@ -56,8 +56,13 @@ def redact_text(text: str) -> str:
 
 @dataclass(frozen=True)
 class ReadWindow:
-    """One bounded log read; a deeper investigation asks for a wider window."""
-    limit: int = 600
+    """One bounded log read; a deeper investigation asks for a wider window.
+
+    The limit is the first screenful a place shows (Logs Timeline shows 250
+    rows per load), so it must not cap what the read returns: the byte budget
+    bounds the read and the retained total bounds memory.
+    """
+    limit: int = 8000
     max_bytes: int = 500_000
     since: float = 0.0
     until: float = 0.0
@@ -69,7 +74,7 @@ class ReadWindow:
 
 
 DEFAULT_LOG_WINDOW = ReadWindow()
-RETAINED_LOG_LIMIT = 8000
+RETAINED_LOG_LIMIT = DEFAULT_LOG_WINDOW.limit
 PATTERN_MEMBER_LIMIT = 24
 RANGE_PRESETS = (
     ("all", "All records", "list"),

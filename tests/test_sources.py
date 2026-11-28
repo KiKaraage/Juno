@@ -219,6 +219,51 @@ class SourceTests(unittest.TestCase):
         Sources(fake).journal(after_cursor="cursor-9")
         self.assertIn("--after-cursor=cursor-9", fake.calls[-1])
 
+    def test_journal_reads_newest_first_and_holds_cursor_when_cut(self):
+        """A read cut by its limit keeps the newest rows and never moves forward.
+
+        Without --reverse the journal keeps the oldest rows of the limit. A
+        cursor taken from that tail sits far behind the newest record, so the
+        next incremental read returns older history under a newest-first page.
+        """
+        def newest_first(argv, timeout):
+            count = int(argv[argv.index("-n") + 1])
+            reverse = "--reverse" in argv
+            stamps = list(range(1, 11))
+            if reverse:
+                stamps.reverse()
+            rows = [{"MESSAGE": "row-%d" % stamp, "PRIORITY": "6",
+                     "__CURSOR": "c%d" % stamp,
+                     "__REALTIME_TIMESTAMP": str(stamp * 1_000_000)}
+                    for stamp in stamps[:count]]
+            return 0, "".join(json.dumps(row) + "\n" for row in rows), ""
+
+        calls: list[list[str]] = []
+
+        def runner(argv, timeout):
+            calls.append(list(argv))
+            return newest_first(argv, timeout)
+
+        src = Sources(runner)
+        result = src.journal(limit=2)
+        self.assertIn("--reverse", calls[0])
+        self.assertEqual([entry.message for entry in result.value][:2],
+                         ["row-10", "row-9"])
+        self.assertTrue(result.status.sampled)
+        self.assertEqual(src.cursor, "")
+
+    def test_byte_budget_read_holds_the_cursor(self):
+        def big_rows(argv, timeout):
+            rows = [{"MESSAGE": "x" * 100 + str(i), "PRIORITY": "6",
+                     "__CURSOR": "c%d" % i,
+                     "__REALTIME_TIMESTAMP": str(1_795_149_000_000_000 + i)}
+                    for i in range(50)]
+            return 0, "".join(json.dumps(row) + "\n" for row in rows), ""
+
+        src = Sources(big_rows)
+        src.journal(window=ReadWindow(limit=5000, max_bytes=1000))
+        self.assertEqual(src.cursor, "")
+
     def test_systemd_report_user_flag(self):
         fake = FakeRunner()
         result = Sources(fake).systemd_report(user=True)
