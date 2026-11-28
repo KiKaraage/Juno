@@ -18,8 +18,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from .model import (DEFAULT_LOG_WINDOW, LogEntry, NetworkInfo, ReadWindow, Resource,
-                    SourceResult, SourceStatus, in_window)
+from .model import (DEFAULT_LOG_WINDOW, LogEntry, NetworkInfo, ReadWindow,
+                    RETAINED_LOG_LIMIT, Resource, SourceResult, SourceStatus,
+                    in_window)
 
 Runner = Callable[[list[str], int], tuple[int, str, str]]
 
@@ -46,9 +47,10 @@ JOURNAL_LIMIT = 1500
 # left behind; this is the hard ceiling for that catch-up read.
 JOURNAL_MAX_LIMIT = 8000
 
-# Plain *.log files are the default log source. journalctl stays as a fallback
-# for hosts that keep their logs only in the journal (and for incremental reads
-# when JUNO_USE_JOURNAL=1). A tail per file keeps a refresh bounded.
+# The journal is the primary log source: one time-ordered stream across every
+# unit and session. Plain *.log files are read only when the journal is
+# unreadable (or on request with JUNO_USE_JOURNAL=0); a tail per file keeps
+# that fallback bounded.
 LOG_FILE_ROOTS = ("/var/log",)
 LOG_FILE_LIMIT = 300
 
@@ -411,6 +413,10 @@ class Sources:
         name = "*.log files"
         window = window or DEFAULT_LOG_WINDOW
         limit = max(1, self.log_limit if window is DEFAULT_LOG_WINDOW else window.limit)
+        # A hard stop at the file provider's default row count would hide
+        # history the screen still has room for. Stop at the retained total
+        # instead; the byte budget is what keeps the read bounded.
+        keep = max(limit, min(window.limit, RETAINED_LOG_LIMIT))
         budget = max(1, window.max_bytes)
         entries: list[LogEntry] = []
         files: list[str] = []
@@ -443,7 +449,7 @@ class Sources:
                 if partial or read_bytes >= remaining:
                     sampled = True
                 before = len(entries)
-                for line in lines[-limit:]:
+                for line in lines[-keep:]:
                     entry = parse_log_line(line, source=path.name)
                     if entry is not None and in_window(entry, window):
                         entries.append(entry)
