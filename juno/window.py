@@ -43,6 +43,7 @@ from .refresh import RefreshGate  # noqa: E402
 from .shortcuts import show_shortcuts  # noqa: E402
 from .states import boot_range_label, cap_note, predicate_label  # noqa: E402
 from .pages.apps import AppsPage  # noqa: E402
+from .pages.hardware import HardwarePage  # noqa: E402
 from .pages.base import Page  # noqa: E402
 from .pages.events import EventsPage  # noqa: E402
 from .pages.help import HelpPage  # noqa: E402
@@ -55,8 +56,8 @@ from .widgets import (Item, clear_list_cache, column, descendants, page_header, 
                       text)
 
 PAGES: tuple[Page, ...] = (OverviewPage(), LogsTimelinePage(), EventsPage(),
-                           LogsPage(), UnitsPage(), AppsPage(), SourcesPage(),
-                           HelpPage())
+                            LogsPage(), HardwarePage(), UnitsPage(), AppsPage(), SourcesPage(),
+                            HelpPage())
 BOTTOM_PLACES: frozenset[str] = frozenset({"sources", "help"})
 _ACTIVE: weakref.ReferenceType[JunoWindow] | None = None
 
@@ -323,17 +324,8 @@ class JunoWindow(AppWindow):
         self.sidebar.clear()
         while child := self.bottom_list.get_first_child():
             self.bottom_list.remove(child)
-        counts = {
-            "overview": len(self.snapshot.resources),
-            "units": len(self.snapshot.units),
-            "logs-timeline": len(self.snapshot.logs),
-            "events": len(group_events(self.snapshot.timeline)),
-            "apps": len(self.snapshot.apps),
-            "sources": len(self.snapshot.sources),
-        }
         for item in PAGES:
-            row = SidebarRow(item.title, lead=RowLead.icon(item.icon),
-                             trail=counts.get(item.key))
+            row = SidebarRow(item.title, lead=RowLead.icon(item.icon))
             row.place_key = item.key
             if item.key in BOTTOM_PLACES:
                 self.bottom_list.append(row)
@@ -732,7 +724,7 @@ class JunoWindow(AppWindow):
             self.open_detail(item)
 
     def show_logs_for_selection(self) -> None:
-        """Carry the unit or app on this page into Logs Timeline as a predicate."""
+        """Carry the unit, app or hardware device into Logs Timeline."""
         item = self.detail_item
         if item is None:
             return
@@ -748,6 +740,13 @@ class JunoWindow(AppWindow):
             if app is None:
                 return
             predicates = app_predicates(app)
+        elif item.kind == "hardware":
+            from .derive import hardware_predicates
+            group = next((g for g in self.snapshot.hardware
+                          if g.device == item.key), None)
+            if group is None:
+                return
+            predicates = hardware_predicates(group)
         else:
             return
         self.drill_to("logs-timeline", predicates)
