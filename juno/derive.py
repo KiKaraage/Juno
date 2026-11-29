@@ -27,7 +27,16 @@ SECURITY_KINDS = {
     "AVC denial": "avc", "Failed authentication": "auth",
     "Privilege use": "privilege", "Firewall": "firewall",
 }
-HARDWARE_TOKENS = ("udev", "kernel", "firmware")
+
+DEVICE_TOKENS = (
+    "iwlwifi", "amdgpu", "i915", "xe", "nvme", "usb", "bluetooth",
+    "snd_hda", "snd-hda", "thunderbolt", "acpi", "thermal", "pcieport",
+    "drm", "firmware",
+)
+INTERFACE_RE = re.compile(r"\b(wlan\d+|wlp\S+|enp\S+|eth\d+|wl\w+)\b")
+DEVICE_TOKEN_RE = re.compile(
+    r"\b(" + "|".join(re.escape(token) for token in DEVICE_TOKENS) + r")\b"
+)
 
 LIFECYCLE_BUCKETS = (
     ("active", "Active"),
@@ -271,6 +280,45 @@ def audit_context(entry: LogEntry) -> str:
             entry.fields.get("AUDIT_CONTEXT", ""))
 
 
+def _device_from_fields(entry: LogEntry) -> str | None:
+    for key in ("SYSLOG_IDENTIFIER", "identifier", "_COMM"):
+        value = (entry.identifier if key == "identifier" else entry.fields.get(key, "")) or ""
+        low = value.lower()
+        for token in DEVICE_TOKENS:
+            if token in low:
+                return token
+        match = INTERFACE_RE.search(low)
+        if match:
+            return match.group(0)
+    return None
+
+
+def _device_from_message(entry: LogEntry) -> str | None:
+    low = entry.message.lower()
+    for token in DEVICE_TOKENS:
+        if token in low:
+            return token
+    match = INTERFACE_RE.search(low)
+    if match:
+        return match.group(0)
+    return None
+
+
+def _hardware_device(entry: LogEntry) -> str | None:
+    device = _device_from_fields(entry)
+    if device is not None:
+        return device
+    if (entry.unit or "").lower() == "kernel" or trusted_identifier(entry) == "kernel":
+        return _device_from_message(entry)
+    return None
+
+
+def _hardware_origin(entry: LogEntry) -> str:
+    if _device_from_fields(entry) is not None:
+        return "field"
+    return "heuristic"
+
+
 def trusted_identifier(entry: LogEntry) -> str:
     """The emitting process named by a journal field, lowercased."""
     return (entry.identifier or entry.fields.get("SYSLOG_IDENTIFIER", "") or
@@ -294,14 +342,14 @@ def classify_entry(entry: LogEntry) -> tuple[Classification, ...]:
         elif "firewall" in low or "nftables" in low:
             result.append(Classification("security", "Firewall", "field", ident))
 
-    origins = (ident, entry.unit.lower(),
-               entry.fields.get("_SYSTEMD_UNIT", "").lower())
-    if any(token in name for name in origins for token in HARDWARE_TOKENS):
-        result.append(Classification("hardware", "Hardware event", "field",
-                                     ident or entry.unit))
-    elif any(word in low for word in ("wifi", "wlan", "associate", "firmware")):
-        result.append(Classification("hardware", "Hardware event", "heuristic",
-                                     entry.message))
+    device_id = _hardware_device(entry)
+    if device_id is not None:
+        origin = _hardware_origin(entry)
+        if origin == "field":
+            result.append(Classification("hardware", "Hardware event", "field", device_id))
+        else:
+            result.append(Classification("hardware", "Hardware event", "heuristic",
+                                         entry.message))
 
     user_unit = entry.fields.get("_SYSTEMD_USER_UNIT")
     system_unit = entry.fields.get("_SYSTEMD_UNIT")
@@ -351,6 +399,11 @@ def unit_predicates(unit: Unit) -> tuple[FieldPredicate, ...]:
 def app_predicates(app: AppFootprint) -> tuple[FieldPredicate, ...]:
     """Scope names are the most precise identifier an app has; fall back to its ID."""
     return (FieldPredicate("unit", app.scope or app.app_id, "contains"),)
+
+
+def hardware_predicates(group) -> tuple[FieldPredicate, ...]:
+    """Narrow logs to one hardware device by its resolved name."""
+    return (FieldPredicate("identifier", group.device, "contains"),)
 
 
 def unit_for_entry(entry: LogEntry | None,
@@ -580,6 +633,46 @@ def build_security(logs: Iterable[LogEntry]) -> list[SecurityEvent]:
     return sorted(events, key=_security_sort)[:80]
 
 
+def hardware_for_entry(entry: LogEntry):
+    device = _hardware_device(entry)
+    if device is None:
+        return None
+    origin = _hardware_origin(entry)
+    return model.HardwareGroup(
+        device=device, count=1, errors=int(entry.error),
+        first=entry.t, last=entry.t, method=origin,
+        occurrences=((entry.t, entry.message, entry.error),),
+    )
+
+
+def _hardware_sort(group):
+    return (-group.last, group.device)
+
+
+def build_hardware(logs: Iterable[LogEntry]):
+    groups: dict[str, model.HardwareGroup] = {}
+    for entry in logs:
+        resolved = hardware_for_entry(entry)
+        if resolved is None:
+            continue
+        key = resolved.device
+        existing = groups.get(key)
+        if existing is None:
+            groups[key] = resolved
+            continue
+        existing.count += 1
+        existing.errors += int(entry.error)
+        existing.first = min(existing.first, entry.t)
+        existing.last = max(existing.last, entry.t)
+        # keep the more trusted method: field wins over heuristic
+        if existing.method == "heuristic" and resolved.method == "field":
+            existing.method = "field"
+        existing.occurrences = existing.occurrences + ((entry.t, entry.message, entry.error),)
+    for group in groups.values():
+        group.occurrences = tuple(sorted(group.occurrences, key=lambda p: p[0], reverse=True))
+    return sorted(groups.values(), key=_hardware_sort)
+
+
 def scope_snapshot(snapshot: Snapshot, query) -> Snapshot:
     """Apply one composed query to the log-derived views of a snapshot.
 
@@ -595,7 +688,8 @@ def scope_snapshot(snapshot: Snapshot, query) -> Snapshot:
                    patterns=build_patterns(logs),
                    timeline=build_timeline(logs),
                    connectivity=build_connectivity(logs),
-                   security=build_security(logs))
+                   security=build_security(logs),
+                   hardware=build_hardware(logs))
 
 
 @dataclass
@@ -632,6 +726,7 @@ class DerivedViews:
         self._timeline: dict[tuple, list[TimelineEvent]] = {}
         self._connectivity: dict[tuple, Connectivity] = {}
         self._security: dict[tuple, list[SecurityEvent]] = {}
+        self._hardware: dict[tuple, object] = {}
         self._logs: list[LogEntry] = []
         self._cache: dict[str, object] = {}
         self.rebuilds = 0
@@ -693,6 +788,7 @@ class DerivedViews:
         self._timeline[ident] = timeline_for_entry(entry)
         self._connectivity[ident] = connectivity_for_entry(entry)
         self._security[ident] = security_for_entry(entry)
+        self._hardware[ident] = hardware_for_entry(entry)
 
     def _remove(self, ident: tuple) -> None:
         self._entries.pop(ident, None)
@@ -709,6 +805,7 @@ class DerivedViews:
         self._timeline.pop(ident, None)
         self._connectivity.pop(ident, None)
         self._security.pop(ident, None)
+        self._hardware.pop(ident, None)
 
     @staticmethod
     def _resync(group: _PatternGroup) -> None:
@@ -781,3 +878,10 @@ class DerivedViews:
         for entry in self._logs:
             events.extend(self._security.get(entry_identity(entry), ()))
         return sorted(events, key=_security_sort)[:80]
+
+    @property
+    def hardware(self):
+        return self._result("hardware", self._build_hardware)  # type: ignore[return-value]
+
+    def _build_hardware(self):
+        return build_hardware(self._logs)
