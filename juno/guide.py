@@ -32,15 +32,16 @@ HELP_TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "One read window has a row limit, a byte budget and a time range. A read that hits its budget is labelled sampled, so a busy host gives an honest slice instead of a whole boot.",
         "A `__CURSOR` marks one position in the journal. Juno validates it, scopes it to a boot ID and drops it when the boot changes, so an incremental read never reuses a stale position.",
         "Repeated messages form a pattern grouped by `MESSAGE_ID` when the emitter supplies one, otherwise by the message template. One row shows a count, the span it covers and a representative sample.",
-        "Logs Analysis groups patterns under the unit that emitted them, so the loudest source is named first and every row says where it came from.",
-        "An event is a labelled moment such as a unit start, a session or a network change. Repeated events fold into one row with a count and an interval, newest first, and severity comes from the record's priority.",
+        "Logs Analysis groups patterns under the unit that emitted them, so the loudest source is named first and every row says where it came from. Message patterns and every noisy unit are shown; the section captions wrap and the page header subtitle stays on one line with an ellipsis when space is tight.",
+        "An event is a labelled moment such as a unit start, a session or a network change. Repeated events fold into one row with a count and an interval, newest first, and severity comes from the record's priority. Events counts folded groups in the sidebar, while Logs Analysis carries no sidebar count.",
         "A record at priority 3 or lower counts as an error. That count feeds the pattern error ratio and Health's recent error rate.",
-        "Juno keeps at most 8000 records in memory. A capped view reports how many records it shows out of the total.",
+        "Juno keeps at most 8000 records in memory. A capped view shows a centred `Show N more` button, not a `Showing N of M` line. Occurrence tables in pattern and event details list Time and Message, with Message taking multiple lines instead of one truncated line, and widen with the same centred button.",
+        "Selecting a row opens a detail page on the `NavigationTrail` only. It does not set a search predicate and does not drop a chip into the bottom action bar. Use View entries in the detail header to drill down, which then sets a `template` or `message_id` predicate and shows a filter chip that can be cleared.",
     )),
     ("Field names", (
         "Captured journal fields appear in entry details and in export.",
         "Juno reads `MESSAGE`, `PRIORITY`, `_PID`, `_COMM`, `_SYSTEMD_UNIT`, `_SYSTEMD_USER_UNIT`, `USER_UNIT`, `SYSLOG_IDENTIFIER`, `MESSAGE_ID`, `_BOOT_ID`, `__CURSOR`, `__REALTIME_TIMESTAMP`, `_SOURCE_REALTIME_TIMESTAMP`, `CODE_FUNC` and `SELINUX_CONTEXT`.",
-        "Pattern groups use `unit`, `template` and `message_id`; drill-down uses `unit` and `identifier`.",
+        "Pattern groups use `unit`, `template` and `message_id`; drill-down uses `unit` and `identifier`. Logs Analysis also records the emitting unit in each pattern row's caption and its rate line.",
         "A record without a captured field is never guessed from message text.",
     )),
     ("Systemd report", (
@@ -67,8 +68,8 @@ HELP_TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (
     )),
     ("Search", (
         "The search field in the sidebar foot is free text. It matches case-insensitively as a substring of a record's message, unit and identifier.",
-        "There is no `field:value` syntax; field narrowing comes from the filter menu and from drill-down actions such as View entries and Show logs.",
-        "Clear the field to show every record in the active range.",
+        "There is no `field:value` syntax; field narrowing comes from the filter menu and from drill-down actions such as View entries and Show logs. Opening a detail does not narrow the list and leaves the action bar without a Pattern chip; View entries is the explicit drill-down that adds the chip.",
+        "Clear the field to show every record in the active range. Clear Predicates via the chip's dismiss removes any active drill-down without changing range, boot or search text.",
     )),
     ("Redaction", (
         "Export writes the full snapshot with redaction on by default; it is best-effort.",
