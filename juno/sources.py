@@ -20,7 +20,7 @@ from typing import Any, Callable, Sequence
 
 from .model import (DEFAULT_LOG_WINDOW, LogEntry, NetworkInfo, ReadWindow,
                     RETAINED_LOG_LIMIT, Resource, SourceResult, SourceStatus,
-                    group_tracebacks, in_window)
+                    group_tracebacks, in_window, merge_logs)
 
 Runner = Callable[[list[str], int], tuple[int, str, str]]
 
@@ -36,7 +36,7 @@ JOURNAL_FIELDS = (
     "MESSAGE", "PRIORITY", "_PID", "_COMM", "_SYSTEMD_UNIT",
     "_SYSTEMD_USER_UNIT", "SYSLOG_IDENTIFIER", "MESSAGE_ID", "_BOOT_ID",
     "__CURSOR", "__REALTIME_TIMESTAMP", "_SOURCE_REALTIME_TIMESTAMP",
-    "USER_UNIT", "CODE_FUNC", "SELINUX_CONTEXT",
+    "__MONOTONIC_TIMESTAMP", "USER_UNIT", "CODE_FUNC", "SELINUX_CONTEXT",
 )
 
 # A bounded journal read keeps a refresh cheap; the noise leaderboard needs a
@@ -53,6 +53,13 @@ JOURNAL_MAX_LIMIT = 8000
 # that fallback bounded.
 LOG_FILE_ROOTS = ("/var/log",)
 LOG_FILE_LIMIT = 300
+
+# The device table reads one whole boot, not the glance-sized log window:
+# device records cluster at boot and would otherwise scroll out of reach. The
+# caps keep one pathological boot from eating memory; a read that hits either
+# cap is labelled sampled.
+BOOT_SCAN_LIMIT = 100_000
+BOOT_SCAN_MAX_BYTES = 24_000_000
 
 # Connectivity is read from a few bounded host commands; none of them scans
 # logs or blocks on a daemon that is not running.
@@ -335,6 +342,7 @@ class Sources:
         self.slow_ttl = max(0.0, slow_ttl)
         self._slow_cache: dict[str, _Cached] = {}
         self.cursor: str = ""
+        self._boot: dict[str, Any] = {}
         configured = os.environ.get("JUNO_LOG_DIRS")
         roots = (configured.split(os.pathsep) if configured else None) or LOG_FILE_ROOTS
         self.log_roots = list(roots) if log_roots is None else list(log_roots)
@@ -470,6 +478,63 @@ class Sources:
                                   bytes_read=bytes_read)
         return SourceResult(entries, status)
 
+    @staticmethod
+    def _journal_entries(out: str, budget: int, window: ReadWindow | None
+                         ) -> tuple[list[LogEntry], int, int, str, bool]:
+        """Parse journal JSON lines under one byte budget.
+
+        ``window`` is applied per record when given; the boot scan passes
+        None so one read can serve every time range.
+        """
+        entries: list[LogEntry] = []
+        lines_seen = 0
+        bytes_seen = 0
+        last = ""
+        for line in (out or "").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            lines_seen += 1
+            bytes_seen += len(line.encode("utf-8", "replace")) + 1
+            if bytes_seen > budget:
+                break
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            try:
+                t = int(item.get("__REALTIME_TIMESTAMP") or
+                        item.get("_SOURCE_REALTIME_TIMESTAMP") or 0) / 1_000_000.0
+            except (TypeError, ValueError):
+                t = 0.0
+            try:
+                priority = int(item.get("PRIORITY", 7))
+            except (TypeError, ValueError):
+                priority = 7
+            try:
+                monotonic = int(item.get("__MONOTONIC_TIMESTAMP") or 0) / 1_000_000.0
+            except (TypeError, ValueError):
+                monotonic = 0.0
+            fields = {k: str(v) for k, v in item.items() if k.isupper()}
+            entry = LogEntry(
+                t=t,
+                unit=item.get("_SYSTEMD_UNIT") or item.get("SYSLOG_IDENTIFIER") or "",
+                user_unit=item.get("_SYSTEMD_USER_UNIT") or item.get("USER_UNIT") or "",
+                priority=priority,
+                message=str(item.get("MESSAGE", "")),
+                identifier=item.get("SYSLOG_IDENTIFIER", ""),
+                boot_id=item.get("_BOOT_ID", ""),
+                cursor=item.get("__CURSOR", ""),
+                fields=fields,
+                monotonic=monotonic,
+            )
+            if window is not None and not in_window(entry, window):
+                continue
+            entries.append(entry)
+            if entry.cursor:
+                last = entry.cursor
+        return entries, lines_seen, bytes_seen, last, bytes_seen > budget
+
     def journal(self, *, after_cursor: str | None = None, unit: str | None = None,
                 user_unit: str | None = None, limit: int | None = None,
                 window: ReadWindow = DEFAULT_LOG_WINDOW) -> SourceResult:
@@ -497,49 +562,8 @@ class Sources:
                 code, out, err = self._run(argv)
             except (OSError, subprocess.SubprocessError) as exc:
                 return None, [], 0, "", 0, str(exc)
-            entries: list[LogEntry] = []
-            lines_seen = 0
-            bytes_seen = 0
-            last = ""
-            for line in (out or "").splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                lines_seen += 1
-                bytes_seen += len(line.encode("utf-8", "replace")) + 1
-                if bytes_seen > budget:
-                    break
-                try:
-                    item = json.loads(line)
-                except ValueError:
-                    continue
-                try:
-                    t = int(item.get("__REALTIME_TIMESTAMP") or
-                            item.get("_SOURCE_REALTIME_TIMESTAMP") or 0) / 1_000_000.0
-                except (TypeError, ValueError):
-                    t = 0.0
-                try:
-                    priority = int(item.get("PRIORITY", 7))
-                except (TypeError, ValueError):
-                    priority = 7
-                fields = {k: str(v) for k, v in item.items() if k.isupper()}
-                entry = LogEntry(
-                    t=t,
-                    unit=item.get("_SYSTEMD_UNIT") or item.get("SYSLOG_IDENTIFIER") or "",
-                    user_unit=item.get("_SYSTEMD_USER_UNIT") or item.get("USER_UNIT") or "",
-                    priority=priority,
-                    message=str(item.get("MESSAGE", "")),
-                    identifier=item.get("SYSLOG_IDENTIFIER", ""),
-                    boot_id=item.get("_BOOT_ID", ""),
-                    cursor=item.get("__CURSOR", ""),
-                    fields=fields,
-                )
-                if not in_window(entry, window):
-                    continue
-                entries.append(entry)
-                if entry.cursor:
-                    last = entry.cursor
-            over_budget = bytes_seen > budget
+            entries, lines_seen, bytes_seen, last, over_budget = (
+                self._journal_entries(out, budget, window))
             return (code, err), entries, lines_seen, last, bytes_seen, over_budget
 
         call, entries, lines_seen, last, bytes_read, over_budget = read(requested)
@@ -582,6 +606,50 @@ class Sources:
         status.sampled = bool(full or over_budget)
         status.bytes_read = bytes_read
         return SourceResult(entries, status)
+
+    def journal_boot(self, boot: str = "0") -> SourceResult:
+        """Read one whole boot for device grouping.
+
+        The first read of a boot is a full scan; later reads follow the cursor
+        so a poll pays only for new records. A read cut at a cap keeps its
+        cursor and is labelled sampled, never presented as complete.
+        """
+        name = "journalctl boot"
+        target = boot or "0"
+        previous = self._boot if self._boot.get("boot") == target else {}
+        after = str(previous.get("cursor", ""))
+        if after and not valid_cursor(after):
+            after = ""
+        argv = [self.journal_bin, "--boot=" + target, "-o", "json", "--no-pager",
+                "--output-fields=" + ",".join(JOURNAL_FIELDS)]
+        if after:
+            argv.append("--after-cursor=" + after)
+        argv += ["--reverse", "-n", str(BOOT_SCAN_LIMIT)]
+        try:
+            code, out, err = self._run(argv)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return SourceResult(list(previous.get("entries", ())),
+                                SourceStatus(name, False, "unavailable", str(exc)))
+        entries, lines_seen, bytes_read, last, over_budget = self._journal_entries(
+            out, BOOT_SCAN_MAX_BYTES, None)
+        full = lines_seen >= BOOT_SCAN_LIMIT
+        merged = merge_logs(previous.get("entries", ()), group_tracebacks(entries),
+                            max_entries=BOOT_SCAN_LIMIT)
+        cursor = str(previous.get("cursor", ""))
+        if not full and not over_budget:
+            cursor = last or cursor
+        self._boot = {"boot": target, "entries": merged, "cursor": cursor}
+        status = self._status(name, code, err, len(merged))
+        if code == 0 and not lines_seen and not merged:
+            status = replace(status, ok=False, mode="unavailable",
+                             detail="no records for this boot")
+        if over_budget:
+            status.detail = "byte budget reached, cursor held; " + status.detail
+        if full:
+            status.detail = "read limit reached, cursor held; " + status.detail
+        status.sampled = bool(full or over_budget)
+        status.bytes_read = bytes_read
+        return SourceResult(list(merged), status)
 
     def _systemctl_kind(self, kind: str, *, user: bool) -> SourceResult:
         """One systemctl listing; enablement is the caller's slow provider."""

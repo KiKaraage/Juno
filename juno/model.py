@@ -478,6 +478,7 @@ class LogEntry:
     cursor: str = ""
     user_unit: str = ""
     fields: dict[str, str] = field(default_factory=dict)
+    monotonic: float = 0.0              # seconds since boot, from the journal
 
     @property
     def error(self) -> bool:
@@ -771,6 +772,25 @@ class HardwareGroup:
 
 
 @dataclass
+class HardwareScope:
+    """What the device table folded, and how complete that read was.
+
+    ``source`` is ``boot`` when the table came from the selected boot's
+    journal, or ``window`` when the boot read failed and the bounded log
+    window is all there is. ``corrected`` counts records whose recorded time
+    came from an unsynced clock and was rebuilt from the boot clock.
+    """
+    source: str = "window"             # boot | window
+    boot_id: str = ""
+    records: int = 0
+    corrected: int = 0
+    first: float = 0.0
+    last: float = 0.0
+    complete: bool = False
+    detail: str = ""
+
+
+@dataclass
 class SecurityEvent:
     t: float
     kind: str                          # avc | auth | privilege | firewall
@@ -844,6 +864,7 @@ class Snapshot:
     network: NetworkInfo = field(default_factory=NetworkInfo)
     security: list[SecurityEvent] = field(default_factory=list)
     hardware: list[HardwareGroup] = field(default_factory=list)
+    hardware_scope: HardwareScope = field(default_factory=HardwareScope)
     boots: list[BootInfo] = field(default_factory=list)
     sources: list[SourceStatus] = field(default_factory=list)
     cursor: str = ""
@@ -873,7 +894,8 @@ class Snapshot:
         if scope == "all":
             fields = ("mode", "boot_id", "identity", "health", "resources", "units",
                       "logs", "patterns", "timeline", "apps", "connectivity",
-                      "network", "security", "hardware", "boots", "sources")
+                      "network", "security", "hardware", "hardware_scope", "boots",
+                      "sources")
         else:
             fields = {
                 "overview": ("identity", "health", "resources", "units",
@@ -881,7 +903,7 @@ class Snapshot:
                 "units": ("units", "health", "mode"),
                 "logs": ("logs", "patterns", "timeline", "connectivity", "security", "hardware",
                          "sources", "mode"),
-                "hardware": ("logs", "hardware", "sources", "mode"),
+                "hardware": ("logs", "hardware", "hardware_scope", "sources", "mode"),
                 "logs-timeline": ("logs", "sources", "mode"),
                 "apps": ("apps", "logs", "mode"),
                 "sources": ("sources", "mode"),
@@ -988,6 +1010,10 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
     hardware_raw = _decode_list(data.get("hardware"), HardwareGroup)
     for group in hardware_raw:
         group.occurrences = tuple(tuple(row) for row in group.occurrences)
+    scope_raw = data.get("hardware_scope") or {}
+    hardware_scope = HardwareScope(**{
+        k: v for k, v in scope_raw.items()
+        if k in {f.name for f in fields(HardwareScope)}})
     boots = []
     for item in data.get("boots") or []:
         item = dict(item)
@@ -1012,6 +1038,7 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
         network=network,
         security=_decode_list(data.get("security"), SecurityEvent),
         hardware=hardware_raw,
+        hardware_scope=hardware_scope,
         boots=boots,
         sources=_decode_list(data.get("sources"), SourceStatus),
         cursor=data.get("cursor", ""),

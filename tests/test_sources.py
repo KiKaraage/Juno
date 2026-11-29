@@ -42,6 +42,59 @@ class JournalStatusTests(unittest.TestCase):
         self.assertTrue(result.status.ok)
 
 
+class BootJournalTests(unittest.TestCase):
+    def test_a_boot_read_names_the_boot_and_keeps_records(self):
+        fake = FakeRunner()
+        result = Sources(fake).journal_boot("boot-a")
+        self.assertTrue(result.status.ok)
+        self.assertIn("--boot=boot-a", fake.calls[-1])
+        self.assertEqual(len(result.value), 1)
+        self.assertEqual(result.status.noun, "records")
+
+    def test_the_second_read_follows_the_cursor(self):
+        fake = FakeRunner()
+        src = Sources(fake)
+        src.journal_boot("boot-a")
+        src.journal_boot("boot-a")
+        self.assertIn("--after-cursor=cursor-1", fake.calls[-1])
+
+    def test_monotonic_stamp_is_kept(self):
+        row = {"MESSAGE": "iwlwifi: ready", "PRIORITY": "6",
+               "_SYSTEMD_UNIT": "kernel", "SYSLOG_IDENTIFIER": "kernel",
+               "_BOOT_ID": "boot-a", "__CURSOR": "c1",
+               "__REALTIME_TIMESTAMP": "1795123456000000",
+               "__MONOTONIC_TIMESTAMP": "12500000"}
+        result = Sources(FakeRunner(
+            {"journalctl": (0, json.dumps(row) + "\n", "")})).journal_boot()
+        self.assertAlmostEqual(result.value[0].monotonic, 12.5)
+        self.assertAlmostEqual(result.value[0].t, 1795123456.0)
+
+    def test_a_failed_boot_read_is_reported(self):
+        result = Sources(FakeRunner(
+            {"journalctl": (1, "", "permission denied")})).journal_boot()
+        self.assertFalse(result.status.ok)
+        self.assertEqual(result.status.detail, "permission denied")
+
+    def test_an_empty_boot_stays_unavailable_on_every_read(self):
+        src = Sources(FakeRunner({"journalctl": (0, "", "")}))
+        for _attempt in range(2):
+            result = src.journal_boot()
+            self.assertFalse(result.status.ok)
+            self.assertIn("no records for this boot", result.status.detail)
+
+    def test_a_boot_read_cut_at_the_budget_is_sampled(self):
+        rows = "".join(json.dumps({
+            "MESSAGE": "x" * 400, "PRIORITY": "6", "__CURSOR": "c%d" % index,
+            "__REALTIME_TIMESTAMP": str(1795123456000000 + index),
+        }) + "\n" for index in range(6))
+        from unittest import mock
+        with mock.patch("juno.sources.BOOT_SCAN_MAX_BYTES", 900):
+            result = Sources(FakeRunner({"journalctl": (0, rows, "")})).journal_boot()
+        self.assertTrue(result.status.sampled)
+        self.assertIn("byte budget reached", result.status.detail)
+        self.assertLess(len(result.value), 6)
+
+
 class NetworkSourceTests(unittest.TestCase):
     def replies(self):
         return {

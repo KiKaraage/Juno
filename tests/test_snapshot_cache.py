@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from juno import snapshot_cache  # noqa: E402
-from juno.model import (LogEntry, Snapshot, SourceStatus, empty_snapshot,  # noqa: E402
-                        snapshot_from_dict)
+from juno.model import (HardwareScope, LogEntry, Snapshot, SourceStatus,  # noqa: E402
+                        empty_snapshot, snapshot_from_dict)
 
 
 def sample(mode: str = "live") -> Snapshot:
@@ -37,6 +37,18 @@ class SnapshotCacheTests(unittest.TestCase):
             self.assertEqual(loaded.logs[0].message, "line one")
             self.assertEqual(loaded.sources[0].sampled_at, 110.0)
             self.assertEqual([p.name for p in path.parent.iterdir()], ["last-good.json"])
+
+    def test_hardware_scope_survives_the_cache(self):
+        scope = HardwareScope(source="boot", boot_id="boot-1", records=900,
+                              corrected=2, first=100.0, last=200.0, complete=True,
+                              detail="900 records")
+        snap = sample()
+        snap.hardware_scope = scope
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "last-good.json"
+            self.assertTrue(snapshot_cache.save(snap, path))
+            loaded = snapshot_cache.load(path)
+            self.assertEqual(loaded.hardware_scope, scope)
 
     def test_save_rejects_snapshots_without_usable_data(self):
         with tempfile.TemporaryDirectory() as folder:
