@@ -96,15 +96,87 @@ def header_subtitle(kind: str, snapshot) -> str:
         return "%d flatpak apps · %d matched desktop apps · %d running" % (
             flatpak, matched, running)
     if kind == "hardware":
-        total = sum(group.count for group in snapshot.hardware)
-        failing = sum(1 for group in snapshot.hardware if group.errors)
-        return "%d devices · %d events · %d with errors" % (
-            len(snapshot.hardware), total, failing)
+        return hardware_scope_line(snapshot)
     if kind == "sources":
         available = sum(1 for status in snapshot.sources if status.ok)
         return "%s · %d of %d providers available" % (
             snapshot.mode.title(), available, len(snapshot.sources))
     return ""
+
+
+WIFI_DRIVERS = frozenset({
+    "iwlwifi", "iwlegacy", "iwlmvm", "ath5k", "ath9k", "ath10k", "ath11k",
+    "ath12k", "mt76", "rtw88", "rtw89", "rtl8xxxu", "brcmfmac",
+})
+DEVICE_CLASS_LABELS = {
+    "wifi": "WiFi", "ethernet": "Ethernet", "usb": "USB", "bluetooth": "Bluetooth",
+    "acpi": "ACPI", "thermal": "Thermal", "firmware": "Firmware",
+    "audio": "Audio", "display": "Display", "storage": "Storage",
+    "thunderbolt": "Thunderbolt", "pcie": "PCIe",
+}
+DEVICE_CLASS_TOKENS = {
+    "snd_hda": "audio", "snd-hda": "audio",
+    "i915": "display", "drm": "display", "amdgpu": "display", "xe": "display",
+    "nvme": "storage", "pcieport": "pcie",
+}
+
+
+def hardware_class(device: str) -> str:
+    """The hardware type a device name belongs to, for one section per type."""
+    low = device.lower()
+    if low in WIFI_DRIVERS or low.startswith("wl"):
+        return "wifi"
+    if low.startswith(("enp", "eth", "eno", "ens", "enx")):
+        return "ethernet"
+    return DEVICE_CLASS_TOKENS.get(low, low)
+
+
+def hardware_class_label(group: str) -> str:
+    """The display label for a hardware type, leaving unknown names unchanged."""
+    return DEVICE_CLASS_LABELS.get(group, group)
+
+
+def hardware_device_label(device: str) -> str:
+    """A display name for one device name, through its hardware type."""
+    return hardware_class_label(hardware_class(device))
+
+
+def hardware_scope_line(snapshot) -> str:
+    """What the device table holds: a count even when there is nothing."""
+    scope = getattr(snapshot, "hardware_scope", None)
+    if getattr(snapshot, "mode", "") == "demo":
+        where = "the bundled sample"
+    elif scope is not None and scope.source == "boot":
+        current = getattr(snapshot, "boot_id", "")
+        where = ("this boot" if not scope.boot_id or scope.boot_id == current
+                 else "the selected boot")
+    else:
+        where = "the log read window"
+    return "%d devices · %d events · %d errors in %s" % (
+        len(snapshot.hardware),
+        sum(group.count for group in snapshot.hardware),
+        sum(group.errors for group in snapshot.hardware),
+        where)
+
+
+def hardware_scope_note(snapshot) -> str:
+    """How the device table was read, and what bounded that read."""
+    scope = getattr(snapshot, "hardware_scope", None)
+    if scope is None or not scope.records:
+        return ""
+    if scope.source == "boot":
+        line = "Boot journal · %d records" % scope.records
+        if scope.first and scope.last:
+            line += " · %s to %s" % (_short_clock(scope.first),
+                                     _short_clock(scope.last))
+        if not scope.complete:
+            line += " · sampled"
+    else:
+        line = "Log read window · %d records · %s" % (
+            scope.records, scope.detail or "boot journal unavailable")
+    if scope.corrected:
+        line += " · %d clock-stepped times rebuilt from the boot clock" % scope.corrected
+    return line
 
 
 def health_progress_tone(level: str) -> str:
@@ -230,7 +302,8 @@ def match_method_label(method: str, source: str = "flatpak") -> str:
     }.get(method, "Not matched")
 
 
-def empty_text(kind: str, *, unavailable: bool = False, busy: bool = False) -> str:
+def empty_text(kind: str, *, unavailable: bool = False, busy: bool = False,
+               source: str = "") -> str:
     if busy:
         return "Refreshing…"
     if unavailable:
@@ -239,8 +312,15 @@ def empty_text(kind: str, *, unavailable: bool = False, busy: bool = False) -> s
             "patterns": "No log source to derive repeated messages from.",
             "timeline": "No log source to build a timeline from.",
             "events": "No log source to build events from.",
+            "hardware": "No log source to read device records from.",
             "list": "This provider is unavailable on this host.",
         }.get(kind, "Source unavailable.")
+    if kind == "hardware":
+        if source == "boot":
+            return "No device records in this boot journal."
+        if source == "demo":
+            return "No device records in the bundled sample."
+        return "No device records in the log read window."
     return {
         "entries": "No entries in this range. Clear the search or choose a wider window.",
         "patterns": "No repeated messages in this range.",

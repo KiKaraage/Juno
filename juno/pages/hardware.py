@@ -1,4 +1,4 @@
-"""Hardware: a device table, not another record list."""
+"""Hardware: one section per hardware type, each listing its own records."""
 from __future__ import annotations
 
 import gi
@@ -10,25 +10,14 @@ from luma_appkit import Card  # noqa: E402
 
 from ..model import HardwareGroup, Query, Snapshot  # noqa: E402
 from ..states import (HeaderAction, classification_method_label,  # noqa: E402
-                      header_subtitle, query_window_label)
-from ..widgets import (Item, column, facts, format_time, heading, is_narrow,  # noqa: E402
-                       select_list, table_rows, text)
+                      hardware_class, hardware_class_label,
+                      hardware_device_label, hardware_scope_line,
+                      hardware_scope_note, header_subtitle)
+from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
+                       is_narrow, pill, row, table_rows, text, widen_limit)
 from .base import Page, copy_details_action, note, refresh_action, show_logs_action  # noqa: E402
 
-
-def _hardware_columns():
-    if is_narrow():
-        return [
-            ("Device", 96, "row-title"),
-            ("Errors", 40, "caption"),
-            ("Last seen", 64, "caption"),
-        ]
-    return [
-        ("Device", 120, "row-title"),
-        ("Events", 56, "numeric"),
-        ("Errors", 48, "numeric"),
-        ("Last seen", 72, "caption"),
-    ]
+SECTION_MESSAGE_LIMIT = 5
 
 
 def _occ_columns():
@@ -49,13 +38,16 @@ class HardwarePage(Page):
     key = "hardware"
     title = "Hardware"
     icon = "cpu"
-    filters = (("all", "Everything", "list"), ("errors", "Errors", "triangle-alert"),)
+    filters = (("all", "Everything", "list"), ("errors", "Errors", "triangle-alert"))
+
+    def __init__(self) -> None:
+        self._limits: dict[str, int] = {}
 
     def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("hardware", snapshot)
         if not subtitle:
-            subtitle = "%d devices · %d events in this window" % (
+            subtitle = "%d devices · %d events in this boot" % (
                 len(snapshot.hardware),
                 sum(group.count for group in snapshot.hardware))
         actions = [refresh_action(), copy_details_action(item is not None)]
@@ -76,55 +68,63 @@ class HardwarePage(Page):
                 continue
             if query.filter == "errors" and not group.errors:
                 continue
-            if is_narrow():
-                values = [group.device, str(group.errors), format_time(group.last)]
-            else:
-                values = [group.device, group.count, group.errors, format_time(group.last)]
-            table_values = values
             result.append(Item(
-                "hardware", group.device, group.device,
+                "hardware", group.device, hardware_device_label(group.device),
                 "%d events · %d errors" % (group.count, group.errors),
-                format_time(group.last), self._tone(group),
-                data=(group, table_values)))
+                format_time(group.last), self._tone(group), data=group))
         return result
 
-    @staticmethod
-    def _row(item: Item) -> Gtk.Widget:
-        group, values = item.data if isinstance(item.data, tuple) else (None, [])
-        columns = _hardware_columns()
-        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        line.add_css_class("juno-table-row")
-        for (title, width, role), value in zip(columns, values):
-            from ..widgets import text as t
-            lab = t(str(value), "caption" if role == "caption" else
-                    ("row-title" if role == "row-title" else role))
-            if role == "row-title":
-                lab.label.set_ellipsize(Pango.EllipsizeMode.END)
-                lab.label.set_tooltip_text(str(value))
-                lab.set_size_request(width, -1)
-            elif role == "numeric":
-                lab.label.set_xalign(1.0)
-                lab.label.set_hexpand(True)
-                lab.set_size_request(width, -1)
-            else:
-                lab.set_size_request(width, -1)
-            line.append(lab)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        box.add_css_class("juno-row-card")
-        box.append(line)
-        return box
-
-    def _table_header(self) -> Gtk.Widget:
-        columns = _hardware_columns()
-        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        line.add_css_class("juno-table-head")
-        for title, width, role in columns:
-            lab = text(title, "caption", muted=True)
-            lab.set_size_request(width, -1)
-            if role == "numeric":
-                lab.label.set_xalign(1.0)
-            line.append(lab)
+    def _message_row(self, stamp: float, message: str, error: bool) -> Gtk.Widget:
+        line = row(8)
+        clock = text(format_time(stamp), "caption", muted=True)
+        clock.set_size_request(64 if is_narrow() else 72, -1)
+        line.append(clock)
+        level = text("ERROR" if error else "INFO", "caption", muted=not error)
+        level.set_size_request(40 if is_narrow() else 48, -1)
+        line.append(level)
+        body = text(message, "body", wrap=True)
+        wrapping = body.label
+        wrapping.set_ellipsize(Pango.EllipsizeMode.NONE)
+        wrapping.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        wrapping.set_single_line_mode(False)
+        wrapping.set_lines(-1)
+        line.append(body)
         return line
+
+    def _section(self, kind: str, groups: list[HardwareGroup]) -> Card:
+        body = column(6)
+        count = sum(group.count for group in groups)
+        errors = sum(group.errors for group in groups)
+        first = min(group.first for group in groups)
+        last = max(group.last for group in groups)
+        head = heading(hardware_class_label(kind), count)
+        if errors:
+            head.append(pill("%d error%s" % (
+                errors, "" if errors == 1 else "s"), "bad"))
+        head.append(Gtk.Box(hexpand=True))
+        head.append(text(format_time(last), "caption", muted=True))
+        body.append(head)
+        names = [group.device for group in groups if group.device.lower() != kind]
+        method = ("field" if all(group.method == "field" for group in groups)
+                  else "heuristic")
+        parts = [" · ".join(names)] if names else []
+        parts.append("First seen " + format_time(first))
+        parts.append("decided by " + classification_method_label(method).lower())
+        body.append(text(" · ".join(parts), "caption", muted=True, wrap=True))
+
+        occurrences = [row for group in groups for row in group.occurrences]
+        occurrences.sort(key=lambda row: row[0], reverse=True)
+        key = "hardware-" + kind
+        limit = self._limits.get(key, SECTION_MESSAGE_LIMIT)
+        shown = occurrences[:limit]
+        for stamp, message, error in shown:
+            body.append(self._message_row(stamp, message, error))
+        footer = cap_footer(
+            widen_limit(self._limits, key, limit, len(occurrences)),
+            remaining=len(occurrences) - len(shown))
+        if footer is not None:
+            body.append(footer)
+        return Card(child=body)
 
     def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
         page = column(14)
@@ -133,35 +133,35 @@ class HardwarePage(Page):
         page.set_margin_top(24)
         page.set_margin_bottom(96)
 
-        section = column(6)
-        section.append(heading("Devices", len(snapshot.hardware)))
-        total = sum(group.count for group in snapshot.hardware)
-        total_errors = sum(group.errors for group in snapshot.hardware)
-        if snapshot.hardware:
-            section.append(text(
-                "%d devices · %d events · %d errors in this window" % (
-                    len(snapshot.hardware), total, total_errors),
-                "caption", muted=True, wrap=True))
-        if query.range != "all" or query.boot_id:
-            section.append(text(query_window_label(query), "caption",
-                                muted=True, wrap=True))
+        summary = column(4)
+        summary.append(heading("Devices", len(snapshot.hardware)))
+        summary.append(text(hardware_scope_line(snapshot), "caption",
+                            muted=True, wrap=True))
+        scope_note = hardware_scope_note(snapshot)
+        if scope_note:
+            summary.append(text(scope_note, "caption", muted=True, wrap=True))
+        if query.range != "all":
+            summary.append(text(
+                "Time ranges narrow log places, not the device table; it always "
+                "covers one boot.", "caption", muted=True, wrap=True))
+        page.append(Card(child=summary))
 
-        items = self.items(snapshot, query)
-        header = self._table_header()
-        listing = select_list(
-            items, self._pick, self._row, label="Hardware devices",
-            key="hardware-list", empty_text=note("list", snapshot),
-            header=header)
-        section.append(listing)
-        page.append(Card(child=section))
+        groups = self.items(snapshot, query)
+        if groups:
+            sections: dict[str, list[HardwareGroup]] = {}
+            for item in groups:
+                group = item.data
+                sections.setdefault(hardware_class(group.device), []).append(group)
+            ordered = sorted(sections.items(),
+                             key=lambda pair: -max(group.last for group in pair[1]))
+            for kind, members in ordered:
+                page.append(self._section(kind, members))
+        else:
+            empty = (note("hardware", snapshot)
+                     if query.filter == "all" and not query.text
+                     else note("list", snapshot))
+            page.append(Card(child=text(empty, "body", muted=True, wrap=True)))
         return page
-
-    @staticmethod
-    def _pick(item: Item) -> None:
-        from ..window import active_window
-        window = active_window()
-        if window:
-            window.open_detail(item)
 
     def detail_title(self, item: Item) -> str:
         return item.key
@@ -178,7 +178,8 @@ class HardwarePage(Page):
             return body
 
         body.append(Card(child=facts([
-            ("Device", group.device),
+            ("Device", hardware_device_label(group.device)),
+            ("Identifier", group.device),
             ("Events", group.count),
             ("Errors", group.errors),
             ("First seen", format_time(group.first)),

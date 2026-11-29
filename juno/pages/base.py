@@ -97,7 +97,11 @@ def busy() -> bool:
 
 
 def note(kind: str, snapshot: Snapshot) -> str:
-    return empty_text(kind, unavailable=log_unavailable(snapshot), busy=busy())
+    scope = getattr(snapshot, "hardware_scope", None)
+    source = ("demo" if snapshot.mode == "demo"
+              else scope.source if scope is not None else "")
+    return empty_text(kind, unavailable=log_unavailable(snapshot), busy=busy(),
+                      source=source)
 
 
 class Page(ABC):

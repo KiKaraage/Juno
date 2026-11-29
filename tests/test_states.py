@@ -8,13 +8,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from juno.model import (AppFootprint, Health, Identity, LogEntry, LogPattern,  # noqa: E402
-                        Snapshot, SourceStatus, TimelineEvent, Unit)
+from juno.model import (AppFootprint, Health, HardwareGroup, HardwareScope,  # noqa: E402
+                        Identity, LogEntry, LogPattern, Snapshot, SourceStatus,
+                        TimelineEvent, Unit)
 from juno.states import (HeaderAction, cap_note, classification_method_label,  # noqa: E402
-                         empty_text, event_repeat_label, header_subtitle,
-                         health_progress_tone, log_unavailable, match_method_label,
-                         pattern_caption, pattern_metric_line, redaction_note,
-                         severity_label, severity_tone, widen_step)
+                         empty_text, event_repeat_label, hardware_class,
+                         hardware_device_label, hardware_scope_line,
+                         hardware_scope_note, header_subtitle, health_progress_tone,
+                         log_unavailable, match_method_label, pattern_caption,
+                         pattern_metric_line, redaction_note, severity_label,
+                         severity_tone, widen_step)
 
 
 class StateTests(unittest.TestCase):
@@ -39,6 +42,61 @@ class StateTests(unittest.TestCase):
         for kind in ("entries", "patterns", "timeline", "list", "unknown"):
             self.assertTrue(empty_text(kind))
             self.assertTrue(empty_text(kind, unavailable=True))
+
+    def test_hardware_empty_text_names_the_scope(self):
+        self.assertIn("boot journal", empty_text("hardware", source="boot"))
+        self.assertIn("read window", empty_text("hardware", source="window"))
+        self.assertIn("bundled sample", empty_text("hardware", source="demo"))
+        self.assertIn("No log source", empty_text("hardware", unavailable=True))
+
+    def test_a_demo_snapshot_names_the_bundled_sample(self):
+        snapshot = Snapshot(mode="demo")
+        self.assertEqual(hardware_scope_line(snapshot),
+                         "0 devices · 0 events · 0 errors in the bundled sample")
+
+    def test_hardware_labels_use_proper_case_and_types(self):
+        self.assertEqual(hardware_device_label("usb"), "USB")
+        self.assertEqual(hardware_device_label("acpi"), "ACPI")
+        self.assertEqual(hardware_device_label("bluetooth"), "Bluetooth")
+        self.assertEqual(hardware_device_label("iwlwifi"), "WiFi")
+        self.assertEqual(hardware_device_label("wlp3s0"), "WiFi")
+        self.assertEqual(hardware_device_label("enp0s25"), "Ethernet")
+        self.assertEqual(hardware_device_label("i915"), "Display")
+        self.assertEqual(hardware_device_label("vendor-driver"), "vendor-driver")
+
+    def test_wireless_drivers_and_interfaces_share_one_type(self):
+        self.assertEqual(hardware_class("iwlwifi"), "wifi")
+        self.assertEqual(hardware_class("wlp3s0"), "wifi")
+        self.assertEqual(hardware_class("ath10k"), "wifi")
+        self.assertEqual(hardware_class("eth0"), "ethernet")
+
+    def test_hardware_scope_counts_even_when_the_table_is_empty(self):
+        snapshot = Snapshot(boot_id="boot-a",
+                            hardware_scope=HardwareScope(source="boot",
+                                                         boot_id="boot-a"))
+        self.assertEqual(hardware_scope_line(snapshot),
+                         "0 devices · 0 events · 0 errors in this boot")
+
+    def test_hardware_scope_names_another_boot_as_selected(self):
+        snapshot = Snapshot(boot_id="boot-a",
+                            hardware_scope=HardwareScope(source="boot",
+                                                         boot_id="boot-b"))
+        self.assertIn("the selected boot", hardware_scope_line(snapshot))
+
+    def test_hardware_scope_note_states_the_read_and_its_corrections(self):
+        snapshot = Snapshot(hardware_scope=HardwareScope(
+            source="boot", boot_id="boot-a", records=1200, corrected=3,
+            first=1_795_938_582.0, last=1_795_939_000.0, complete=False))
+        note = hardware_scope_note(snapshot)
+        self.assertIn("Boot journal · 1200 records", note)
+        self.assertIn("sampled", note)
+        self.assertIn("3 clock-stepped times", note)
+
+    def test_window_fallback_note_names_why(self):
+        snapshot = Snapshot(hardware_scope=HardwareScope(
+            source="window", records=800, detail="permission denied"))
+        self.assertIn("Log read window · 800 records", hardware_scope_note(snapshot))
+        self.assertIn("permission denied", hardware_scope_note(snapshot))
 
     def test_redaction_note_states_defaults_and_choice(self):
         note = redaction_note()
