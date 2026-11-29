@@ -6,20 +6,17 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
-from luma_appkit import Card  # noqa: E402
+from luma_appkit import Card, Inset  # noqa: E402
 
 from ..derive import pattern_occurrences, patterns_by_unit  # noqa: E402
 from ..model import LogPattern, PatternUnit, Query, Snapshot  # noqa: E402
 from ..states import (HeaderAction, cap_note, header_subtitle,  # noqa: E402
                       pattern_caption, pattern_metric_line, query_window_label)
-from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
-                       is_narrow, leader, leader_header, leader_widths,
-                       select_list, table_rows, text, widen_limit)
+from ..widgets import (Item, column, facts, format_time, heading, is_narrow,  # noqa: E402
+                       leader, leader_header, leader_widths, select_list,
+                       table_rows, text)
 from .base import (Page, copy_details_action, note, refresh_action,  # noqa: E402
                    view_entries_action)
-
-PATTERN_LIMIT = 40
-UNIT_LIMIT = 8
 
 
 def _occurrence_columns() -> list[tuple[str, int, str]]:
@@ -37,9 +34,6 @@ class LogsPage(Page):
     filters = (("all", "Everything", "list"),
                ("errors", "Errors", "triangle-alert"),
                ("attention", "High error rate", "circle-alert"))
-
-    def __init__(self) -> None:
-        self._limits: dict[str, int] = {}
 
     def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
@@ -77,41 +71,39 @@ class LogsPage(Page):
 
     @staticmethod
     def _unit_rows(units: list[PatternUnit], total: int) -> Gtk.Widget:
-        shown = units[:UNIT_LIMIT]
         narrow = is_narrow()
-        names = [group.unit for group in shown]
+        names = [group.unit for group in units]
         shares = ["%d%%" % round(100 * group.count / total) if total else "0%"
-                  for group in shown]
+                  for group in units]
         counts = ["%d · %s" % (group.count, share)
                   if narrow else "%d" % group.count
-                  for group, share in zip(shown, shares)]
+                  for group, share in zip(units, shares)]
         widths = leader_widths(names, counts, shares)
         body = column(2)
         if not narrow:
             body.append(leader_header(widths, title="Unit", current="Reports",
                                       peak="Share"))
-        for group, count, share in zip(shown, counts, shares):
+        for group, count, share in zip(units, counts, shares):
             body.append(leader(group.unit, count,
                                group.count / total if total else 0.0,
                                peak="" if narrow else share,
                                tone="bad" if group.errors else "accent",
                                key=group.unit, widths=widths))
-        return body
+        well = Inset(padding="list")
+        well.add_css_class("juno-list-well")
+        well.append(body)
+        return well
 
     def _unit_section(self, units: list[PatternUnit], total: int) -> Gtk.Widget:
         section = column(6)
         section.append(heading("Noisy units", len(units)))
         if not units:
             section.append(text("No repeated messages in this range.",
-                                "caption", muted=True))
+                                "caption", muted=True, wrap=True))
             return Card(child=section)
         section.append(text("Reports and share of the window, loudest source first.",
                             "caption", muted=True, wrap=True))
         section.append(self._unit_rows(units, total))
-        if len(units) > UNIT_LIMIT:
-            section.append(text("Showing %d of %d units · widen the pattern list "
-                                "to see the rest" % (UNIT_LIMIT, len(units)),
-                                "caption", muted=True))
         return Card(child=section)
 
     @staticmethod
@@ -149,12 +141,6 @@ class LogsPage(Page):
         occurrences = sum(pattern.count for pattern in patterns)
         top = max((pattern.count for pattern in patterns), default=0)
         units = patterns_by_unit(patterns)
-        limit = self._limits.get("logs-patterns", PATTERN_LIMIT)
-        shown_items = items[:limit]
-        pattern_footer = cap_footer(
-            cap_note(len(shown_items), len(items), "patterns"),
-            widen_limit(self._limits, "logs-patterns", limit, len(items)),
-            remaining=len(items) - len(shown_items))
 
         page.append(self._unit_section(units, occurrences))
 
@@ -162,14 +148,13 @@ class LogsPage(Page):
         section.append(heading("Message patterns", len(items)))
         caption = pattern_caption(len(items), occurrences, top, len(units))
         if caption:
-            section.append(text(caption, "caption", muted=True))
+            section.append(text(caption, "caption", muted=True, wrap=True))
         if query.range != "all" or query.boot_id:
-            section.append(text(query_window_label(query), "caption", muted=True))
+            section.append(text(query_window_label(query), "caption",
+                                muted=True, wrap=True))
         section.append(select_list(
-            shown_items, self._pick, self._pattern_row, label="Log patterns",
+            items, self._pick, self._pattern_row, label="Log patterns",
             key="logs-patterns", empty_text=note("patterns", snapshot)))
-        if pattern_footer is not None:
-            section.append(pattern_footer)
         page.append(Card(child=section))
         return page
 

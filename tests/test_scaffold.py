@@ -224,13 +224,18 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("def rerender", shell)
         self.assertIn("def rerender_and_read", shell)
         for name, key, control in (("units", "units-", "widen_limit("),
-                                   ("logs", "logs-patterns", "widen_limit("),
                                    ("log_timeline", "logs-timeline-entries",
                                     "page_more(")):
             source = (ROOT / ("juno/pages/%s.py" % name)).read_text()
             self.assertIn("cap_footer(", source, name)
             self.assertIn(control, source, name)
             self.assertIn(key, source, name)
+
+    def test_sidebar_shows_no_place_counts_by_default(self):
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertNotIn("counts = {", shell)
+        self.assertIn("row = SidebarRow(item.title, lead=RowLead.icon(item.icon))",
+                      shell)
 
     def test_apps_sections_separate_active_boot_and_installed(self):
         source = (ROOT / "juno/pages/apps.py").read_text()

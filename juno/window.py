@@ -322,18 +322,8 @@ class JunoWindow(AppWindow):
         self.sidebar.clear()
         while child := self.bottom_list.get_first_child():
             self.bottom_list.remove(child)
-        counts = {
-            "overview": len(self.snapshot.resources),
-            "units": len(self.snapshot.units),
-            "logs": len(self.snapshot.patterns),
-            "logs-timeline": len(self.snapshot.logs),
-            "events": len(self.snapshot.timeline),
-            "apps": len(self.snapshot.apps),
-            "sources": len(self.snapshot.sources),
-        }
         for item in PAGES:
-            row = SidebarRow(item.title, lead=RowLead.icon(item.icon),
-                             trail=counts.get(item.key, 0))
+            row = SidebarRow(item.title, lead=RowLead.icon(item.icon))
             row.place_key = item.key
             if item.key in BOTTOM_PLACES:
                 self.bottom_list.append(row)
