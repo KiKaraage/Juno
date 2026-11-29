@@ -1,4 +1,4 @@
-"""Logs: a noise leaderboard and an event timeline, not an endless stream."""
+"""Logs Analysis: a noise leaderboard grouped by the unit that emitted it."""
 from __future__ import annotations
 
 import gi
@@ -6,20 +6,20 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
-from luma_appkit import Card, ListEmptyState  # noqa: E402
+from luma_appkit import Card  # noqa: E402
 
-from ..derive import pattern_occurrences  # noqa: E402
-from ..model import LogPattern, Query, Snapshot  # noqa: E402
+from ..derive import pattern_occurrences, patterns_by_unit  # noqa: E402
+from ..model import LogPattern, PatternUnit, Query, Snapshot  # noqa: E402
+from ..states import (HeaderAction, cap_note, header_subtitle,  # noqa: E402
+                      pattern_caption, pattern_metric_line, query_window_label)
 from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
-                       is_narrow, pill, row, select_list, table_rows, text,
-                       widen_limit)
-from ..states import (HeaderAction, cap_note, header_subtitle, pattern_caption,  # noqa: E402
-                      pattern_metric_line, query_window_label)
-from .base import (Page, busy, copy_details_action, note, refresh_action,  # noqa: E402
+                       is_narrow, leader, leader_header, leader_widths,
+                       select_list, table_rows, text, widen_limit)
+from .base import (Page, copy_details_action, note, refresh_action,  # noqa: E402
                    view_entries_action)
 
 PATTERN_LIMIT = 40
-EVENT_LIMIT = 16
+UNIT_LIMIT = 8
 
 
 def _occurrence_columns() -> list[tuple[str, int, str]]:
@@ -57,27 +57,72 @@ class LogsPage(Page):
             return "warn"
         return "good"
 
+    def _matches(self, pattern: LogPattern, query: Query) -> bool:
+        if query.filter == "errors" and not pattern.errors:
+            return False
+        if query.filter == "attention" and pattern.ratio <= 0.5:
+            return False
+        if query.filter == "running":
+            return False
+        return query.matches(pattern.template, pattern.unit)
+
     def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
-        result = []
-        for pattern in snapshot.patterns:
-            if query.filter == "errors" and not pattern.errors:
-                continue
-            if query.filter == "attention" and pattern.ratio <= 0.5:
-                continue
-            if query.filter == "running":
-                continue
-            if not query.matches(pattern.template, pattern.unit):
-                continue
-            result.append(Item("pattern", pattern.template, pattern.template,
-                               pattern.unit, "%d×" % pattern.count,
-                               self._tone(pattern), data=pattern))
-        return result
+        selected = [pattern for pattern in snapshot.patterns
+                    if self._matches(pattern, query)]
+        ordered = [pattern for group in patterns_by_unit(selected)
+                   for pattern in group.patterns]
+        return [Item("pattern", pattern.identity, pattern.template, pattern.unit,
+                     "%d×" % pattern.count, self._tone(pattern), data=pattern)
+                for pattern in ordered]
 
     @staticmethod
-    def _pattern_row(pattern: LogPattern) -> Gtk.Widget:
-        """A left-aligned template above a right-aligned, caption-sized metric line."""
+    def _unit_rows(units: list[PatternUnit], total: int) -> Gtk.Widget:
+        shown = units[:UNIT_LIMIT]
+        narrow = is_narrow()
+        names = [group.unit for group in shown]
+        shares = ["%d%%" % round(100 * group.count / total) if total else "0%"
+                  for group in shown]
+        counts = ["%d · %s" % (group.count, share)
+                  if narrow else "%d" % group.count
+                  for group, share in zip(shown, shares)]
+        widths = leader_widths(names, counts, shares)
+        body = column(2)
+        if not narrow:
+            body.append(leader_header(widths, title="Unit", current="Reports",
+                                      peak="Share"))
+        for group, count, share in zip(shown, counts, shares):
+            body.append(leader(group.unit, count,
+                               group.count / total if total else 0.0,
+                               peak="" if narrow else share,
+                               tone="bad" if group.errors else "accent",
+                               key=group.unit, widths=widths))
+        return body
+
+    def _unit_section(self, units: list[PatternUnit], total: int) -> Gtk.Widget:
+        section = column(6)
+        section.append(heading("Noisy units", len(units)))
+        if not units:
+            section.append(text("No repeated messages in this range.",
+                                "caption", muted=True))
+            return Card(child=section)
+        section.append(text("Reports and share of the window, loudest source first.",
+                            "caption", muted=True, wrap=True))
+        section.append(self._unit_rows(units, total))
+        if len(units) > UNIT_LIMIT:
+            section.append(text("Showing %d of %d units · widen the pattern list "
+                                "to see the rest" % (UNIT_LIMIT, len(units)),
+                                "caption", muted=True))
+        return Card(child=section)
+
+    @staticmethod
+    def _pattern_row(item: Item) -> Gtk.Widget:
+        """The emitting unit, then the template, then a rate line."""
+        pattern = item.data
         body = column(4)
         body.add_css_class("juno-row-card")
+        source = text(pattern.unit, "caption", muted=True)
+        source.label.set_ellipsize(Pango.EllipsizeMode.END)
+        body.append(source)
         title = text(pattern.template, "row-title", wrap=True)
         title.set_hexpand(True)
         title.label.set_lines(5)
@@ -85,7 +130,8 @@ class LogsPage(Page):
         title.label.set_ellipsize(Pango.EllipsizeMode.END)
         title.label.set_tooltip_text(pattern.unit + "\n" + pattern.template)
         body.append(title)
-        metrics = text(pattern_metric_line(pattern.count, pattern.errors),
+        metrics = text(pattern_metric_line(pattern.count, pattern.errors,
+                                           pattern.first_seen, pattern.last_seen),
                        "caption", muted=True)
         metrics.set_halign(Gtk.Align.END)
         body.append(metrics)
@@ -102,6 +148,7 @@ class LogsPage(Page):
         patterns = [item.data for item in items if isinstance(item.data, LogPattern)]
         occurrences = sum(pattern.count for pattern in patterns)
         top = max((pattern.count for pattern in patterns), default=0)
+        units = patterns_by_unit(patterns)
         limit = self._limits.get("logs-patterns", PATTERN_LIMIT)
         shown_items = items[:limit]
         pattern_footer = cap_footer(
@@ -109,61 +156,21 @@ class LogsPage(Page):
             widen_limit(self._limits, "logs-patterns", limit, len(items)),
             remaining=len(items) - len(shown_items))
 
-        def render_item(item: Item) -> Gtk.Widget:
-            if isinstance(item.data, LogPattern):
-                return self._pattern_row(item.data)
-            return text(item.title, "body")
+        page.append(self._unit_section(units, occurrences))
 
         section = column(6)
         section.append(heading("Message patterns", len(items)))
-        caption = pattern_caption(len(items), occurrences, top)
+        caption = pattern_caption(len(items), occurrences, top, len(units))
         if caption:
             section.append(text(caption, "caption", muted=True))
         if query.range != "all" or query.boot_id:
             section.append(text(query_window_label(query), "caption", muted=True))
         section.append(select_list(
-            shown_items, self._pick, render_item, label="Log patterns",
+            shown_items, self._pick, self._pattern_row, label="Log patterns",
             key="logs-patterns", empty_text=note("patterns", snapshot)))
         if pattern_footer is not None:
             section.append(pattern_footer)
         page.append(Card(child=section))
-
-        matching_events = [event for event in snapshot.timeline
-                           if query.matches(event.label, event.unit, event.detail)]
-        event_limit = self._limits.get("logs-events", EVENT_LIMIT)
-        shown_events = matching_events[:event_limit]
-        event_footer = cap_footer(
-            cap_note(len(shown_events), len(matching_events), "events"),
-            widen_limit(self._limits, "logs-events", event_limit,
-                        len(matching_events)),
-            remaining=len(matching_events) - len(shown_events))
-        timeline = column(6)
-        highlights_heading = heading("Event highlights", len(matching_events))
-        if busy():
-            highlights_heading.append(pill("Refreshing", "busy"))
-        timeline.append(highlights_heading)
-        if query.range != "all" or query.boot_id:
-            timeline.append(text(query_window_label(query), "caption", muted=True))
-        events = column(6)
-        for event in shown_events:
-            line = row(10)
-            line.append(text(format_time(event.t), "caption", muted=True))
-            marker = pill(event.kind.title(), "bad" if event.kind in ("avc", "oom") else
-                          "warn" if event.kind in ("dns", "unit") else "good")
-            marker.set_valign(Gtk.Align.CENTER)
-            line.append(marker)
-            words = column(2)
-            words.append(text(event.label, "row-title"))
-            if event.detail:
-                words.append(text(event.detail, "row-subtitle", muted=True, wrap=True))
-            line.append(words)
-            events.append(line)
-        if not events.get_first_child():
-            events.append(ListEmptyState(note("timeline", snapshot)))
-        timeline.append(events)
-        if event_footer is not None:
-            timeline.append(event_footer)
-        page.append(Card(child=timeline))
         return page
 
     @staticmethod
@@ -179,7 +186,8 @@ class LogsPage(Page):
             body.append(text("No pattern on this page.", "body", muted=True))
             return body
         pattern = (item.data if isinstance(item.data, LogPattern) else
-                   next((p for p in snapshot.patterns if p.template == item.key), None))
+                   next((p for p in snapshot.patterns if p.identity == item.key),
+                        None))
         if pattern is None:
             return body
         stable = pattern.key_method == "id" and bool(pattern.key)

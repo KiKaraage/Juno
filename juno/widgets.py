@@ -455,24 +455,25 @@ def leader(name: str, value: str, fraction: float, *, peak: str = "",
     return line
 
 
-def leader_header(widths: tuple[int, int, int]) -> Gtk.Widget:
+def leader_header(widths: tuple[int, int, int], *, title: str = "Process Name",
+                  current: str = "Current", peak: str = "Peak") -> Gtk.Widget:
     """Column titles aligned with a leader list's value and peak columns."""
     line = row(_leader_spacing())
     line.add_css_class("juno-leader")
     line.add_css_class("juno-row-card")
-    title_label = text("Process Name", "caption", muted=True)
+    title_label = text(title, "caption", muted=True)
     title_label.set_size_request(widths[0], -1)
     line.append(title_label)
     track_spacer = Gtk.Box()
     track_spacer.set_size_request(_leader_track_width(), -1)
     line.append(track_spacer)
     line.append(Gtk.Box(hexpand=True))
-    current = aligned_caption("Current", muted=True)
-    current.set_size_request(widths[1], -1)
-    line.append(current)
-    peak = aligned_caption("Peak", muted=True)
-    peak.set_size_request(widths[2], -1)
-    line.append(peak)
+    current_label = aligned_caption(current, muted=True)
+    current_label.set_size_request(widths[1], -1)
+    line.append(current_label)
+    peak_label = aligned_caption(peak, muted=True)
+    peak_label.set_size_request(widths[2], -1)
+    line.append(peak_label)
     return line
 
 

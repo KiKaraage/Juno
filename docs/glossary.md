@@ -172,7 +172,9 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | first seen / last seen | The earliest and latest timestamps of entries in a pattern group. |
 | error ratio | A pattern's error count divided by its occurrence count. |
 | event highlight | A labelled timeline entry for a meaningful event such as unit start or fail, session open, Wi-Fi, DNS, NTP, OOM or AVC denial. |
-| timeline | The newest-first list of event highlights. |
+| event group | Event highlights with the same kind, label, unit and detail template, folded into one row with a count, an interval and the first and last time. The Events place shows groups, newest first. |
+| severity | The three words an event group shows: `fail`, `warn` or `info`. It comes from the record's journal priority; a label that names a failure stays `fail` even when the emitter logged it lower. |
+| timeline | The newest-first list of event highlights. The Events place folds it into event groups; Logs Timeline shows the raw entries instead. |
 | read window | One bounded log read: `limit`, `max_bytes`, `since`, `until`, `boot_id` (`juno/model.py:36`). |
 | retention | The maximum number of entries kept in memory, currently 8000. |
 | sampled | A status flag meaning a read hit its row or byte budget. A labelled sample is honest; an unlabelled one is not. |
@@ -184,7 +186,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 
 | Term | Meaning |
 | --- | --- |
-| place | A top-level destination: Overview, Logs Timeline, Logs Analysis, Units, Apps, Sources or Help. One place, one page, one island. Sources and Help are the two bottom places pinned above the search field. |
+| place | A top-level destination: Overview, Logs Timeline, Events, Logs Analysis, Units, Apps, Sources or Help. One place, one page, one island. Sources and Help are the two bottom places pinned above the search field. |
 | section | A titled card inside a place, for example "Inventory" or "Boot performance". |
 | page | The Python object that renders one place and builds its detail-page content. |
 | detail page | The one in-island view for an item's facts, opened on `window.trail` from a row on every tier. It carries a subject (`kind`, `key`) and a `PageHeader` with Back and the item's actions. `Page.detail_title()` may override the header title; a log entry names its unit there and puts the time and level in the subtitle. |
