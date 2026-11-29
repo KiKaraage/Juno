@@ -124,6 +124,7 @@ class Collector:
         self.derived.update(logs)
         timeline = self.derived.timeline
         patterns = self.derived.patterns
+        hardware = self.derived.hardware
 
         units = self._units(view, units_live.value, units_user.value, timeline, taken)
         resources = self._resources(view, cgroups.value, boot_id, taken, previous)
@@ -144,7 +145,7 @@ class Collector:
             health=health, resources=resources, units=units, logs=logs,
             patterns=patterns, timeline=timeline, apps=apps,
             connectivity=connectivity, network=network_live.value,
-            security=security, boots=boots,
+            security=security, hardware=hardware, boots=boots,
             sources=statuses, cursor=snapshot_cursor,
         )
 

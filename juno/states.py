@@ -95,6 +95,11 @@ def header_subtitle(kind: str, snapshot) -> str:
         running = sum(1 for app in snapshot.apps if app.running)
         return "%d flatpak apps · %d matched desktop apps · %d running" % (
             flatpak, matched, running)
+    if kind == "hardware":
+        total = sum(group.count for group in snapshot.hardware)
+        failing = sum(1 for group in snapshot.hardware if group.errors)
+        return "%d devices · %d events · %d with errors" % (
+            len(snapshot.hardware), total, failing)
     if kind == "sources":
         available = sum(1 for status in snapshot.sources if status.ok)
         return "%s · %d of %d providers available" % (
