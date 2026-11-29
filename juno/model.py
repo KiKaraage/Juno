@@ -759,6 +759,18 @@ class NetworkInfo:
 
 
 @dataclass
+class HardwareGroup:
+    """One device: its records, error count and span in the current window."""
+    device: str
+    count: int = 0
+    errors: int = 0
+    first: float = 0.0
+    last: float = 0.0
+    method: str = ""                   # field | heuristic
+    occurrences: tuple[tuple[float, str, bool], ...] = ()  # t, message, error
+
+
+@dataclass
 class SecurityEvent:
     t: float
     kind: str                          # avc | auth | privilege | firewall
@@ -831,6 +843,7 @@ class Snapshot:
     connectivity: Connectivity = field(default_factory=Connectivity)
     network: NetworkInfo = field(default_factory=NetworkInfo)
     security: list[SecurityEvent] = field(default_factory=list)
+    hardware: list[HardwareGroup] = field(default_factory=list)
     boots: list[BootInfo] = field(default_factory=list)
     sources: list[SourceStatus] = field(default_factory=list)
     cursor: str = ""
@@ -860,14 +873,15 @@ class Snapshot:
         if scope == "all":
             fields = ("mode", "boot_id", "identity", "health", "resources", "units",
                       "logs", "patterns", "timeline", "apps", "connectivity",
-                      "network", "security", "boots", "sources")
+                      "network", "security", "hardware", "boots", "sources")
         else:
             fields = {
                 "overview": ("identity", "health", "resources", "units",
                              "connectivity", "network", "boots", "mode"),
                 "units": ("units", "health", "mode"),
-                "logs": ("logs", "patterns", "timeline", "connectivity", "security",
+                "logs": ("logs", "patterns", "timeline", "connectivity", "security", "hardware",
                          "sources", "mode"),
+                "hardware": ("logs", "hardware", "sources", "mode"),
                 "logs-timeline": ("logs", "sources", "mode"),
                 "apps": ("apps", "logs", "mode"),
                 "sources": ("sources", "mode"),
@@ -971,6 +985,9 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
     patterns = _decode_list(data.get("patterns"), LogPattern)
     for pattern in patterns:
         pattern.member_keys = tuple(pattern.member_keys)
+    hardware_raw = _decode_list(data.get("hardware"), HardwareGroup)
+    for group in hardware_raw:
+        group.occurrences = tuple(tuple(row) for row in group.occurrences)
     boots = []
     for item in data.get("boots") or []:
         item = dict(item)
@@ -994,6 +1011,7 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
         connectivity=conn,
         network=network,
         security=_decode_list(data.get("security"), SecurityEvent),
+        hardware=hardware_raw,
         boots=boots,
         sources=_decode_list(data.get("sources"), SourceStatus),
         cursor=data.get("cursor", ""),
