@@ -179,6 +179,9 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | retention | The maximum number of entries kept in memory, currently 8000. |
 | sampled | A status flag meaning a read hit its row or byte budget. A labelled sample is honest; an unlabelled one is not. |
 | classification method | How a security, hardware or origin label was decided: `field` from captured journal fields or `heuristic` from message text. Shown in entry details. |
+| hardware group | One device in the Hardware place: its resolved name, event count, error count, first and last seen, method and bounded occurrences. |
+| device resolver | Field-based when identifier or _COMM contains a device token or interface name, heuristic when a kernel record message names a token or interface, otherwise not hardware. |
+| device token | Known driver or bus tokens: iwlwifi, amdgpu, i915, xe, nvme, usb, bluetooth, snd_hda, thunderbolt, acpi, thermal, pcieport and interface names like wlan0, wlp*, enp*, eth*. |
 
 ## 6. Juno's own concepts
 
@@ -186,7 +189,7 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 
 | Term | Meaning |
 | --- | --- |
-| place | A top-level destination: Overview, Logs Timeline, Events, Logs Analysis, Units, Apps, Sources or Help. One place, one page, one island. Sources and Help are the two bottom places pinned above the search field. |
+| place | A top-level destination: Overview, Logs Timeline, Events, Logs Analysis, Hardware, Units, Apps, Sources or Help. One place, one page, one island. Sources and Help are the two bottom places pinned above the search field. |
 | section | A titled card inside a place, for example "Inventory" or "Boot performance". |
 | page | The Python object that renders one place and builds its detail-page content. |
 | detail page | The one in-island view for an item's facts, opened on `window.trail` from a row on every tier. It carries a subject (`kind`, `key`) and a `PageHeader` with Back and the item's actions. `Page.detail_title()` may override the header title; a log entry names its unit there and puts the time and level in the subtitle. |
