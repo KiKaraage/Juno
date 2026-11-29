@@ -43,6 +43,17 @@ Read the current `text()` helper and the row code before adding another ellipsiz
 
 `tightening_threshold == maximum_size` is valid: the threshold controls when side padding starts, not whether the cap applies. Do not set CSS `font-size` or `max-width` on a LumaUI type role; the break is Pango sizing inside our own label.
 
+## Table rows with a wrapped Message column (`row-wrap`)
+
+`table_rows`/`table_line` live in `juno/widgets.py`. A column role of `row-wrap` signals that the cell must take multiple lines. The fix:
+
+- The wrapper `TypeLabel` gets `hexpand=True`, `halign=FILL`, `wrap=True`, `wrap_mode=WORD_CHAR`, `single_line_mode=False`, `lines=-1`, `max_width_chars=0`, `width_chars=0`, `ellipsize=NONE`, `xalign=0`, and a tooltip with the full text. Its parent box also gets `hexpand`.
+- The `row-wrap` cell uses `-1` for its size request (or no fixed min) so Pango can reflow inside the island. A `set_size_request(120, -1)` on the Message column pins the row to that minimum and prevents wrapping — that was the regression in `Occurrences in this window`.
+- Ordinary `row-title` cells still ellipsize with a tooltip.
+- `table_rows` box itself gets `hexpand=True` so the island's clamp measures the wrapped height correctly.
+
+Occurrence tables use this: Logs Analysis detail `juno/pages/logs.py: _occurrence_columns()` returns Time/Level/Unit=`row-title`, Message=`row-wrap`; Events detail `juno/pages/events.py: _occurrences()` does Time=`caption`, Message=`row-wrap`. Both widen via `cap_footer(widen_limit(...))` with a centred Show more button, never a `Showing N of M` note.
+
 ## Verify
 
-After the window is mapped, compare scroll, clamp and content widths, or capture at two window widths with a detail page open. Short counts must stay readable and long values must not widen the card.
+After the window is mapped, compare scroll, clamp and content widths, or capture at two window widths with a detail page open. Short counts must stay readable and long values must not widen the card. For occurrence tables, capture `JUNO_PLACE=logs JUNO_SELECT=SERVICE_STOP` and assert the Message cell has `layout.get_line_count() > 1` and no `...` truncation, and that the bottom action bar has no Pattern/Unit chip on just opening the detail.

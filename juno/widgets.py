@@ -547,10 +547,13 @@ def table_line(columns: Sequence[tuple[str, int, str]],
         """One aligned row of a table, also usable as a selectable list item.
 
         Each column is ``(title, width, role)``. Numeric columns keep their full
-        text and align right; a column whose role is ``row-wrap`` takes the
-        lines it needs via wrap=True and WORD_CHAR, and gets hexpand so Pango
-        can reflow it instead of demanding its full unbroken string as a
-        minimum width (which would break the Adw.Clamp).
+        text and align right; a column whose role is ``row-wrap`` expands and
+        wraps on word and char boundaries, so a Message column takes several
+        lines instead of one truncated line. Ordinary ``row-title`` cells still
+        ellipsize with a tooltip. A wrapped cell reports a zero minimum natural
+        width (width_chars=0, max_width_chars=0) so Pango can reflow inside the
+        ``Adw.Clamp`` instead of demanding its full unbroken string as a minimum
+        (the ``lumaui-label-width`` case).
         """
         line = row(8)
         line.add_css_class("juno-table-head" if head else "juno-table-row")
@@ -565,13 +568,23 @@ def table_line(columns: Sequence[tuple[str, int, str]],
             label.label.set_xalign(1.0 if numeric else 0.0)
             if role == "row-wrap" and not head:
                 label.set_hexpand(True)
-                label.set_size_request(width, -1)
+                label.set_halign(Gtk.Align.FILL)
                 wrapping = label.label
                 wrapping.set_hexpand(True)
+                wrapping.set_halign(Gtk.Align.FILL)
+                wrapping.set_ellipsize(Pango.EllipsizeMode.NONE)
                 wrapping.set_wrap(True)
                 wrapping.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                wrapping.set_single_line_mode(False)
+                wrapping.set_lines(-1)
                 wrapping.set_max_width_chars(0)
+                wrapping.set_width_chars(0)
+                wrapping.set_xalign(0.0)
                 label.label.set_tooltip_text(shown)
+            elif not head and role in ("row-title", "row-wrap"):
+                label.set_size_request(width, -1)
+                label.label.set_tooltip_text(shown)
+                label.label.set_ellipsize(Pango.EllipsizeMode.END)
             else:
                 label.set_size_request(width, -1)
                 if not head and role in ("row-title", "row-wrap"):
@@ -587,6 +600,7 @@ def table_rows(columns: Sequence[tuple[str, int, str]],
     """A header and aligned rows, built from the same line as selectable rows."""
     box = column(4)
     box.add_css_class("juno-table")
+    box.set_hexpand(True)
     if header:
         box.append(table_line(columns, ("",) * len(columns), head=True))
     for values in rows:
