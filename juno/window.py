@@ -33,9 +33,9 @@ from .collector import Collector, load_fixture  # noqa: E402
 from .derive import (BOOT_RANGE_LIMIT, app_predicates, boot_ranges,  # noqa: E402
                      scope_snapshot, unit_for_entry, unit_predicates)
 from .host_client import collect_via_helper, with_helper_status  # noqa: E402
-from .model import (RANGE_PRESETS, AppFootprint, BootRange, LogPattern, Query,  # noqa: E402
-                    ReadWindow, Redaction, Snapshot, empty_snapshot, entry_copy_text,
-                    find_entry, health_copy_text)
+from .model import (RANGE_PRESETS, AppFootprint, BootRange, EventGroup,  # noqa: E402
+                    LogPattern, Query, ReadWindow, Redaction, Snapshot,
+                    empty_snapshot, entry_copy_text, find_entry, health_copy_text)
 from .paths import data_path, icon_path  # noqa: E402
 from .poll import PollScheduler  # noqa: E402
 from .refresh import RefreshGate  # noqa: E402
@@ -43,6 +43,7 @@ from .shortcuts import show_shortcuts  # noqa: E402
 from .states import boot_range_label, cap_note, predicate_label  # noqa: E402
 from .pages.apps import AppsPage  # noqa: E402
 from .pages.base import Page  # noqa: E402
+from .pages.events import EventsPage  # noqa: E402
 from .pages.help import HelpPage  # noqa: E402
 from .pages.log_timeline import LogsTimelinePage  # noqa: E402
 from .pages.logs import LogsPage  # noqa: E402
@@ -52,8 +53,9 @@ from .pages.units import UnitsPage  # noqa: E402
 from .widgets import (Item, clear_list_cache, column, descendants, page_header,  # noqa: E402
                       text)
 
-PAGES: tuple[Page, ...] = (OverviewPage(), LogsTimelinePage(), LogsPage(),
-                           UnitsPage(), AppsPage(), SourcesPage(), HelpPage())
+PAGES: tuple[Page, ...] = (OverviewPage(), LogsTimelinePage(), EventsPage(),
+                           LogsPage(), UnitsPage(), AppsPage(), SourcesPage(),
+                           HelpPage())
 BOTTOM_PLACES: frozenset[str] = frozenset({"sources", "help"})
 _ACTIVE: weakref.ReferenceType[JunoWindow] | None = None
 
@@ -325,6 +327,7 @@ class JunoWindow(AppWindow):
             "units": len(self.snapshot.units),
             "logs": len(self.snapshot.patterns),
             "logs-timeline": len(self.snapshot.logs),
+            "events": len(self.snapshot.timeline),
             "apps": len(self.snapshot.apps),
             "sources": len(self.snapshot.sources),
         }
@@ -603,7 +606,7 @@ class JunoWindow(AppWindow):
             return (any(u.scope + ":" + u.name == item.key for u in snap.units) or
                     any(r.unit == item.key for r in snap.resources))
         if item.kind == "pattern":
-            return any(p.template == item.key for p in snap.patterns)
+            return any(p.identity == item.key for p in snap.patterns)
         if item.kind == "app":
             return any(a.app_id == item.key for a in snap.apps)
         if item.kind == "source":
@@ -676,10 +679,27 @@ class JunoWindow(AppWindow):
         if item is None or item.kind != "pattern":
             return
         pattern = (item.data if isinstance(item.data, LogPattern) else
-                   next((p for p in self.snapshot.patterns if p.template == item.key), None))
+                   next((p for p in self.snapshot.patterns if p.identity == item.key),
+                        None))
         if pattern is None:
             return
         self.query = self._pattern_query(pattern)
+        self._note_activity()
+        self.show_place("logs-timeline")
+
+    def show_event_entries(self) -> None:
+        """Jump from one folded event to the records that produced it."""
+        item = self.detail_item
+        if item is None or item.kind != "event":
+            return
+        group = item.data
+        if not isinstance(group, EventGroup):
+            return
+        query = self.query.without_predicates("unit", "template", "message_id")
+        if group.unit:
+            query = query.with_predicate("unit", group.unit, match="exact")
+        query = query.with_predicate("template", group.template, match="exact")
+        self.query = query
         self._note_activity()
         self.show_place("logs-timeline")
 

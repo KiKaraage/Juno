@@ -51,6 +51,13 @@ class ScaffoldTests(unittest.TestCase):
         shell = (ROOT / "juno/window.py").read_text()
         self.assertIn("LogsTimelinePage()", shell)
 
+    def test_events_is_its_own_place(self):
+        source = (ROOT / "juno/pages/events.py").read_text()
+        self.assertIn('title = "Events"', source)
+        self.assertIn('key = "events"', source)
+        shell = (ROOT / "juno/window.py").read_text()
+        self.assertIn("EventsPage()", shell)
+
     def test_sidebar_puts_timeline_above_logs_analysis(self):
         shell = (ROOT / "juno/window.py").read_text()
         overview = shell.index("OverviewPage()")

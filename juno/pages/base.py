@@ -57,6 +57,17 @@ def view_entries_action() -> HeaderAction:
                         tooltip="Show the raw records of this pattern")
 
 
+def event_entries_action() -> HeaderAction:
+    """Jump from one folded event to the records that produced it."""
+    def run() -> None:
+        from ..window import active_window
+        window = active_window()
+        if window is not None:
+            window.show_event_entries()
+    return HeaderAction("View entries", "list", run,
+                        tooltip="Show the records behind this event")
+
+
 def show_logs_action() -> HeaderAction:
     """Carry the unit or app on this detail page into the raw log place."""
     def run() -> None:
