@@ -179,9 +179,15 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | retention | The maximum number of entries kept in memory, currently 8000. |
 | sampled | A status flag meaning a read hit its row or byte budget. A labelled sample is honest; an unlabelled one is not. |
 | classification method | How a security, hardware or origin label was decided: `field` from captured journal fields or `heuristic` from message text. Shown in entry details. |
-| hardware group | One device in the Hardware place: its resolved name, event count, error count, first and last seen, method and bounded occurrences. |
-| device resolver | Field-based when identifier or _COMM contains a device token or interface name, heuristic when a kernel record message names a token or interface, otherwise not hardware. |
-| device token | Known driver or bus tokens: iwlwifi, amdgpu, i915, xe, nvme, usb, bluetooth, snd_hda, thunderbolt, acpi, thermal, pcieport and interface names like wlan0, wlp*, enp*, eth*. |
+| hardware group | One device identifier in the Hardware place: its resolved name, event count, error count, first and last seen, method and bounded occurrences, all folded from one boot. |
+| hardware section | The Hardware place groups hardware groups by type, one section per type. A WiFi driver and its `wl*` interface (iwlwifi and wlp3s0) share the WiFi section and list their records together. |
+| hardware type | The class a device name maps to (`hardware_class()`): a WiFi driver or `wl*` interface is `wifi`, `enp*`/`eth*` is `ethernet`, `snd_hda` is `audio`, `i915`/`drm`/`amdgpu` is `display`, `nvme` is `storage`, and the remaining bus or subsystem tokens map to USB, Bluetooth, ACPI, Thermal, Firmware, Thunderbolt or PCIe. |
+| hardware scope | What a device table covers: `boot` for the selected boot's journal or `window` when the boot read failed and only the bounded log window was available. It carries the record count, span, sampled flag and how many times were rebuilt from the boot clock. |
+| boot scan | The `journalctl --boot=<id>` read behind the Hardware place (`Sources.journal_boot()`). The first read of a boot is a full scan bounded by `BOOT_SCAN_LIMIT` and `BOOT_SCAN_MAX_BYTES`; later reads follow their cursor. |
+| device resolver | Kernel records only: the first word-bounded device token or interface name in the message. A process whose identifier or _COMM is exactly a device token is also accepted as a `field` match. Daemon chatter from bluetoothd, pkexec or gsd-usb-protection is not a hardware event. |
+| device token | Known driver or bus tokens: iwlwifi, amdgpu, i915, xe, nvme, usb, bluetooth, snd_hda, thunderbolt, acpi, thermal, pcieport and interface names like wlan0, wlp*, enp*, eth*. A token must stand alone: letters or digits on either side reject it, so `pkexec`, `fixed` and `0xe0000000` are not devices, while `snd_hda_intel` and `thermal_zone0` still match. |
+| device alias | An interface rename learned from a kernel line such as `enp0s25: renamed from eth0`, applied so the old and new names fold into one hardware group. |
+| clock-stepped record | A boot record whose recorded realtime came from the clock before NTP set it. `corrected_boot_times()` places it from its monotonic stamp and the boot's synced anchor. |
 
 ## 6. Juno's own concepts
 

@@ -320,3 +320,38 @@ A one-off `check_caps.py` in a temporary folder (ephemeral) built a real `JunoWi
 - Frame pacing, vsync, compositor cost and the main-thread/GPU split.
 - Input-driven scrolling with a real pointer or touch device.
 - Helper IPC cost during scroll, concurrent callers and rotation/boot-ID change.
+
+## Hardware boot scan: 2026-11-29 20:56 UTC+07 (host, X230)
+
+The Hardware place no longer derives its device table from the glance-sized log window. Device records cluster at boot, and on this audit-heavy host the newest 500 000 bytes reached back only about 30 minutes, so the table was empty while the whole boot held every device record. The place now reads one boot through `Sources.journal_boot()` and labels what it covered.
+
+Exact commands (from the repo root), with the live sources on this host:
+
+```sh
+PYTHONPATH=/var/home/ki/repo/juno python3 -c 'from juno.sources import Sources; r = Sources().journal_boot("a18f0e50a1f046a584896b6c2cf5e653"); print(len(r.value), r.status.bytes_read, r.status.detail)'
+PYTHONPATH=/var/home/ki/repo/juno python3 -c 'from juno.collector import Collector; s = Collector().collect(force=True); print(len(s.logs), s.hardware_scope)'
+```
+
+| Measure | Value |
+| --- | --- |
+| Boot records / parsed bytes | 11 489 / 7 145 661 |
+| First boot read (warm disk) | 0.967 s |
+| Second and third reads (cursor tail) | 0.039 s / 0.052 s |
+| Device grouping over 11 489 records | 50 ms (`build_hardware`) |
+| Collector, first full read incl. all providers | 5.76 s (network alone 3.68 s on this run) |
+| Collector, next poll | 1.95 s |
+| Hardware place after the change | 11 devices, 332 events, 3 errors, 2 374 clock-stepped times rebuilt |
+
+Resolver before and after on the same boot:
+
+| Device row | Before | After |
+| --- | --- | --- |
+| `xe` | 68 events from `pkexec`, `_COMM=exe`, `exit=`, `fixed`, `index`, `0xe0000000` | absent |
+| `bluetooth` | 96 events, 75 of them `bluetoothd` media endpoints | 20 kernel records |
+| `eth0` / `enp0s25` | two rows for one NIC | one row, 4 events, from the rename line |
+| `snd_hda` | 9 events | 10 events (word boundary allows `snd_hda_intel`) |
+| Boot-time first seen | `2026-10-06 07:00` | `2026-11-29 15:09:44` |
+
+Not measured: the same numbers inside the Flatpak with the helper, a boot with more than `BOOT_SCAN_LIMIT` records, and a suspend/resume cycle, which the derived clock anchor is designed to survive but has not been tested against.
+
+The place renders one section per hardware type, not one table row per identifier: this boot's 11 identifiers become 10 sections, and the WiFi section lists both `iwlwifi` and `wlp3s0` records. Each section shows its newest five records with a Show more control.
