@@ -78,7 +78,7 @@ class ScaffoldTests(unittest.TestCase):
         source = (ROOT / "juno/pages/log_timeline.py").read_text()
         self.assertIn('key="logs-timeline-entries"', source)
         self.assertIn("select_list(", source)
-        self.assertIn("cap_note(len(shown), len(items))", source)
+        self.assertIn("cap_footer(", source)
         self.assertIn("header=self._entry_header()", source)
         self.assertIn("wrap=True", source)
         self.assertIn("TIMELINE_PAGE = 250", source)
@@ -232,16 +232,27 @@ class ScaffoldTests(unittest.TestCase):
             self.assertIn(key, source, name)
 
     def test_logs_and_events_show_every_row(self):
+        for name, key in (("logs", "logs-patterns"), ("events", "events-list")):
+            source = (ROOT / ("juno/pages/%s.py" % name)).read_text()
+            self.assertIn('key="%s"' % key, source)
+            self.assertIn("select_list(", source)
+
+    def test_long_lists_use_a_centred_show_more_button(self):
+        widgets = (ROOT / "juno/widgets.py").read_text()
+        self.assertIn("CENTER if at_end else", widgets)
         for name in ("logs", "events"):
             source = (ROOT / ("juno/pages/%s.py" % name)).read_text()
-            self.assertNotIn("cap_footer(", source, name)
-            self.assertNotIn("widen_limit(", source, name)
+            self.assertNotIn('"Showing ', source, name)
+            self.assertIn("cap_footer(", source, name)
+            self.assertIn("remaining=", source, name)
+            self.assertIn("at_end=True", widgets, name)
+            self.assertIn('("Occurrences",', source, name)
 
-    def test_sidebar_shows_no_place_counts_by_default(self):
+    def test_sidebar_counts_skip_logs_analysis_only(self):
         shell = (ROOT / "juno/window.py").read_text()
-        self.assertNotIn("counts = {", shell)
-        self.assertIn("row = SidebarRow(item.title, lead=RowLead.icon(item.icon))",
-                      shell)
+        self.assertIn("counts = {", shell)
+        self.assertNotIn('"logs": len(', shell)
+        self.assertIn('"events": len(group_events(', shell)
 
     def test_apps_sections_separate_active_boot_and_installed(self):
         source = (ROOT / "juno/pages/apps.py").read_text()
@@ -256,7 +267,7 @@ class ScaffoldTests(unittest.TestCase):
         apps = (ROOT / "juno/pages/apps.py").read_text()
         self.assertIn("Desktop apps", apps)
         self.assertIn("match_method_label(", apps)
-        self.assertIn("cap_note(", apps)
+        self.assertIn("cap_footer(", apps)
         providers = (ROOT / "juno/sources.py").read_text()
         self.assertIn("def desktop_apps(", providers)
         self.assertIn("def parse_desktop_file(", providers)

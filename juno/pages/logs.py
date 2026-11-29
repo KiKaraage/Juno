@@ -10,21 +10,23 @@ from luma_appkit import Card, Inset  # noqa: E402
 
 from ..derive import pattern_occurrences, patterns_by_unit  # noqa: E402
 from ..model import LogPattern, PatternUnit, Query, Snapshot  # noqa: E402
-from ..states import (HeaderAction, cap_note, header_subtitle,  # noqa: E402
+from ..states import (HeaderAction, header_subtitle,  # noqa: E402
                       pattern_caption, pattern_metric_line, query_window_label)
-from ..widgets import (Item, column, facts, format_time, heading, is_narrow,  # noqa: E402
-                       leader, leader_header, leader_widths, select_list,
-                       table_rows, text)
+from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
+                       is_narrow, leader, leader_header, leader_widths,
+                       select_list, table_rows, text, widen_limit)
 from .base import (Page, copy_details_action, note, refresh_action,  # noqa: E402
                    view_entries_action)
+
+OCCURRENCE_PAGE = 24
 
 
 def _occurrence_columns() -> list[tuple[str, int, str]]:
     if is_narrow():
         return [("Time", 64, "caption"), ("Level", 48, "caption"),
-                ("Unit", 84, "row-title"), ("Message", 120, "row-title")]
+                ("Unit", 84, "row-title"), ("Message", 120, "row-wrap")]
     return [("Time", 80, "caption"), ("Level", 56, "caption"),
-            ("Unit", 160, "row-title"), ("Message", 240, "row-title")]
+            ("Unit", 160, "row-title"), ("Message", 240, "row-wrap")]
 
 
 class LogsPage(Page):
@@ -34,6 +36,9 @@ class LogsPage(Page):
     filters = (("all", "Everything", "list"),
                ("errors", "Errors", "triangle-alert"),
                ("attention", "High error rate", "circle-alert"))
+
+    def __init__(self) -> None:
+        self._limits: dict[str, int] = {}
 
     def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
@@ -195,14 +200,20 @@ class LogsPage(Page):
         section = column(6)
         section.append(heading("Occurrences in this window", total))
         if shown:
-            section.append(table_rows(_occurrence_columns(), [
-                [format_time(entry.t), entry.level, entry.unit, entry.message]
-                for entry in shown]))
+            limit = self._limits.get("logs-occurrences", OCCURRENCE_PAGE)
+            bounded = shown[:limit]
+            section.append(table_rows(
+                _occurrence_columns(),
+                [[format_time(entry.t), entry.level, entry.unit, entry.message]
+                 for entry in bounded], wrap=True))
+            footer = cap_footer(
+                widen_limit(self._limits, "logs-occurrences",
+                            limit, len(shown)),
+                remaining=len(shown) - len(bounded))
+            if footer is not None:
+                section.append(footer)
         else:
             section.append(text("No occurrences in the current read window.",
                                 "body", muted=True))
-        cap = cap_note(len(shown), total, "occurrences")
-        if cap:
-            section.append(text(cap, "caption", muted=True))
         body.append(Card(child=section))
         return body

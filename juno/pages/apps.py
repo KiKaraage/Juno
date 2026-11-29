@@ -9,7 +9,7 @@ from luma_appkit import Card, CountBadge, Disclosure, ListEmptyState  # noqa: E4
 
 from ..derive import started_in_boot  # noqa: E402
 from ..model import AppFootprint, Query, Snapshot  # noqa: E402
-from ..states import HeaderAction, cap_note, header_subtitle, match_method_label  # noqa: E402
+from ..states import HeaderAction, header_subtitle, match_method_label  # noqa: E402
 from ..widgets import (Item, cap_footer, column, facts,  # noqa: E402
                        format_bytes, format_ns, format_seconds, format_time,
                        heading, item_row, leader, leader_header, leader_widths,
@@ -157,7 +157,6 @@ class AppsPage(Page):
         body.append(select_list(shown, self._pick, item_row, label="Apps",
                                 key=key, empty_text=note("list", snapshot)))
         footer = cap_footer(
-            cap_note(len(shown), len(items), "apps"),
             widen_limit(self._limits, key, limit, len(items)),
             remaining=len(items) - len(shown))
         if footer is not None:

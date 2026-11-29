@@ -12,7 +12,7 @@ from luma_appkit import Card, Disclosure, ListEmptyState  # noqa: E402
 
 from ..derive import LIFECYCLE_BUCKETS, classify_units  # noqa: E402
 from ..model import Query, Snapshot, Unit  # noqa: E402
-from ..states import HeaderAction, cap_note, header_subtitle  # noqa: E402
+from ..states import HeaderAction, header_subtitle  # noqa: E402
 from ..widgets import (Item, cap_footer, card_grid,  # noqa: E402
                        column, fact_line, facts, format_time, heading, is_narrow,
                        item_row, pill, row, select_list, stat_cell, table_rows, text,
@@ -134,7 +134,6 @@ class UnitsPage(Page):
             body = column(6)
             body.append(listing)
             footer = cap_footer(
-                cap_note(len(shown), len(bucket), "units"),
                 widen_limit(self._limits, list_key, limit, len(bucket)),
                 remaining=len(bucket) - len(shown))
             if footer is not None:

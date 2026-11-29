@@ -11,7 +11,7 @@ from luma_appkit import Card, Disclosure  # noqa: E402
 from ..derive import classify_entry, entry_matches, unit_for_entry  # noqa: E402
 from ..model import (LogEntry, Query, ReadWindow, Snapshot, entry_copy_text,  # noqa: E402
                      entry_identity, find_entry, format_full_time)
-from ..states import (HeaderAction, cap_note, classification_method_label,  # noqa: E402
+from ..states import (HeaderAction, classification_method_label,  # noqa: E402
                       header_subtitle, load_more_step, predicate_label,
                       query_window_label)
 from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
@@ -215,12 +215,12 @@ class LogsTimelinePage(Page):
             header=self._entry_header()))
         if len(items) > len(shown):
             footer = cap_footer(
-                cap_note(len(shown), len(items)),
                 page_more(self._limits, "logs-timeline-entries", limit,
                           load_more_step(len(shown), len(items), TIMELINE_PAGE),
                           self._read_more),
                 remaining=min(TIMELINE_PAGE, len(items) - len(shown)))
-            section.append(footer)
+            if footer is not None:
+                section.append(footer)
         page.append(Card(child=section))
         return page
 

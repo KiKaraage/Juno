@@ -31,7 +31,8 @@ from .about import show_about  # noqa: E402
 from .clipboard import write_text  # noqa: E402
 from .collector import Collector, load_fixture  # noqa: E402
 from .derive import (BOOT_RANGE_LIMIT, app_predicates, boot_ranges,  # noqa: E402
-                     scope_snapshot, unit_for_entry, unit_predicates)
+                     group_events, scope_snapshot, unit_for_entry,
+                     unit_predicates)
 from .host_client import collect_via_helper, with_helper_status  # noqa: E402
 from .model import (RANGE_PRESETS, AppFootprint, BootRange, EventGroup,  # noqa: E402
                     LogPattern, Query, ReadWindow, Redaction, Snapshot,
@@ -322,8 +323,17 @@ class JunoWindow(AppWindow):
         self.sidebar.clear()
         while child := self.bottom_list.get_first_child():
             self.bottom_list.remove(child)
+        counts = {
+            "overview": len(self.snapshot.resources),
+            "units": len(self.snapshot.units),
+            "logs-timeline": len(self.snapshot.logs),
+            "events": len(group_events(self.snapshot.timeline)),
+            "apps": len(self.snapshot.apps),
+            "sources": len(self.snapshot.sources),
+        }
         for item in PAGES:
-            row = SidebarRow(item.title, lead=RowLead.icon(item.icon))
+            row = SidebarRow(item.title, lead=RowLead.icon(item.icon),
+                             trail=counts.get(item.key))
             row.place_key = item.key
             if item.key in BOTTOM_PLACES:
                 self.bottom_list.append(row)

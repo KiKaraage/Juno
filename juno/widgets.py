@@ -122,11 +122,13 @@ def page_header(trail, *, subtitle: str = "",
     heading.label.set_tooltip_text(heading_text)
     identity.append(heading)
     if subtitle:
-        caption = text(subtitle, "caption", muted=True, wrap=True)
+        caption = text(subtitle, "caption", muted=True)
         caption.set_hexpand(True)
         caption.label.set_halign(Gtk.Align.START)
         caption.label.set_xalign(0.0)
         caption.label.set_hexpand(True)
+        caption.label.set_ellipsize(Pango.EllipsizeMode.END)
+        caption.label.set_tooltip_text(subtitle)
         identity.append(caption)
 
     line = row(8)
@@ -481,7 +483,7 @@ def show_more(label: str, on_click: Callable[[], None], *,
               at_end: bool = False) -> Gtk.Button:
     """A plain button for widening a bounded list, as luma-monitor uses."""
     button = Gtk.Button(label=label, height_request=30,
-                        halign=Gtk.Align.END if at_end else Gtk.Align.START,
+                        halign=(Gtk.Align.CENTER if at_end else Gtk.Align.START),
                         margin_top=0 if at_end else 6)
     button.connect("clicked", lambda _button: on_click())
     return button
@@ -512,16 +514,13 @@ def page_more(limits: dict[str, int], key: str, limit: int, step: int,
     return grow
 
 
-def cap_footer(note: str, on_widen: Callable[[], None], *,
+def cap_footer(on_widen: Callable[[], None], *,
                remaining: int | None = None) -> Gtk.Widget | None:
-    """An honest cap line with a quiet control to widen the list."""
-    if not note:
+    """A centred control to widen a bounded list, with no cap line above it."""
+    if remaining is not None and remaining <= 0:
         return None
-    line = row(8)
-    line.append(text(note, "caption", muted=True))
     label = "Show %d more" % remaining if remaining is not None else "Show more"
-    line.append(show_more(label, on_widen, at_end=True))
-    return line
+    return show_more(label, on_widen, at_end=True)
 
 
 def spark(values: Sequence[float], *, tone: str = "") -> Gtk.Box:
@@ -543,39 +542,48 @@ def spark(values: Sequence[float], *, tone: str = "") -> Gtk.Box:
 
 
 def table_line(columns: Sequence[tuple[str, int, str]],
-               values: Sequence[object], *, head: bool = False) -> Gtk.Box:
-    """One aligned row of a table, also usable as a selectable list item.
+               values: Sequence[object], *, head: bool = False,
+               wrap: bool = False) -> Gtk.Box:
+        """One aligned row of a table, also usable as a selectable list item.
 
-    Each column is ``(title, width, role)``. Numeric columns keep their full
-    text and align right; ``row-title`` cells ellipsize against their request
-    and keep the full value in a tooltip. Short captions stay whole.
-    """
-    line = row(8)
-    line.add_css_class("juno-table-head" if head else "juno-table-row")
-    for (title, width, role), value in zip(columns, values):
-        shown = title if head else _display(value)
-        label = text(shown, "caption" if head else role, muted=head)
-        label.set_size_request(width, -1)
-        numeric = role == "numeric"
-        if numeric:
-            label.label.set_hexpand(True)
-        label.label.set_xalign(1.0 if numeric else 0.0)
-        if not head and role == "row-title":
-            label.label.set_ellipsize(Pango.EllipsizeMode.END)
-            label.label.set_tooltip_text(shown)
-        line.append(label)
-    return line
+        Each column is ``(title, width, role)``. Numeric columns keep their full
+        text and align right; ``row-title`` and ``row-wrap`` both render as a
+        title row, but ``row-wrap`` takes multiple lines. Short captions stay whole.
+        """
+        line = row(8)
+        line.add_css_class("juno-table-head" if head else "juno-table-row")
+        for (title, width, role), value in zip(columns, values):
+            shown = title if head else _display(value)
+            label = text(shown, "caption" if head else
+                         ("row-title" if role in ("row-title", "row-wrap") else role),
+                         muted=head)
+            label.set_size_request(width, -1)
+            numeric = role == "numeric"
+            if numeric:
+                label.label.set_hexpand(True)
+            label.label.set_xalign(1.0 if numeric else 0.0)
+            if not head and role in ("row-title", "row-wrap"):
+                label.label.set_tooltip_text(shown)
+                if role == "row-wrap" or wrap:
+                    label.label.set_hexpand(True)
+                    label.label.set_wrap(True)
+                    label.label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                else:
+                    label.label.set_ellipsize(Pango.EllipsizeMode.END)
+            line.append(label)
+        return line
 
 
 def table_rows(columns: Sequence[tuple[str, int, str]],
-               rows: Sequence[Sequence[object]], *, header: bool = True) -> Gtk.Box:
+               rows: Sequence[Sequence[object]], *, header: bool = True,
+               wrap: bool = False) -> Gtk.Box:
     """A header and aligned rows, built from the same line as selectable rows."""
     box = column(4)
     box.add_css_class("juno-table")
     if header:
         box.append(table_line(columns, ("",) * len(columns), head=True))
     for values in rows:
-        box.append(table_line(columns, values))
+        box.append(table_line(columns, values, wrap=wrap))
     return box
 
 

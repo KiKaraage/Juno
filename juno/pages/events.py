@@ -9,11 +9,12 @@ from luma_appkit import Card  # noqa: E402
 
 from ..derive import event_identity, group_events  # noqa: E402
 from ..model import EventGroup, Query, Snapshot  # noqa: E402
-from ..states import (HeaderAction, cap_note, classification_method_label,  # noqa: E402
+from ..states import (HeaderAction, classification_method_label,  # noqa: E402
                       event_repeat_label, header_subtitle, query_window_label,
                       severity_label, severity_tone)
-from ..widgets import (Item, column, facts, format_time, heading, is_narrow,  # noqa: E402
-                       pill, row, select_list, table_rows, text)
+from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
+                       is_narrow, pill, row, select_list, table_rows, text,
+                       widen_limit)
 from .base import (Page, copy_details_action, event_entries_action, note,  # noqa: E402
                    refresh_action)
 
@@ -45,6 +46,9 @@ class EventsPage(Page):
                ("changes", "Unit changes", "refresh-cw"),
                ("security", "Security", "shield"),
                ("network", "Network", "wifi"))
+
+    def __init__(self) -> None:
+        self._limits: dict[str, int] = {}
 
     def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
@@ -178,17 +182,21 @@ class EventsPage(Page):
             "caption", muted=True, wrap=True))
         return body
 
-    @staticmethod
-    def _occurrences(group: EventGroup) -> Card:
+    def _occurrences(self, group: EventGroup) -> Card:
         section = column(6)
         section.append(heading("Occurrences", group.count))
-        shown = group.occurrences[:OCCURRENCE_LIMIT]
-        columns = ([("Time", 64, "caption"), ("Message", 120, "row-title")]
+        limit = self._limits.get("event-occurrences", OCCURRENCE_LIMIT)
+        shown = group.occurrences[:limit]
+        columns = ([("Time", 64, "caption"), ("Message", 120, "row-wrap")]
                    if is_narrow() else
-                   [("Time", 80, "caption"), ("Message", 320, "row-title")])
+                   [("Time", 80, "caption"), ("Message", 320, "row-wrap")])
         section.append(table_rows(
-            columns, [[format_time(stamp), message] for stamp, message in shown]))
-        cap = cap_note(len(shown), group.count, "occurrences")
-        if cap:
-            section.append(text(cap, "caption", muted=True))
+            columns, [[format_time(stamp), message] for stamp, message in shown],
+            wrap=True))
+        footer = cap_footer(
+            widen_limit(self._limits, "event-occurrences", limit,
+                        len(group.occurrences)),
+            remaining=len(group.occurrences) - len(shown))
+        if footer is not None:
+            section.append(footer)
         return Card(child=section)
