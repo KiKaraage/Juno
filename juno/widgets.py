@@ -548,9 +548,9 @@ def table_line(columns: Sequence[tuple[str, int, str]],
 
         Each column is ``(title, width, role)``. Numeric columns keep their full
         text and align right; a column whose role is ``row-wrap`` takes the
-        lines it needs, captions stay on one line. The ``wrap`` flag is kept
-        for compatibility but wrapping is driven by the column roles, so a time
-        column stays single-line while its message neighbour wraps.
+        lines it needs via wrap=True and WORD_CHAR, and gets hexpand so Pango
+        can reflow it instead of demanding its full unbroken string as a
+        minimum width (which would break the Adw.Clamp).
         """
         line = row(8)
         line.add_css_class("juno-table-head" if head else "juno-table-row")
@@ -559,18 +559,23 @@ def table_line(columns: Sequence[tuple[str, int, str]],
             label = text(shown, "caption" if head else
                          ("row-title" if role in ("row-title", "row-wrap") else role),
                          muted=head)
-            label.set_size_request(width, -1)
             numeric = role == "numeric"
             if numeric:
                 label.label.set_hexpand(True)
             label.label.set_xalign(1.0 if numeric else 0.0)
-            if not head and role in ("row-title", "row-wrap"):
+            if role == "row-wrap" and not head:
+                label.set_hexpand(True)
+                label.set_size_request(width, -1)
+                wrapping = label.label
+                wrapping.set_hexpand(True)
+                wrapping.set_wrap(True)
+                wrapping.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                wrapping.set_max_width_chars(0)
                 label.label.set_tooltip_text(shown)
-                if role == "row-wrap":
-                    label.label.set_hexpand(True)
-                    label.label.set_wrap(True)
-                    label.label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-                else:
+            else:
+                label.set_size_request(width, -1)
+                if not head and role in ("row-title", "row-wrap"):
+                    label.label.set_tooltip_text(shown)
                     label.label.set_ellipsize(Pango.EllipsizeMode.END)
             line.append(label)
         return line

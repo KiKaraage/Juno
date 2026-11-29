@@ -617,8 +617,6 @@ class JunoWindow(AppWindow):
         """Open one detail page for the item, on every tier."""
         self.detail_item = item
         self._clear_lookup()
-        if isinstance(item.data, LogPattern):
-            self.query = self._pattern_query(item.data)
         self.trail.open(Place("detail", item.title, (item.kind, item.key)))
         if self._item_resolvable(item):
             self._render()
