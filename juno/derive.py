@@ -34,9 +34,17 @@ DEVICE_TOKENS = (
     "drm", "firmware",
 )
 INTERFACE_RE = re.compile(r"\b(wlan\d+|wlp\S+|enp\S+|eth\d+|wl\w+)\b")
+# A token may touch punctuation ("thermal_zone", "[drm]"), but never a letter
+# or a digit: that kept "pkexec" out of the "xe" device, "fixed" out of a
+# false match, and the hex run "0xe0000000" out of the same device.
+# Underscore counts as punctuation on purpose, because kernel drivers name
+# families that way (snd_hda_intel).
 DEVICE_TOKEN_RE = re.compile(
-    r"\b(" + "|".join(re.escape(token) for token in DEVICE_TOKENS) + r")\b"
+    r"(?<![a-z0-9])(" + "|".join(re.escape(token) for token in DEVICE_TOKENS) + r")(?![a-z0-9])"
 )
+RENAME_RE = re.compile(r"(?P<new>[a-z0-9_.-]+): renamed from (?P<old>[a-z0-9_.-]+)")
+CLOCK_STEP_SLACK = 120.0
+PLAUSIBLE_TIME_FLOOR = 1_000_000_000.0   # 2001-09-09, well after an unset clock
 
 LIFECYCLE_BUCKETS = (
     ("active", "Active"),
@@ -281,34 +289,40 @@ def audit_context(entry: LogEntry) -> str:
 
 
 def _device_from_fields(entry: LogEntry) -> str | None:
-    for key in ("SYSLOG_IDENTIFIER", "identifier", "_COMM"):
-        value = (entry.identifier if key == "identifier" else entry.fields.get(key, "")) or ""
-        low = value.lower()
-        for token in DEVICE_TOKENS:
-            if token in low:
-                return token
-        match = INTERFACE_RE.search(low)
+    """A process or unit named after a device, matched as a whole name."""
+    for value in (entry.identifier, entry.fields.get("SYSLOG_IDENTIFIER", ""),
+                  entry.fields.get("_COMM", "")):
+        low = (value or "").strip().lower()
+        if not low:
+            continue
+        match = DEVICE_TOKEN_RE.fullmatch(low) or INTERFACE_RE.fullmatch(low)
         if match:
             return match.group(0)
     return None
 
 
 def _device_from_message(entry: LogEntry) -> str | None:
+    """The first token or interface name in a kernel record's message."""
     low = entry.message.lower()
-    for token in DEVICE_TOKENS:
-        if token in low:
-            return token
-    match = INTERFACE_RE.search(low)
-    if match:
-        return match.group(0)
-    return None
+    match = DEVICE_TOKEN_RE.search(low) or INTERFACE_RE.search(low)
+    return match.group(0) if match else None
+
+
+def _is_kernel(entry: LogEntry) -> bool:
+    return ((entry.unit or "").lower() == "kernel" or
+            trusted_identifier(entry) == "kernel")
 
 
 def _hardware_device(entry: LogEntry) -> str | None:
+    """A device named by a trusted field, or by a kernel record's message.
+
+    Daemon chatter is not a hardware event: bluetoothd registering a media
+    endpoint says nothing about the adapter, and pkexec is not an "xe" GPU.
+    """
     device = _device_from_fields(entry)
     if device is not None:
         return device
-    if (entry.unit or "").lower() == "kernel" or trusted_identifier(entry) == "kernel":
+    if _is_kernel(entry):
         return _device_from_message(entry)
     return None
 
@@ -402,8 +416,13 @@ def app_predicates(app: AppFootprint) -> tuple[FieldPredicate, ...]:
 
 
 def hardware_predicates(group) -> tuple[FieldPredicate, ...]:
-    """Narrow logs to one hardware device by its resolved name."""
-    return (FieldPredicate("identifier", group.device, "contains"),)
+    """Narrow logs to one hardware device by its resolved name.
+
+    A field-based group is named by the emitting process; a kernel group is
+    named only in the message, which is where its records are found.
+    """
+    field = "identifier" if group.method == "field" else "message"
+    return (FieldPredicate(field, group.device, "contains"),)
 
 
 def unit_for_entry(entry: LogEntry | None,
@@ -633,10 +652,12 @@ def build_security(logs: Iterable[LogEntry]) -> list[SecurityEvent]:
     return sorted(events, key=_security_sort)[:80]
 
 
-def hardware_for_entry(entry: LogEntry):
+def hardware_for_entry(entry: LogEntry, aliases: dict[str, str] | None = None):
     device = _hardware_device(entry)
     if device is None:
         return None
+    if aliases:
+        device = aliases.get(device, device)
     origin = _hardware_origin(entry)
     return model.HardwareGroup(
         device=device, count=1, errors=int(entry.error),
@@ -645,14 +666,33 @@ def hardware_for_entry(entry: LogEntry):
     )
 
 
+def interface_aliases(logs: Iterable[LogEntry]) -> dict[str, str]:
+    """Old interface names mapped to the current one, from kernel rename lines."""
+    aliases: dict[str, str] = {}
+    for entry in logs:
+        for match in RENAME_RE.finditer(entry.message.lower()):
+            old, new = match.group("old"), match.group("new")
+            if INTERFACE_RE.fullmatch(old) and INTERFACE_RE.fullmatch(new):
+                aliases[old] = new
+    for old in list(aliases):
+        name, seen = old, set()
+        while name in aliases and name not in seen:
+            seen.add(name)
+            name = aliases[name]
+        aliases[old] = name
+    return aliases
+
+
 def _hardware_sort(group):
     return (-group.last, group.device)
 
 
 def build_hardware(logs: Iterable[LogEntry]):
+    rows = list(logs)
+    aliases = interface_aliases(rows)
     groups: dict[str, model.HardwareGroup] = {}
-    for entry in logs:
-        resolved = hardware_for_entry(entry)
+    for entry in rows:
+        resolved = hardware_for_entry(entry, aliases)
         if resolved is None:
             continue
         key = resolved.device
@@ -673,6 +713,46 @@ def build_hardware(logs: Iterable[LogEntry]):
     return sorted(groups.values(), key=_hardware_sort)
 
 
+def corrected_boot_times(entries: Iterable[LogEntry], *, now: float = 0.0,
+                         uptime: float = 0.0, slack: float = CLOCK_STEP_SLACK
+                         ) -> tuple[list[LogEntry], int]:
+    """Rebuild record times from the boot clock when the recorded clock was unset.
+
+    The journal keeps the realtime stamp the kernel had at boot. Before NTP
+    steps in that stamp can be months off, which would make every boot-time
+    device record look old and fall outside any time range. The monotonic
+    stamp is unaffected by the step, so one anchor from the newest synced
+    record places all of them, and both stamps come from the journal so a
+    suspend cannot skew the anchor. Only when the whole journal clock is off
+    does uptime supply the anchor instead.
+    """
+    rows = list(entries)
+    synced = [entry for entry in rows
+              if entry.monotonic > 0 and entry.t >= PLAUSIBLE_TIME_FLOOR]
+    newest = max(synced, key=lambda entry: entry.monotonic, default=None)
+    if newest is not None:
+        anchor = newest.t - newest.monotonic
+        if now and uptime and abs(newest.t - now) > 3600:
+            anchor = now - uptime
+    elif now and uptime:
+        anchor = now - uptime
+    else:
+        return rows, 0
+    result: list[LogEntry] = []
+    corrected = 0
+    for entry in rows:
+        if entry.monotonic <= 0:
+            result.append(entry)
+            continue
+        expected = anchor + entry.monotonic
+        if abs(entry.t - expected) > slack:
+            result.append(replace(entry, t=expected))
+            corrected += 1
+        else:
+            result.append(entry)
+    return result, corrected
+
+
 def scope_snapshot(snapshot: Snapshot, query) -> Snapshot:
     """Apply one composed query to the log-derived views of a snapshot.
 
@@ -680,6 +760,9 @@ def scope_snapshot(snapshot: Snapshot, query) -> Snapshot:
     makes the helper path and every client-side range or boot change obey the
     same query. When the window selects everything, the very same snapshot is
     returned and no derivation work happens.
+
+    The device table is boot-scoped, not window-scoped: only the collector can
+    rebuild it from the boot journal, so scoping leaves it untouched.
     """
     logs = [entry for entry in snapshot.logs if query.includes(entry)]
     if logs == snapshot.logs:
@@ -688,8 +771,7 @@ def scope_snapshot(snapshot: Snapshot, query) -> Snapshot:
                    patterns=build_patterns(logs),
                    timeline=build_timeline(logs),
                    connectivity=build_connectivity(logs),
-                   security=build_security(logs),
-                   hardware=build_hardware(logs))
+                   security=build_security(logs))
 
 
 @dataclass
@@ -726,7 +808,6 @@ class DerivedViews:
         self._timeline: dict[tuple, list[TimelineEvent]] = {}
         self._connectivity: dict[tuple, Connectivity] = {}
         self._security: dict[tuple, list[SecurityEvent]] = {}
-        self._hardware: dict[tuple, object] = {}
         self._logs: list[LogEntry] = []
         self._cache: dict[str, object] = {}
         self.rebuilds = 0
@@ -788,7 +869,6 @@ class DerivedViews:
         self._timeline[ident] = timeline_for_entry(entry)
         self._connectivity[ident] = connectivity_for_entry(entry)
         self._security[ident] = security_for_entry(entry)
-        self._hardware[ident] = hardware_for_entry(entry)
 
     def _remove(self, ident: tuple) -> None:
         self._entries.pop(ident, None)
@@ -805,7 +885,6 @@ class DerivedViews:
         self._timeline.pop(ident, None)
         self._connectivity.pop(ident, None)
         self._security.pop(ident, None)
-        self._hardware.pop(ident, None)
 
     @staticmethod
     def _resync(group: _PatternGroup) -> None:
@@ -878,10 +957,3 @@ class DerivedViews:
         for entry in self._logs:
             events.extend(self._security.get(entry_identity(entry), ()))
         return sorted(events, key=_security_sort)[:80]
-
-    @property
-    def hardware(self):
-        return self._result("hardware", self._build_hardware)  # type: ignore[return-value]
-
-    def _build_hardware(self):
-        return build_hardware(self._logs)

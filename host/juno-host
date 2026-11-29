@@ -77,6 +77,11 @@ class Broker:
         self.last_sample = 0.0
         self.busy = False
         self.last_used = time.monotonic()
+        # One collector for the life of the service: the boot journal scan and
+        # the main read both continue from their cursors instead of starting
+        # over on every call.
+        self.collector = Collector(Sources())
+        self.previous = None
         Gio.bus_own_name(
             Gio.BusType.SESSION, BUS, Gio.BusNameOwnerFlags.NONE,
             self._acquired, None, lambda *_: self.loop.quit())
@@ -148,7 +153,9 @@ class Broker:
         def work() -> None:
             payload, error = None, None
             try:
-                payload = encode(Collector(Sources()).collect(force=True))
+                snapshot = self.collector.collect(previous=self.previous, force=True)
+                payload = encode(snapshot)
+                self.previous = snapshot
             except Exception as failure:  # noqa: BLE001 - reported to the caller
                 error = str(failure)
             GLib.idle_add(finish, payload, error)

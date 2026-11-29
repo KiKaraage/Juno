@@ -74,6 +74,8 @@ class CollectFake:
         self.metrics = METRICS if metrics is None else metrics
         self.journal_ids = 0
         self.cursor_used: str | None = None
+        self.boot_cursor_used: str | None = None
+        self.calls: list[list[str]] = []
 
     def __call__(self, argv, timeout):
         cmd = argv[0].rsplit("/", 1)[-1]
@@ -90,8 +92,13 @@ class CollectFake:
             return 0, json.dumps([{"unit": "sshd.service", "active": "active",
                                     "load": "loaded", "description": "SSH daemon"}]), ""
         if cmd == "journalctl":
-            self.cursor_used = next(
+            self.calls.append(list(argv))
+            cursor = next(
                 (a.split("=", 1)[1] for a in argv if a.startswith("--after-cursor=")), None)
+            if any(a.startswith("--boot=") for a in argv):
+                self.boot_cursor_used = cursor
+            else:
+                self.cursor_used = cursor
             self.journal_ids += 1
             row = {"MESSAGE": "Started SSH daemon.", "PRIORITY": "6",
                    "_SYSTEMD_UNIT": "sshd.service", "SYSLOG_IDENTIFIER": "sshd",
@@ -154,8 +161,12 @@ class RepeatingJournal(CollectFake):
 
     def __call__(self, argv, timeout):
         if argv[0].rsplit("/", 1)[-1] == "journalctl":
-            self.cursor_used = next(
+            cursor = next(
                 (a.split("=", 1)[1] for a in argv if a.startswith("--after-cursor=")), None)
+            if any(a.startswith("--boot=") for a in argv):
+                self.boot_cursor_used = cursor
+            else:
+                self.cursor_used = cursor
             rows = [
                 {"MESSAGE": "Repeated %d" % index, "PRIORITY": "6",
                  "_SYSTEMD_UNIT": "unit-%d.service" % index,
@@ -555,6 +566,59 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(exported["boot_id"], snap.boot_id)
         self.assertEqual(
             FixtureSnapshot(str(ROOT / "data/fixtures/snapshot.json")).load().mode, "demo")
+
+
+class HardwareBootTests(unittest.TestCase):
+    def tearDown(self):
+        import shutil
+        while DIRS:
+            shutil.rmtree(DIRS.pop(), ignore_errors=True)
+
+    class BootJournal(CollectFake):
+        """The boot read carries a kernel line the bounded window never sees."""
+
+        def __call__(self, argv, timeout):
+            if (argv[0].rsplit("/", 1)[-1] == "journalctl" and
+                    any(a.startswith("--boot=") for a in argv)):
+                self.calls.append(list(argv))
+                row = {"MESSAGE": "iwlwifi 0000:03:00.0: Radio type=0x1-0x2",
+                       "PRIORITY": "6", "_SYSTEMD_UNIT": "kernel",
+                       "SYSLOG_IDENTIFIER": "kernel", "_BOOT_ID": "boot-a",
+                       "__CURSOR": "boot-1",
+                       "__REALTIME_TIMESTAMP": "1795149000000000",
+                       "__MONOTONIC_TIMESTAMP": "12000000"}
+                return 0, json.dumps(row) + "\n", ""
+            return super().__call__(argv, timeout)
+
+    class DeniedBoot(CollectFake):
+        def __call__(self, argv, timeout):
+            if (argv[0].rsplit("/", 1)[-1] == "journalctl" and
+                    any(a.startswith("--boot=") for a in argv)):
+                return 1, "", "permission denied"
+            return super().__call__(argv, timeout)
+
+    def test_the_device_table_reads_the_boot_not_the_window(self):
+        snap = Collector(make_sources(self.BootJournal())).collect()
+        self.assertEqual([group.device for group in snap.hardware], ["iwlwifi"])
+        self.assertEqual(snap.hardware_scope.source, "boot")
+        self.assertEqual(snap.hardware_scope.boot_id, "boot-a")
+        self.assertEqual(snap.hardware_scope.records, 1)
+        self.assertTrue(snap.hardware_scope.complete)
+
+    def test_a_failed_boot_read_falls_back_to_the_window_and_says_so(self):
+        snap = Collector(make_sources(self.DeniedBoot())).collect()
+        self.assertEqual(snap.hardware, [])
+        self.assertEqual(snap.hardware_scope.source, "window")
+        self.assertFalse(snap.hardware_scope.complete)
+        self.assertIn("permission denied", snap.hardware_scope.detail)
+
+    def test_a_selected_boot_is_the_one_read(self):
+        fake = self.BootJournal()
+        snap = Collector(make_sources(fake)).collect(
+            window=ReadWindow(boot_id="boot-old"))
+        self.assertEqual(snap.hardware_scope.boot_id, "boot-old")
+        self.assertTrue(any("--boot=boot-old" in " ".join(call)
+                            for call in fake.calls))
 
 
 if __name__ == "__main__":

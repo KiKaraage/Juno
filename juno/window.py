@@ -477,6 +477,8 @@ class JunoWindow(AppWindow):
                      if b.boot_id == boot_id), None)
         self.query = self.query.with_boot(boot_id, boot=boot)
         self._rescope()
+        # The device table reads one boot; a boot change needs a new read.
+        self.refresh(force=True)
 
     def _rescope(self) -> None:
         """Apply a range or boot change to the snapshot before re-rendering."""

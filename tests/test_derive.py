@@ -9,10 +9,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, app_predicates,  # noqa: E402
-                         build_connectivity, build_patterns, build_security,
-                         build_timeline, classify_entry, classify_units, entry_matches,
+                         build_connectivity, build_hardware, build_patterns,
+                         build_security, build_timeline, classify_entry,
+                         classify_units, corrected_boot_times, entry_matches,
                          event_identity, event_severity, extract_after, field_values,
-                         group_events, latest_units, lifecycle_bucket, merge_network,
+                         group_events, hardware_for_entry, hardware_predicates,
+                         latest_units, lifecycle_bucket, merge_network,
                          pattern_occurrences, pattern_identity, patterns_by_unit,
                          severity_of, slowest_units, stable_message_id,
                          started_in_boot, template_of, unit_for_entry,
@@ -602,6 +604,94 @@ class EventFoldTests(unittest.TestCase):
         self.assertEqual(group.occurrences,
                          ((3.0, "value 3"), (2.0, "value 2"), (1.0, "value 1")))
         self.assertEqual(group.count, 3)
+
+
+class DeviceResolverTests(unittest.TestCase):
+    @staticmethod
+    def kernel(message: str, t: float = 1.0) -> LogEntry:
+        return LogEntry(t=t, unit="kernel", priority=6, message=message,
+                        identifier="kernel", boot_id="boot-a")
+
+    def test_a_token_must_stand_alone(self):
+        rejected = (
+            "audit: type=1130 exit=60",
+            "pci 0000:00:02.0: BAR 2 [mem 0xe0000000-0xefffffff 64bit pref]",
+            "NX (Execute Disable) protection: active",
+            "MTRR map: 8 entries, max 23",
+        )
+        for message in rejected:
+            self.assertIsNone(hardware_for_entry(self.kernel(message)), message)
+
+    def test_driver_families_and_kernel_words_are_devices(self):
+        cases = {
+            "iwlwifi 0000:03:00.0: Radio type=0x1-0x2-0x0": "iwlwifi",
+            "snd_hda_intel 0000:00:1b.0: bound 0000:00:02.0": "snd_hda",
+            "thermal_zone0: critical temperature reached": "thermal",
+            "usb 1-1: new full-speed USB device": "usb",
+            "ACPI: thermal: Thermal Zone [THM0] (62 C)": "acpi",
+        }
+        for message, device in cases.items():
+            group = hardware_for_entry(self.kernel(message))
+            self.assertEqual(group.device, device, message)
+            self.assertEqual(group.method, "heuristic")
+
+    def test_daemon_chatter_is_not_a_device_event(self):
+        rows = (
+            ("bluetooth.service", "bluetoothd", "Player registered: sender=:1.61"),
+            ("session-c3.scope", "pkexec", "pam_unix(polkit-1:session): opened"),
+            ("user@1000.service", "gsd-usb-protection", "Failed to fetch USBGuard"),
+        )
+        for unit, identifier, message in rows:
+            entry = LogEntry(t=1, unit=unit, priority=6, message=message,
+                             identifier=identifier)
+            self.assertIsNone(hardware_for_entry(entry), identifier)
+
+    def test_a_process_named_after_a_device_is_a_field_match(self):
+        entry = LogEntry(t=1, unit="iwlwifi.service", priority=6,
+                         message="monitor started", identifier="iwlwifi")
+        group = hardware_for_entry(entry)
+        self.assertEqual((group.device, group.method), ("iwlwifi", "field"))
+
+    def test_an_interface_rename_merges_the_old_name(self):
+        logs = [
+            self.kernel("e1000e 0000:00:19.0 eth0: MAC: 10, PHY: 11", t=1),
+            self.kernel("e1000e 0000:00:19.0 eth0: (PCI Express:2.5GT/s)", t=2),
+            self.kernel("e1000e 0000:00:19.0 enp0s25: renamed from eth0", t=3),
+        ]
+        groups = build_hardware(logs)
+        self.assertEqual([(group.device, group.count) for group in groups],
+                         [("enp0s25", 3)])
+        self.assertEqual(groups[0].occurrences[0][1],
+                         "e1000e 0000:00:19.0 enp0s25: renamed from eth0")
+
+    def test_hardware_predicates_follow_the_method(self):
+        heuristic = hardware_for_entry(self.kernel("iwlwifi: ready"))
+        self.assertEqual(hardware_predicates(heuristic)[0].field, "message")
+
+
+class ClockStepTests(unittest.TestCase):
+    def test_boot_records_take_the_boot_clock(self):
+        stale = LogEntry(t=1_791_244_800.0, unit="kernel", priority=6,
+                         message="iwlwifi: ready", monotonic=12.0)
+        fresh = LogEntry(t=1_795_958_000.0, unit="kernel", priority=6,
+                         message="usb 1-1: new device", monotonic=7200.0)
+        rows, corrected = corrected_boot_times([fresh, stale])
+        self.assertEqual(corrected, 1)
+        self.assertAlmostEqual(rows[1].t, (1_795_958_000.0 - 7200.0) + 12.0)
+        self.assertEqual(rows[0].t, 1_795_958_000.0)
+
+    def test_an_unsynced_journal_falls_back_to_uptime(self):
+        rows = [LogEntry(t=101.0 + offset, unit="kernel", priority=6,
+                         message="boot", monotonic=1.0 + offset)
+                for offset in (0.0, 10.0)]
+        corrected, count = corrected_boot_times(rows, now=10_000.0, uptime=100.0)
+        self.assertEqual(count, 2)
+        self.assertAlmostEqual(corrected[0].t, 9_901.0)
+        self.assertAlmostEqual(corrected[1].t, 9_911.0)
+
+    def test_without_stamps_nothing_is_rewritten(self):
+        rows = [LogEntry(t=5.0, unit="kernel", priority=6, message="boot")]
+        self.assertEqual(corrected_boot_times(rows), (rows, 0))
 
 
 if __name__ == "__main__":

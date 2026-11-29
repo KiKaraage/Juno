@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import model
-from .derive import DerivedViews, latest_units, slowest_units
+from .derive import (DerivedViews, corrected_boot_times, build_hardware,
+                     latest_units, slowest_units)
 from .model import (DEFAULT_LOG_WINDOW, AppFootprint, BootInfo, Health, Identity,
                     LogEntry, ReadWindow, Resource, SecurityEvent, Snapshot,
                     TimelineEvent, Unit, boot_start, in_window, merge_logs,
@@ -124,7 +125,8 @@ class Collector:
         self.derived.update(logs)
         timeline = self.derived.timeline
         patterns = self.derived.patterns
-        hardware = self.derived.hardware
+        hardware, hardware_scope = self._hardware(
+            window, taken, boot_id, identity.uptime_seconds, logs)
 
         units = self._units(view, units_live.value, units_user.value, timeline, taken)
         resources = self._resources(view, cgroups.value, boot_id, taken, previous)
@@ -145,9 +147,48 @@ class Collector:
             health=health, resources=resources, units=units, logs=logs,
             patterns=patterns, timeline=timeline, apps=apps,
             connectivity=connectivity, network=network_live.value,
-            security=security, hardware=hardware, boots=boots,
-            sources=statuses, cursor=snapshot_cursor,
+            security=security, hardware=hardware, hardware_scope=hardware_scope,
+            boots=boots, sources=statuses, cursor=snapshot_cursor,
         )
+
+    def _hardware(self, window: ReadWindow, taken: float, boot_id: str,
+                  uptime: float, fallback: list[LogEntry]
+                  ) -> tuple[list[model.HardwareGroup], model.HardwareScope]:
+        """Group devices from one whole boot, not from the glance-sized window.
+
+        Device records cluster at boot; the bounded log read scrolls past them
+        within the hour. The boot read is incremental after its first pass, and
+        its result is labelled with the boot it covers. When it cannot run, the
+        device table falls back to the same window every other place uses and
+        says so, instead of looking empty.
+        """
+        target = window.boot_id or boot_id
+        if os.environ.get("JUNO_USE_JOURNAL") == "0":
+            return self._window_hardware(fallback, "journal reads are disabled")
+        result = self.sources.journal_boot(target or "0")
+        if not result.status.ok and not result.value:
+            return self._window_hardware(
+                fallback, result.status.detail or "boot journal unavailable")
+        current = target in ("", "0", boot_id)
+        entries, corrected = corrected_boot_times(
+            result.value, now=taken if current else 0.0,
+            uptime=uptime if current else 0.0)
+        stamps = [entry.t for entry in entries if entry.t]
+        return build_hardware(entries), model.HardwareScope(
+            source="boot", boot_id=target, records=len(entries),
+            corrected=corrected,
+            first=min(stamps, default=0.0), last=max(stamps, default=0.0),
+            complete=bool(result.status.ok and not result.status.sampled),
+            detail=result.status.detail)
+
+    @staticmethod
+    def _window_hardware(logs: list[LogEntry], detail: str
+                         ) -> tuple[list[model.HardwareGroup], model.HardwareScope]:
+        stamps = [entry.t for entry in logs if entry.t]
+        return build_hardware(logs), model.HardwareScope(
+            source="window", records=len(logs),
+            first=min(stamps, default=0.0), last=max(stamps, default=0.0),
+            complete=False, detail=detail)
 
     def _identity(self, view: MetricView, boot_id: str) -> Identity:
         os_name = str(view.basic("NAME", "") or view.basic("ID", ""))
