@@ -205,7 +205,7 @@ class LogsPage(Page):
             section.append(table_rows(
                 _occurrence_columns(),
                 [[format_time(entry.t), entry.level, entry.unit, entry.message]
-                 for entry in bounded], wrap=True))
+                 for entry in bounded]))
             footer = cap_footer(
                 widen_limit(self._limits, "logs-occurrences",
                             limit, len(shown)),

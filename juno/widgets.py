@@ -547,8 +547,10 @@ def table_line(columns: Sequence[tuple[str, int, str]],
         """One aligned row of a table, also usable as a selectable list item.
 
         Each column is ``(title, width, role)``. Numeric columns keep their full
-        text and align right; ``row-title`` and ``row-wrap`` both render as a
-        title row, but ``row-wrap`` takes multiple lines. Short captions stay whole.
+        text and align right; a column whose role is ``row-wrap`` takes the
+        lines it needs, captions stay on one line. The ``wrap`` flag is kept
+        for compatibility but wrapping is driven by the column roles, so a time
+        column stays single-line while its message neighbour wraps.
         """
         line = row(8)
         line.add_css_class("juno-table-head" if head else "juno-table-row")
@@ -564,7 +566,7 @@ def table_line(columns: Sequence[tuple[str, int, str]],
             label.label.set_xalign(1.0 if numeric else 0.0)
             if not head and role in ("row-title", "row-wrap"):
                 label.label.set_tooltip_text(shown)
-                if role == "row-wrap" or wrap:
+                if role == "row-wrap":
                     label.label.set_hexpand(True)
                     label.label.set_wrap(True)
                     label.label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)

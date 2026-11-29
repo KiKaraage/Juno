@@ -191,8 +191,7 @@ class EventsPage(Page):
                    if is_narrow() else
                    [("Time", 80, "caption"), ("Message", 320, "row-wrap")])
         section.append(table_rows(
-            columns, [[format_time(stamp), message] for stamp, message in shown],
-            wrap=True))
+            columns, [[format_time(stamp), message] for stamp, message in shown]))
         footer = cap_footer(
             widen_limit(self._limits, "event-occurrences", limit,
                         len(group.occurrences)),
