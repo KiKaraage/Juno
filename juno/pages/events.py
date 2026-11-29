@@ -12,12 +12,12 @@ from ..model import EventGroup, Query, Snapshot  # noqa: E402
 from ..states import (HeaderAction, cap_note, classification_method_label,  # noqa: E402
                       event_repeat_label, header_subtitle, query_window_label,
                       severity_label, severity_tone)
-from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
-                       is_narrow, pill, row, select_list, text, widen_limit)
+from ..widgets import (Item, column, facts, format_time, heading, is_narrow,  # noqa: E402
+                       pill, row, select_list, table_rows, text)
 from .base import (Page, copy_details_action, event_entries_action, note,  # noqa: E402
                    refresh_action)
 
-EVENT_LIMIT = 20
+OCCURRENCE_LIMIT = 50
 
 
 def _selected(group: EventGroup, key: str) -> bool:
@@ -46,9 +46,6 @@ class EventsPage(Page):
                ("security", "Security", "shield"),
                ("network", "Network", "wifi"))
 
-    def __init__(self) -> None:
-        self._limits: dict[str, int] = {}
-
     def header(self, snapshot: Snapshot, item: Item | None
                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("events", snapshot)
@@ -73,35 +70,43 @@ class EventsPage(Page):
 
     @staticmethod
     def _event_row(item: Item) -> Gtk.Widget:
+        """The stamp in column one, then the label with its title, then the message."""
         group = item.data
         stamp = text(format_time(group.last), "caption", muted=True)
         stamp.label.set_xalign(0.0)
         marker = pill(group.label, severity_tone(group.severity))
         marker.set_valign(Gtk.Align.CENTER)
-        words = column(2)
-        words.set_hexpand(True)
-        if group.unit:
-            words.append(text(group.unit, "row-title"))
-            words.append(text(group.detail, "row-subtitle", muted=True, wrap=True))
-        else:
-            words.append(text(group.detail, "row-title", wrap=True))
+        title = text(group.unit or group.detail, "row-title")
         repeat = event_repeat_label(group.count, group.first, group.last)
-        if repeat:
-            words.append(text(repeat, "caption", muted=True))
+
         if is_narrow():
-            head = row(8)
-            head.append(stamp)
-            head.append(marker)
+            first = row(8)
+            first.append(stamp)
+            first.append(marker)
             body = column(4)
             body.add_css_class("juno-row-card")
-            body.append(head)
-            body.append(words)
+            body.append(first)
+            body.append(title)
+            if group.unit:
+                body.append(text(group.detail, "row-subtitle", muted=True, wrap=True))
+            if repeat:
+                body.append(text(repeat, "caption", muted=True))
             return body
+
+        head = row(8)
+        head.append(marker)
+        head.append(title)
+        words = column(2)
+        words.set_hexpand(True)
+        words.append(head)
+        if group.unit:
+            words.append(text(group.detail, "row-subtitle", muted=True, wrap=True))
+        if repeat:
+            words.append(text(repeat, "caption", muted=True))
         line = row(10)
         line.add_css_class("juno-row-card")
         stamp.set_size_request(64, -1)
         line.append(stamp)
-        line.append(marker)
         line.append(words)
         return line
 
@@ -114,29 +119,22 @@ class EventsPage(Page):
 
         items = self.items(snapshot, query)
         groups = [item.data for item in items if isinstance(item.data, EventGroup)]
-        limit = self._limits.get("events", EVENT_LIMIT)
-        shown = items[:limit]
-        footer = cap_footer(
-            cap_note(len(shown), len(items), "events"),
-            widen_limit(self._limits, "events", limit, len(items)),
-            remaining=len(items) - len(shown))
+        total = sum(group.count for group in groups)
+        recurring = sum(1 for group in groups if group.recurring)
 
         section = column(6)
         section.append(heading("Events", len(items)))
-        total = sum(group.count for group in groups)
-        recurring = sum(1 for group in groups if group.recurring)
         caption = ("%d events in this read window · newest first" % len(groups)
                    if total == len(groups) else
                    "%d reports folded into %d events · %d recurring · newest first"
                    % (total, len(groups), recurring))
         section.append(text(caption, "caption", muted=True, wrap=True))
         if query.range != "all" or query.boot_id:
-            section.append(text(query_window_label(query), "caption", muted=True))
+            section.append(text(query_window_label(query), "caption",
+                                muted=True, wrap=True))
         section.append(select_list(
-            shown, self._pick, self._event_row, label="Events", key="events-list",
+            items, self._pick, self._event_row, label="Events", key="events-list",
             empty_text=note("events", snapshot)))
-        if footer is not None:
-            section.append(footer)
         page.append(Card(child=section))
         return page
 
@@ -172,8 +170,25 @@ class EventsPage(Page):
         message.append(text("Newest message", "caption", muted=True))
         message.append(text(group.detail, "body", wrap=True))
         body.append(Card(child=message))
+        if group.recurring:
+            body.append(self._occurrences(group))
         body.append(text(
             "Severity comes from the record's journal priority. A label that "
             "names a failure stays a failure when the emitter logged it lower.",
             "caption", muted=True, wrap=True))
         return body
+
+    @staticmethod
+    def _occurrences(group: EventGroup) -> Card:
+        section = column(6)
+        section.append(heading("Occurrences", group.count))
+        shown = group.occurrences[:OCCURRENCE_LIMIT]
+        columns = ([("Time", 64, "caption"), ("Message", 120, "row-title")]
+                   if is_narrow() else
+                   [("Time", 80, "caption"), ("Message", 320, "row-title")])
+        section.append(table_rows(
+            columns, [[format_time(stamp), message] for stamp, message in shown]))
+        cap = cap_note(len(shown), group.count, "occurrences")
+        if cap:
+            section.append(text(cap, "caption", muted=True))
+        return Card(child=section)

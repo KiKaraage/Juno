@@ -697,6 +697,7 @@ class EventGroup:
     first: float = 0.0
     last: float = 0.0
     template: str = ""
+    occurrences: tuple[tuple[float, str], ...] = ()  # newest first: stamp, message
 
     @property
     def recurring(self) -> bool:

@@ -593,6 +593,15 @@ class EventFoldTests(unittest.TestCase):
         groups = group_events(build_timeline([log]))
         self.assertFalse(groups[0].recurring)
 
+    def test_every_occurrence_keeps_its_stamp_and_message_newest_first(self):
+        events = [TimelineEvent(1.0, "unit", "Started", "u", "value 1"),
+                  TimelineEvent(3.0, "unit", "Started", "u", "value 3"),
+                  TimelineEvent(2.0, "unit", "Started", "u", "value 2")]
+        group = group_events(events)[0]
+        self.assertEqual(group.occurrences,
+                         ((3.0, "value 3"), (2.0, "value 2"), (1.0, "value 1")))
+        self.assertEqual(group.count, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

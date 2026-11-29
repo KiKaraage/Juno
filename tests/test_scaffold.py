@@ -231,6 +231,12 @@ class ScaffoldTests(unittest.TestCase):
             self.assertIn(control, source, name)
             self.assertIn(key, source, name)
 
+    def test_logs_and_events_show_every_row(self):
+        for name in ("logs", "events"):
+            source = (ROOT / ("juno/pages/%s.py" % name)).read_text()
+            self.assertNotIn("cap_footer(", source, name)
+            self.assertNotIn("widen_limit(", source, name)
+
     def test_sidebar_shows_no_place_counts_by_default(self):
         shell = (ROOT / "juno/window.py").read_text()
         self.assertNotIn("counts = {", shell)

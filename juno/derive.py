@@ -463,7 +463,7 @@ def group_events(events: Iterable[TimelineEvent]) -> list[EventGroup]:
                 kind=event.kind, label=event.label, unit=event.unit,
                 detail=event.detail, severity=event_severity(event),
                 method=event.method, count=1, first=event.t, last=event.t,
-                template=template)
+                template=template, occurrences=((event.t, event.detail),))
             continue
         if event.t >= group.last:
             group.detail = event.detail
@@ -472,6 +472,10 @@ def group_events(events: Iterable[TimelineEvent]) -> list[EventGroup]:
         group.count += 1
         group.first = min(group.first, event.t)
         group.last = max(group.last, event.t)
+        group.occurrences = group.occurrences + ((event.t, event.detail),)
+    for group in groups.values():
+        group.occurrences = tuple(sorted(group.occurrences,
+                                         key=lambda pair: pair[0], reverse=True))
     return sorted(groups.values(),
                   key=lambda group: (-group.last, group.kind, group.label,
                                      group.unit, group.detail))
