@@ -250,9 +250,9 @@ class ScaffoldTests(unittest.TestCase):
 
     def test_sidebar_counts_skip_logs_analysis_only(self):
         shell = (ROOT / "juno/window.py").read_text()
-        self.assertIn("counts = {", shell)
+        self.assertNotIn("trail=counts.get(item.key)", shell)
         self.assertNotIn('"logs": len(', shell)
-        self.assertIn('"events": len(group_events(', shell)
+        self.assertIn("SidebarRow(item.title, lead=RowLead.icon(item.icon))", shell)
 
     def test_apps_sections_separate_active_boot_and_installed(self):
         source = (ROOT / "juno/pages/apps.py").read_text()

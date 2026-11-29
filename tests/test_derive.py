@@ -343,7 +343,8 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(labels[0].method, "field")
 
     def test_text_only_hardware_label_says_it_is_a_heuristic(self):
-        log = LogEntry(t=1, unit="u", priority=6, message="wifi associate failed")
+        log = LogEntry(t=1, unit="kernel", priority=6,
+                       message="iwlwifi: failed to associate on wlan0")
         labels = [item for item in classify_entry(log)
                   if item.category == "hardware"]
         self.assertEqual(labels[0].method, "heuristic")
