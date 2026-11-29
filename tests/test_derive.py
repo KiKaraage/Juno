@@ -10,14 +10,16 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from juno.derive import (DerivedViews, LIFECYCLE_BUCKETS, app_predicates,  # noqa: E402
                          build_connectivity, build_patterns, build_security,
-                         build_timeline, classify_entry, classify_units, entry_matches, extract_after,
-                         field_values, latest_units, lifecycle_bucket, merge_network,
-                         pattern_occurrences, pattern_identity, slowest_units,
-                         stable_message_id, started_in_boot, template_of,
-                         unit_for_entry, unit_predicates)
+                         build_timeline, classify_entry, classify_units, entry_matches,
+                         event_identity, event_severity, extract_after, field_values,
+                         group_events, latest_units, lifecycle_bucket, merge_network,
+                         pattern_occurrences, pattern_identity, patterns_by_unit,
+                         severity_of, slowest_units, stable_message_id,
+                         started_in_boot, template_of, unit_for_entry,
+                         unit_predicates)
 from juno.model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, LogEntry,  # noqa: E402
-                        Connectivity, LogPattern, NetworkInfo, Query, Unit,
-                        entry_identity, find_entry, merge_logs)
+                        Connectivity, LogPattern, NetworkInfo, Query, TimelineEvent,
+                        Unit, entry_identity, find_entry, merge_logs)
 
 
 def entry(index: int, *, unit: str = "unit.service", message: str = "") -> LogEntry:
@@ -507,6 +509,89 @@ class MergeNetworkTests(unittest.TestCase):
         self.assertEqual(merged.dns, ["9.9.9.9"])
         self.assertEqual(merged.dns_fallback, "active")
         self.assertTrue(merged.rate_limited)
+
+
+class PatternUnitTests(unittest.TestCase):
+    def test_the_loudest_unit_comes_first_with_its_totals(self):
+        logs = [entry(index, unit="loud.service") for index in range(1, 5)]
+        logs.append(entry(10, unit="quiet.service"))
+        units = patterns_by_unit(build_patterns(logs))
+        self.assertEqual([group.unit for group in units],
+                         ["loud.service", "quiet.service"])
+        self.assertEqual(units[0].count, 4)
+        self.assertEqual(units[0].errors, 1)
+        self.assertEqual(units[1].count, 1)
+
+    def test_one_template_in_two_units_keeps_two_rows(self):
+        logs = [entry(1, unit="a.service", message="Skipped mount of disk"),
+                entry(2, unit="b.service", message="Skipped mount of disk")]
+        patterns = build_patterns(logs)
+        self.assertEqual(len(patterns), 2)
+        self.assertEqual(len({pattern.identity for pattern in patterns}), 2)
+
+
+class EventSeverityTests(unittest.TestCase):
+    def test_priority_decides_the_severity_word(self):
+        self.assertEqual(severity_of(0), "fail")
+        self.assertEqual(severity_of(3), "fail")
+        self.assertEqual(severity_of(4), "warn")
+        self.assertEqual(severity_of(6), "info")
+
+    def test_started_takes_the_record_priority(self):
+        log = LogEntry(t=1, unit="u", priority=4, message="Started cups.service")
+        self.assertEqual(build_timeline([log])[0].severity, "warn")
+
+    def test_a_named_failure_stays_a_failure_at_info_priority(self):
+        log = LogEntry(t=1, unit="u", priority=6, message="the update failed")
+        failed = [event for event in build_timeline([log])
+                  if event.label == "Failed"]
+        self.assertEqual([event.severity for event in failed], ["fail"])
+
+    def test_older_events_without_a_severity_fall_back_to_the_label(self):
+        self.assertEqual(event_severity(TimelineEvent(1.0, "unit", "Failed")), "fail")
+        self.assertEqual(event_severity(TimelineEvent(1.0, "unit", "Started")), "info")
+
+
+class EventFoldTests(unittest.TestCase):
+    def test_repeats_fold_into_one_group_with_their_span(self):
+        logs = [LogEntry(t=float(index), unit="u", priority=6,
+                         message="Started systemd-report-cgroup@%d.service" % index)
+                for index in range(1, 4)]
+        groups = group_events(build_timeline(logs))
+        self.assertEqual(len(groups), 1)
+        group = groups[0]
+        self.assertEqual(group.count, 3)
+        self.assertEqual((group.first, group.last), (1.0, 3.0))
+        self.assertTrue(group.recurring)
+
+    def test_distinct_messages_from_one_unit_stay_apart(self):
+        logs = [LogEntry(t=1, unit="u", priority=3, message="Failed to mount disk"),
+                LogEntry(t=2, unit="u", priority=3, message="Failed to start cups")]
+        groups = group_events(build_timeline(logs))
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(len({event_identity(group) for group in groups}), 2)
+
+    def test_the_newest_member_supplies_the_detail(self):
+        logs = [LogEntry(t=1, unit="u", priority=3,
+                         message="Failed to start cups at 1"),
+                LogEntry(t=2, unit="u", priority=3,
+                         message="Failed to start cups at 2")]
+        groups = group_events(build_timeline(logs))
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0].detail, "Failed to start cups at 2")
+
+    def test_groups_are_ordered_by_their_newest_member(self):
+        logs = [LogEntry(t=1, unit="a.service", priority=6, message="Started a"),
+                LogEntry(t=9, unit="b.service", priority=6, message="Started b"),
+                LogEntry(t=5, unit="a.service", priority=6, message="Started a")]
+        groups = group_events(build_timeline(logs))
+        self.assertEqual([group.unit for group in groups],
+                         ["b.service", "a.service"])
+
+    def test_a_one_off_is_not_recurring(self):
+        log = LogEntry(t=1, unit="u", priority=3, message="Failed to mount disk")
+        groups = group_events(build_timeline([log]))
+        self.assertFalse(groups[0].recurring)
 
 
 if __name__ == "__main__":

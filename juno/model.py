@@ -653,6 +653,12 @@ class LogPattern:
     def ratio(self) -> float:
         return self.errors / self.count if self.count else 0.0
 
+    @property
+    def identity(self) -> str:
+        """A row key that stays unique when two units share a template."""
+        return self.unit + "\x1f" + (
+            self.key if self.key_method == "id" and self.key else self.template)
+
 
 @dataclass
 class Classification:
@@ -671,6 +677,39 @@ class TimelineEvent:
     unit: str = ""
     detail: str = ""
     method: str = ""                   # field | heuristic | ""
+    severity: str = ""                 # fail | warn | info, from the record priority
+
+
+@dataclass
+class EventGroup:
+    """Repeated highlights folded into one row, newest group first.
+
+    ``template`` collapses the newest detail so two different messages from one
+    unit stay apart. It is a grouping key, never a replacement for the detail.
+    """
+    kind: str
+    label: str
+    unit: str
+    detail: str
+    severity: str = "info"
+    method: str = ""
+    count: int = 1
+    first: float = 0.0
+    last: float = 0.0
+    template: str = ""
+
+    @property
+    def recurring(self) -> bool:
+        return self.count > 1
+
+
+@dataclass
+class PatternUnit:
+    """One message source: its patterns, totals and share of the read window."""
+    unit: str
+    patterns: list[LogPattern] = field(default_factory=list)
+    count: int = 0
+    errors: int = 0
 
 
 @dataclass

@@ -11,9 +11,10 @@ sys.path.insert(0, str(ROOT / "src"))
 from juno.model import (AppFootprint, Health, Identity, LogEntry, LogPattern,  # noqa: E402
                         Snapshot, SourceStatus, TimelineEvent, Unit)
 from juno.states import (HeaderAction, cap_note, classification_method_label,  # noqa: E402
-                         empty_text, header_subtitle, health_progress_tone,
-                         log_unavailable, match_method_label, pattern_caption,
-                         pattern_metric_line, redaction_note, widen_step)
+                         empty_text, event_repeat_label, header_subtitle,
+                         health_progress_tone, log_unavailable, match_method_label,
+                         pattern_caption, pattern_metric_line, redaction_note,
+                         severity_label, severity_tone, widen_step)
 
 
 class StateTests(unittest.TestCase):
@@ -76,6 +77,25 @@ class StateTests(unittest.TestCase):
         self.assertEqual(pattern_metric_line(1, 1), "1 report, 1 error")
         self.assertEqual(pattern_metric_line(0, 0), "0 reports")
 
+    def test_pattern_metric_line_names_the_span_when_one_is_known(self):
+        self.assertEqual(pattern_metric_line(62, 0, 100.0, 220.0),
+                         "62 reports in 2 min")
+        self.assertEqual(pattern_metric_line(3, 1, 100.0, 100.5),
+                         "3 reports in 500 ms, 1 error")
+
+    def test_event_repeat_label_reports_the_interval(self):
+        self.assertEqual(event_repeat_label(1, 10.0, 10.0), "")
+        label = event_repeat_label(62, 0.0, 61 * 16.0)
+        self.assertTrue(label.startswith("62× · every 16 s · since "))
+
+    def test_severity_words_and_tones_stay_in_step(self):
+        self.assertEqual(severity_label("fail"), "Fail")
+        self.assertEqual(severity_label("warn"), "Warn")
+        self.assertEqual(severity_label(""), "Info")
+        self.assertEqual(severity_tone("fail"), "bad")
+        self.assertEqual(severity_tone("warn"), "warn")
+        self.assertEqual(severity_tone("info"), "good")
+
     def test_health_tone_stays_inside_runtime_44(self):
         valid = {"accent", "good", "neutral", "danger", "chart"}
         for level in ("good", "warn", "bad", "unknown", ""):
@@ -107,6 +127,8 @@ class StateTests(unittest.TestCase):
         self.assertIn("1 units · 1 failing · 1 flapping", header_subtitle("units", snap))
         self.assertIn("1 entries · 1 events", header_subtitle("logs-timeline", snap))
         self.assertEqual(header_subtitle("logs", snap), "1 groups · 3 occurrences · 1 entries")
+        self.assertEqual(header_subtitle("events", snap),
+                         "1 events · 0 recurring · 0 failures")
         self.assertEqual(header_subtitle("apps", snap),
                          "1 flatpak apps · 1 matched desktop apps · 1 running")
         self.assertEqual(header_subtitle("sources", snap), "Live · 1 of 1 providers available")

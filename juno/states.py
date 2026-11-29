@@ -82,6 +82,13 @@ def header_subtitle(kind: str, snapshot) -> str:
         occurrences = sum(pattern.count for pattern in snapshot.patterns)
         return "%d groups · %d occurrences · %d entries" % (
             len(snapshot.patterns), occurrences, len(snapshot.logs))
+    if kind == "events":
+        from .derive import group_events
+        groups = group_events(snapshot.timeline)
+        recurring = sum(1 for group in groups if group.recurring)
+        failures = sum(1 for group in groups if group.severity == "fail")
+        return "%d events · %d recurring · %d failures" % (
+            len(snapshot.timeline), recurring, failures)
     if kind == "apps":
         flatpak = sum(1 for app in snapshot.apps if app.source == "flatpak")
         matched = sum(1 for app in snapshot.apps if app.source == "desktop" and app.scope)
@@ -116,19 +123,70 @@ def redaction_note() -> str:
             "select them in Export.")
 
 
-def pattern_caption(groups: int, occurrences: int, top: int) -> str:
+def pattern_caption(groups: int, occurrences: int, top: int, units: int = 0) -> str:
     """A factual line under a pattern list, or nothing when there are no groups."""
     if not groups:
         return ""
-    return "%d groups · %d occurrences · top group %d×" % (groups, occurrences, top)
+    line = "%d groups · %d occurrences · top group %d×" % (groups, occurrences, top)
+    if units:
+        line += " · %d units" % units
+    return line
 
 
-def pattern_metric_line(count: int, errors: int) -> str:
-    """A compact row summary: reports, plus errors when there are any."""
+def _span_text(seconds: float) -> str:
+    if seconds < 1:
+        return "%d ms" % int(seconds * 1000)
+    if seconds < 10:
+        return "%.1f s" % seconds
+    if seconds < 60:
+        return "%d s" % int(seconds)
+    if seconds < 3600:
+        return "%d min" % int(seconds // 60)
+    if seconds < 86400:
+        return "%d h" % int(seconds // 3600)
+    return "%d d" % int(seconds // 86400)
+
+
+def _short_clock(timestamp: float) -> str:
+    if not timestamp:
+        return "—"
+    return datetime.datetime.fromtimestamp(timestamp).strftime("%H:%M:%S")
+
+
+def pattern_metric_line(count: int, errors: int, first: float = 0.0,
+                        last: float = 0.0) -> str:
+    """A compact row summary: reports, their span, plus errors when there are any."""
     line = "%d report%s" % (count, "" if count == 1 else "s")
+    if first and last > first:
+        line += " in " + _span_text(last - first)
     if errors:
         line += ", %d error%s" % (errors, "" if errors == 1 else "s")
     return line
+
+
+SEVERITY_WORDS = {"fail": "Fail", "warn": "Warn", "info": "Info"}
+SEVERITY_TONES = {"fail": "bad", "warn": "warn", "info": "good"}
+
+
+def severity_label(severity: str) -> str:
+    """The one word a severity pill and its filter share."""
+    return SEVERITY_WORDS.get(severity, "Info")
+
+
+def severity_tone(severity: str) -> str:
+    """The pill tone that belongs to a severity word."""
+    return SEVERITY_TONES.get(severity, "good")
+
+
+def event_repeat_label(count: int, first: float, last: float) -> str:
+    """How often a folded event repeats, empty for a one-off."""
+    if count < 2:
+        return ""
+    interval = (last - first) / (count - 1) if last > first else 0.0
+    if not interval:
+        return "%d×" % count
+    return "%d× · every %s · since %s" % (count, _span_text(interval),
+                                          _short_clock(first))
 
 
 def cap_note(shown: int, total: int, noun: str = "entries") -> str:
@@ -175,11 +233,13 @@ def empty_text(kind: str, *, unavailable: bool = False, busy: bool = False) -> s
             "entries": "Log sources are unavailable here. Other panels use the last saved sample when one exists.",
             "patterns": "No log source to derive repeated messages from.",
             "timeline": "No log source to build a timeline from.",
+            "events": "No log source to build events from.",
             "list": "This provider is unavailable on this host.",
         }.get(kind, "Source unavailable.")
     return {
         "entries": "No entries in this range. Clear the search or choose a wider window.",
         "patterns": "No repeated messages in this range.",
         "timeline": "No events in this range.",
+        "events": "No events in this range.",
         "list": "Nothing matches this filter.",
     }.get(kind, "Nothing here.")

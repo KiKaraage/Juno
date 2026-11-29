@@ -13,11 +13,12 @@ from typing import Iterable
 
 from . import model
 from .model import (PATTERN_MEMBER_LIMIT, AppFootprint, BootInfo, BootRange,
-                    Classification, Connectivity, FieldPredicate, LogEntry,
-                    LogPattern, NetworkInfo, SecurityEvent, Snapshot, TimelineEvent,
-                    Unit, entry_identity)
+                    Classification, Connectivity, EventGroup, FieldPredicate,
+                    LogEntry, LogPattern, NetworkInfo, PatternUnit, SecurityEvent,
+                    Snapshot, TimelineEvent, Unit, entry_identity)
 
 BOOT_RANGE_LIMIT = 8
+TIMELINE_LIMIT = 400
 
 SECURITY_IDENTIFIERS = frozenset({
     "auditd", "sudo", "pkexec", "sshd", "firewalld", "nftables", "polkitd",
@@ -177,6 +178,19 @@ def pattern_identity(entry: LogEntry) -> tuple[str, str, str]:
 
 def _pattern_sort(pattern: LogPattern):
     return (-pattern.count, pattern.unit, pattern.template)
+
+
+def patterns_by_unit(patterns: Iterable[LogPattern]) -> list[PatternUnit]:
+    """Group patterns under the unit that emitted them, loudest source first."""
+    units: dict[str, PatternUnit] = {}
+    for pattern in patterns:
+        units.setdefault(pattern.unit, PatternUnit(unit=pattern.unit)).patterns.append(
+            pattern)
+    for group in units.values():
+        group.patterns.sort(key=_pattern_sort)
+        group.count = sum(pattern.count for pattern in group.patterns)
+        group.errors = sum(pattern.errors for pattern in group.patterns)
+    return sorted(units.values(), key=lambda group: (-group.count, group.unit))
 
 
 def _entry_order(entry: LogEntry):
@@ -360,6 +374,32 @@ def unit_for_entry(entry: LogEntry | None,
     return None
 
 
+FAILURE_LABELS = frozenset({"Failed", "Failed authentication", "Out of memory",
+                            "AVC denial"})
+FAILURE_KINDS = frozenset({"oom", "avc", "auth"})
+
+
+def severity_of(priority: int) -> str:
+    """The journal's own priority, in the three words Juno shows."""
+    return "fail" if priority <= 3 else "warn" if priority <= 4 else "info"
+
+
+def event_severity(event: TimelineEvent) -> str:
+    """A stored severity, with the label and kind as the floor for older data."""
+    if event.severity:
+        return event.severity
+    if event.label in FAILURE_LABELS or event.kind in FAILURE_KINDS:
+        return "fail"
+    return "info"
+
+
+def _highlight(entry: LogEntry, kind: str, label: str, unit: str, detail: str,
+               method: str) -> TimelineEvent:
+    severity = ("fail" if label in FAILURE_LABELS or kind in FAILURE_KINDS
+                else severity_of(entry.priority))
+    return TimelineEvent(entry.t, kind, label, unit, detail, method, severity)
+
+
 def timeline_for_entry(entry: LogEntry) -> list[TimelineEvent]:
     msg = entry.message
     unit = entry.user_unit or entry.unit
@@ -367,27 +407,27 @@ def timeline_for_entry(entry: LogEntry) -> list[TimelineEvent]:
     events: list[TimelineEvent] = []
     if "started " in low or entry.fields.get("JOB_TYPE") == "start":
         field = entry.fields.get("JOB_TYPE") == "start"
-        events.append(TimelineEvent(entry.t, "unit", "Started", unit, msg,
-                                    "field" if field else "heuristic"))
+        events.append(_highlight(entry, "unit", "Started", unit, msg,
+                                 "field" if field else "heuristic"))
     elif "stopped " in low or "consumed" in low:
-        events.append(TimelineEvent(entry.t, "unit", "Stopped", unit, msg, "heuristic"))
+        events.append(_highlight(entry, "unit", "Stopped", unit, msg, "heuristic"))
     elif "failed" in low or (entry.error and unit):
-        events.append(TimelineEvent(entry.t, "unit", "Failed", unit, msg, "heuristic"))
+        events.append(_highlight(entry, "unit", "Failed", unit, msg, "heuristic"))
     if "session" in low and ("opened" in low or "new session" in low):
-        events.append(TimelineEvent(entry.t, "session", "Session opened", "", msg,
-                                    "heuristic"))
+        events.append(_highlight(entry, "session", "Session opened", "", msg,
+                                 "heuristic"))
     if "wifi" in low or "wlan" in low or "associate" in low:
-        events.append(TimelineEvent(entry.t, "wifi", "Network change", "", msg,
-                                    "heuristic"))
+        events.append(_highlight(entry, "wifi", "Network change", "", msg,
+                                 "heuristic"))
     if "dns" in low and ("fallback" in low or "server" in low):
-        events.append(TimelineEvent(entry.t, "dns", "DNS change", "", msg, "heuristic"))
+        events.append(_highlight(entry, "dns", "DNS change", "", msg, "heuristic"))
     if "clock" in low and ("synchron" in low or "ntp" in low):
-        events.append(TimelineEvent(entry.t, "ntp", "Clock sync", "", msg, "heuristic"))
+        events.append(_highlight(entry, "ntp", "Clock sync", "", msg, "heuristic"))
     if "out of memory" in low or "oom" in low or "killed process" in low:
-        events.append(TimelineEvent(entry.t, "oom", "Out of memory", unit, msg,
-                                    "heuristic"))
+        events.append(_highlight(entry, "oom", "Out of memory", unit, msg,
+                                 "heuristic"))
     if audit_context(entry) and ("avc" in low or "denied" in low):
-        events.append(TimelineEvent(entry.t, "avc", "AVC denial", unit, msg, "field"))
+        events.append(_highlight(entry, "avc", "AVC denial", unit, msg, "field"))
     return events
 
 
@@ -399,7 +439,42 @@ def build_timeline(logs: Iterable[LogEntry]) -> list[TimelineEvent]:
     events: list[TimelineEvent] = []
     for entry in logs:
         events.extend(timeline_for_entry(entry))
-    return sorted(events, key=_timeline_sort)[:120]
+    return sorted(events, key=_timeline_sort)[:TIMELINE_LIMIT]
+
+
+def event_identity(group: EventGroup) -> str:
+    """The row key of a folded event, unique across units and templates."""
+    return "\x1f".join((group.kind, group.label, group.unit, group.template))
+
+
+def group_events(events: Iterable[TimelineEvent]) -> list[EventGroup]:
+    """Fold repeats of one event, keeping the newest detail and the full span.
+
+    The journal's own priority decides severity. A label that already names a
+    failure stays a failure even when the emitter logged it at a lower level.
+    """
+    groups: dict[tuple[str, str, str, str], EventGroup] = {}
+    for event in events:
+        template = template_of(event.detail)
+        key = (event.kind, event.label, event.unit, template)
+        group = groups.get(key)
+        if group is None:
+            groups[key] = EventGroup(
+                kind=event.kind, label=event.label, unit=event.unit,
+                detail=event.detail, severity=event_severity(event),
+                method=event.method, count=1, first=event.t, last=event.t,
+                template=template)
+            continue
+        if event.t >= group.last:
+            group.detail = event.detail
+            group.method = event.method
+            group.severity = event_severity(event)
+        group.count += 1
+        group.first = min(group.first, event.t)
+        group.last = max(group.last, event.t)
+    return sorted(groups.values(),
+                  key=lambda group: (-group.last, group.kind, group.label,
+                                     group.unit, group.detail))
 
 
 def extract_after(message: str, keys: tuple[str, ...]) -> str:
