@@ -778,10 +778,29 @@ def select_list(items: Iterable[Item], on_activate: Callable[[Item], None],
     return well
 
 
+def app_icon_from_item(item: Item, *, size: int = 20) -> Gtk.Widget | None:
+    try:
+        data = getattr(item, "data", None)
+        icon_value = getattr(data, "icon", "") if data is not None else ""
+        app_id = getattr(data, "app_id", "") if data is not None else item.key
+        from .icons import app_icon_image
+        image = app_icon_image(icon_value or "", app_id or item.key, size=size)
+        if image is not None:
+            image.set_pixel_size(size)
+            image.set_valign(Gtk.Align.CENTER)
+            return image
+    except Exception:
+        pass
+    return None
+
+
 def item_row(item: Item) -> Gtk.Box:
     line = row(10)
     line.add_css_class("juno-row-card")
     line.append(dot(item.status))
+    icon_widget = app_icon_from_item(item, size=20) if getattr(item, "kind", "") == "app" else None
+    if icon_widget is not None:
+        line.append(icon_widget)
     words = column(2)
     title = text(item.title, "row-title")
     title.set_hexpand(True)

@@ -184,6 +184,15 @@ class AppsPage(Page):
         app = next((a for a in snapshot.apps if a.app_id == item.key), None)
         if app is None:
             return body
+        try:
+            from ..icons import app_icon_image
+            img = app_icon_image(app.icon or "", app.app_id, size=64)
+            if img is not None:
+                img.set_pixel_size(64)
+                img.set_halign(Gtk.Align.START)
+                body.append(img)
+        except Exception:
+            pass
         state = pill("Running" if app.running else "Not running",
                      "good" if app.running else "off")
         body.append(state)

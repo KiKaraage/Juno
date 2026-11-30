@@ -731,6 +731,7 @@ class AppFootprint:
     errors: int = 0
     source: str = "flatpak"            # flatpak | desktop
     exec_cmd: str = ""                 # Exec line from a desktop file
+    icon: str = ""                     # Icon= value from a desktop file or app-id
     match_method: str = ""             # scope | cmdline | ambiguous | ""
 
 

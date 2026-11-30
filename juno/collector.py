@@ -337,7 +337,8 @@ class Collector:
         for item in installed:
             app_id = item.get("app_id", "")
             if app_id:
-                result[app_id] = AppFootprint(app_id=app_id, name=item.get("name", ""))
+                result[app_id] = AppFootprint(app_id=app_id, name=item.get("name", ""),
+                                              icon=app_id)
         for row in cgroups:
             match = re.match(r"app-flatpak-(.+?)-\d+\.scope$", row.unit)
             if not match:
@@ -388,6 +389,7 @@ class Collector:
                 continue  # the flatpak scope mapping stays primary
             app = AppFootprint(app_id=app_id, name=item.get("name", "") or app_id,
                                source="desktop", exec_cmd=item.get("exec_cmd", ""),
+                               icon=item.get("icon", "") or app_id,
                                match_method=item.get("match_method", ""),
                                scope=item.get("scope", ""))
             row = by_scope.get(app.scope)
