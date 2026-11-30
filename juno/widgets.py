@@ -479,12 +479,14 @@ def leader_header(widths: tuple[int, int, int], *, title: str = "Process Name",
     track_spacer.set_size_request(_leader_track_width(), -1)
     line.append(track_spacer)
     line.append(Gtk.Box(hexpand=True))
-    current_label = aligned_caption(current, muted=True)
-    current_label.set_size_request(widths[1], -1)
-    line.append(current_label)
-    peak_label = aligned_caption(peak, muted=True)
-    peak_label.set_size_request(widths[2], -1)
-    line.append(peak_label)
+    if current:
+        current_label = aligned_caption(current, muted=True)
+        current_label.set_size_request(widths[1], -1)
+        line.append(current_label)
+    if peak:
+        peak_label = aligned_caption(peak, muted=True)
+        peak_label.set_size_request(widths[2], -1)
+        line.append(peak_label)
     return line
 
 

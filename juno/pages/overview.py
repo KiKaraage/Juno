@@ -264,7 +264,7 @@ class OverviewPage(Page):
                                              format_count(values.get(item.key, 0)), widths),
                 key="boot-blame",
                 empty_text=text("No blame data.", "body", muted=True),
-                header=leader_header(widths, title="Unit") if blame else None))
+                header=leader_header(widths, title="Unit", current="Time", peak="") if blame else None))
             page.append(Card(child=sec))
 
         chain = boot.critical_chain or []
@@ -289,7 +289,7 @@ class OverviewPage(Page):
                                              format_count(values.get(item.key, 0)), widths),
                 key="boot-user-blame",
                 empty_text=text("No user blame data.", "body", muted=True),
-                header=leader_header(widths, title="Unit") if user_blame else None))
+                header=leader_header(widths, title="Unit", current="Time", peak="") if user_blame else None))
             page.append(Card(child=sec))
 
         user_chain = boot.user_critical_chain or []
@@ -377,15 +377,17 @@ class OverviewPage(Page):
         if total <= 0 or not phases:
             return Gtk.Box()
         outer = column(4)
+        summary = "Phases: " + " - ".join(
+            "%s %s" % (name.title(), format_count(secs)) for name, secs in phases)
         label_row = row(8)
-        label_row.append(text("Phases", "label", muted=True))
+        label_row.append(text(summary, "label", muted=True, wrap=True))
         label_row.append(Gtk.Box(hexpand=True))
         label_row.append(text(format_count(total), "caption", muted=True))
         outer.append(label_row)
         bar = row(0)
         bar.add_css_class("juno-phase-bar")
         bar.set_hexpand(True)
-        for name, secs in phases:
+        for idx, (name, secs) in enumerate(phases):
             frac = secs / total if total else 0
             seg = Gtk.Box(hexpand=False)
             seg.add_css_class("juno-phase-seg")
@@ -393,8 +395,6 @@ class OverviewPage(Page):
             seg.set_hexpand(True)
             if frac < 0.02:
                 seg.set_size_request(2, -1)
-            label = text(name[:3], "caption", muted=True)
-            seg.append(label)
             bar.append(seg)
         outer.append(bar)
         return outer
@@ -551,8 +551,6 @@ class OverviewPage(Page):
             if phases:
                 total = info.time_to_graphical or sum(s for _, s in phases) or 1.0
                 section.append(OverviewPage._phase_bar(phases, total))
-                phase_rows = [(name.title(), format_count(secs)) for name, secs in phases]
-                rows.extend(phase_rows)
             for row_data in info.slowest[:4]:
                 if len(row_data) != 3:
                     continue
