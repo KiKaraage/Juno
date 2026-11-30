@@ -4,7 +4,8 @@ from __future__ import annotations
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk  # noqa: E402
+gi.require_version("Pango", "1.0")
+from gi.repository import Gtk, Pango  # noqa: E402
 from luma_appkit import Card, CountBadge, Disclosure, Inset, ListEmptyState  # noqa: E402
 
 from ..derive import started_in_boot  # noqa: E402
@@ -40,7 +41,6 @@ def _app_icon(item_or_app, size: int = 20):
 
 def _app_log_entries(app: AppFootprint, logs: list[LogEntry],
                      *, limit: int = 20) -> list[LogEntry]:
-    """Logs that belong to an app: matching scope or app_id in unit/identifier/message."""
     if not app.app_id:
         return []
     app_id = app.app_id.lower()
@@ -59,7 +59,6 @@ def _app_log_entries(app: AppFootprint, logs: list[LogEntry],
 
 
 def _group_app_logs(snapshot: Snapshot) -> list[tuple[AppFootprint, list[LogEntry]]]:
-    """Group logs per app for the current boot read window."""
     groups: list[tuple[AppFootprint, list[LogEntry]]] = []
     for app in snapshot.apps:
         entries = _app_log_entries(app, snapshot.logs, limit=200)
@@ -131,21 +130,20 @@ class AppsPage(Page):
             section.append(text("Showing top %d by memory" % len(top),
                                 "caption", muted=True))
         if top:
-            values = {a.app_id: a.memory_peak for a in top}
-            peaks = {a.app_id: max(a.memory_peak, a.memory_current) for a in top}
-            shown = [format_bytes(values[a.app_id]) for a in top]
+            currents = {a.app_id: a.memory_current for a in top}
+            peaks = {a.app_id: max(a.memory_peak, a.memory_current, 1) for a in top}
+            shown = [format_bytes(currents[a.app_id]) for a in top]
             peak_labels = [format_bytes(peaks[a.app_id]) for a in top]
-            overall_peak = max(peaks.values(), default=1) or 1
             widths = leader_widths([a.name or a.app_id for a in top], shown, peak_labels)
             key = "apps-active"
             icon_map = {a.app_id: _app_icon(a, size=18) for a in top}
             items_for_list = [Item("app", a.app_id, a.name or a.app_id, a.app_id,
-                                   format_bytes(values[a.app_id]), data=a) for a in top]
+                                   format_bytes(currents[a.app_id]), data=a) for a in top]
             section.append(select_list(
                 items_for_list,
                 self._pick,
                 lambda item: leader(item.title, item.meta,
-                                    values.get(item.key, 0) / overall_peak,
+                                    currents.get(item.key, 0) / max(peaks.get(item.key, 1), 1),
                                     peak=format_bytes(peaks.get(item.key, 0)),
                                     tone="good", key=key,
                                     widths=widths,
@@ -162,18 +160,26 @@ class AppsPage(Page):
         recent = sorted(opened, key=lambda a: -a.started)[:6]
         if recent:
             inset = Inset(padding="list")
-            inner = column(2)
+            inner = column(4)
             for app in recent:
                 line = row(10)
-                line.append(text(format_time(app.started), "caption", muted=True))
-                ic = _app_icon(app, size=18)
+                ic = _app_icon(app, size=20)
                 if ic is not None:
                     line.append(ic)
-                line.append(text(app.name or app.app_id, "row-title"))
+                name_w = text(app.name or app.app_id, "row-title")
+                name_w.set_hexpand(True)
+                name_w.label.set_ellipsize(Pango.EllipsizeMode.END)
+                line.append(name_w)
                 line.set_hexpand(True)
-                if app.wall_seconds:
-                    line.append(text(format_seconds(app.wall_seconds), "caption", muted=True))
-                line.append(CountBadge(app.errors, attention=bool(app.errors)))
+                ts = text(format_time(app.started), "caption", muted=True)
+                ts.set_size_request(72, -1)
+                line.append(ts)
+                dur_val = format_seconds(app.wall_seconds) if app.wall_seconds else "—"
+                dur = text(dur_val, "caption", muted=True)
+                dur.set_size_request(64, -1)
+                line.append(dur)
+                if app.errors:
+                    line.append(CountBadge(app.errors, attention=True))
                 inner.append(line)
             inset.append(inner)
             section.append(inset)
@@ -186,31 +192,54 @@ class AppsPage(Page):
 
         grouped_logs = _group_app_logs(snapshot)
         if grouped_logs:
-            log_section = column(6)
-            log_section.append(heading("Logs from apps in this boot", len(grouped_logs)))
+            log_sec = column(6)
+            log_sec.append(heading("Logs from apps in this boot", len(grouped_logs)))
+            inset = Inset(padding="list")
+            inner = column(8)
             for app, entries in grouped_logs[:8]:
-                entry_line = row(10)
-                ic = _app_icon(app, size=18)
+                app_row = column(4)
+
+                top_line = row(10)
+                ic = _app_icon(app, size=20)
                 if ic is not None:
-                    entry_line.append(ic)
-                entry_line.append(text(app.name or app.app_id, "row-title"))
-                entry_line.append(text("%d log%s" % (len(entries), "" if len(entries) == 1 else "s"),
-                                       "caption", muted=True))
-                snippet = entries[0].message[:80] if entries else ""
-                if snippet:
-                    snip = text(snippet, "caption", muted=True)
-                    snip.set_hexpand(True)
-                    snip.label.set_ellipsize(1)
-                    entry_line.append(snip)
-                entry_line.set_hexpand(True)
-                button = Gtk.Button(css_classes=["juno-row-card"])
-                button.set_child(entry_line)
+                    top_line.append(ic)
+                name_col = column(2)
+                name_col.set_hexpand(True)
+                name_label = text(app.name or app.app_id, "row-title")
+                name_label.label.set_ellipsize(Pango.EllipsizeMode.END)
+                name_col.append(name_label)
+                count_label = text("%d log%s" % (len(entries), "" if len(entries) == 1 else "s"),
+                                   "caption", muted=True)
+                name_col.append(count_label)
+                top_line.append(name_col)
+
+                app_row.append(top_line)
+
+                for le in entries[:5]:
+                    snippet = (le.message or "").strip().replace("\n", " ")
+                    if len(snippet) > 160:
+                        snippet = snippet[:157] + "..."
+                    log_line = text(snippet, "caption", muted=True)
+                    log_line.set_hexpand(True)
+                    log_line.label.set_ellipsize(Pango.EllipsizeMode.END)
+                    log_line.set_margin_start(30)
+                    app_row.append(log_line)
+                if len(entries) > 5:
+                    more = text("+%d more" % (len(entries) - 5), "caption", muted=True)
+                    more.set_margin_start(30)
+                    app_row.append(more)
+
+                button = Gtk.Button()
+                button.add_css_class("juno-row-card")
+                button.set_child(app_row)
                 button.connect("clicked", lambda _b, a=app: self._open_app(a))
-                log_section.append(button)
+                inner.append(button)
+            inset.append(inner)
+            log_sec.append(inset)
             if len(grouped_logs) > 8:
-                log_section.append(text("Showing 8 of %d apps with logs" % len(grouped_logs),
-                                        "caption", muted=True))
-            page.append(Card(child=log_section))
+                log_sec.append(text("Showing 8 of %d apps with logs" % len(grouped_logs),
+                                    "caption", muted=True))
+            page.append(Card(child=log_sec))
 
         items = self.items(snapshot, query)
         flatpak = [item for item in items if item.data.source == "flatpak"]
@@ -240,7 +269,6 @@ class AppsPage(Page):
 
     def _listing(self, snapshot: Snapshot, items: list[Item],
                  key: str, limit: int) -> Gtk.Widget:
-        """A bounded app list with an honest cap note and a widen control."""
         limit = self._limits.get(key, limit)
         shown = items[:limit]
         body = column(4)
