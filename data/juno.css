@@ -100,9 +100,6 @@ box.juno-shortcut-key {
   background: @luma_control_fill;
 }
 
-.juno-hw-row { border-radius: 8px; }
-.juno-hw-row:hover { background: @luma_fill; }
-
 /* Status hints on our own rows. */
 .juno-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background: @luma_muted; }
 .juno-dot.good { background: @luma_good; }

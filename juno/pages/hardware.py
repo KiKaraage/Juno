@@ -92,8 +92,7 @@ class HardwarePage(Page):
         if window is not None:
             window.open_detail(item)
 
-    def _message_row(self, kind: str, groups: list[HardwareGroup],
-                       stamp: float, message: str, error: bool) -> Gtk.Widget:
+    def _message_row(self, stamp: float, message: str, error: bool) -> Gtk.Widget:
         line = row(8)
         clock = text(format_time(stamp), "caption", muted=True)
         clock.set_size_request(64 if is_narrow() else 72, -1)
@@ -108,12 +107,6 @@ class HardwarePage(Page):
         wrapping.set_single_line_mode(False)
         wrapping.set_lines(-1)
         line.append(body)
-
-        line.add_css_class("juno-hw-row")
-        gesture = Gtk.GestureClick()
-        gesture.connect("pressed", lambda _g, _n, _x, _y, k=kind, g=list(groups): self._pick(
-            Item("hardware", k, hardware_class_label(k), "", "", "", data=g)))
-        line.add_controller(gesture)
         return line
 
     def _section(self, kind: str, groups: list[HardwareGroup]) -> Card:
@@ -121,14 +114,11 @@ class HardwarePage(Page):
         count = sum(group.count for group in groups)
         errors = sum(group.errors for group in groups)
         first = min(group.first for group in groups)
-        action_line = row(4)
-        action_line.append(Gtk.Label(label="View details"))
-        action_line.append(Gtk.Image.new_from_icon_name("go-next-symbolic"))
-        action = Gtk.Button(child=action_line, css_classes=["juno-section-action"])
-        action.connect("clicked", lambda _button, k=kind, g=list(groups): self._pick(
+        view = Gtk.Button(label="View details")
+        view.connect("clicked", lambda _button, k=kind, g=list(groups): self._pick(
             Item("hardware", k, hardware_class_label(k), "", "", "", data=g)))
-        action.set_tooltip_text("View details for %s" % hardware_class_label(kind))
-        head = heading(hardware_class_label(kind), count, action=action)
+        view.set_tooltip_text("View details for %s" % hardware_class_label(kind))
+        head = heading(hardware_class_label(kind), count, action=view)
         if errors:
             head.append(pill("%d error%s" % (
                 errors, "" if errors == 1 else "s"), "bad"))
@@ -145,7 +135,7 @@ class HardwarePage(Page):
         occurrences.sort(key=lambda row: row[0], reverse=True)
         shown = occurrences[:SECTION_MESSAGE_LIMIT]
         for stamp, message, error in shown:
-            body.append(self._message_row(kind, groups, stamp, message, error))
+            body.append(self._message_row(stamp, message, error))
         return Card(child=body)
 
     def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
