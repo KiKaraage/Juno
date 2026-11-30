@@ -130,6 +130,7 @@ class AppsPage(Page):
             section.append(text("Showing top %d by memory" % len(top),
                                 "caption", muted=True))
         if top:
+            total_mem = snapshot.identity.memory_bytes or 1
             currents = {a.app_id: a.memory_current for a in top}
             peaks = {a.app_id: max(a.memory_peak, a.memory_current, 1) for a in top}
             shown = [format_bytes(currents[a.app_id]) for a in top]
@@ -143,7 +144,7 @@ class AppsPage(Page):
                 items_for_list,
                 self._pick,
                 lambda item: leader(item.title, item.meta,
-                                    currents.get(item.key, 0) / max(peaks.get(item.key, 1), 1),
+                                    currents.get(item.key, 0) / total_mem,
                                     peak=format_bytes(peaks.get(item.key, 0)),
                                     tone="good", key=key,
                                     widths=widths,
@@ -160,9 +161,11 @@ class AppsPage(Page):
         recent = sorted(opened, key=lambda a: -a.started)[:6]
         if recent:
             inset = Inset(padding="list")
-            inner = column(4)
+            inner = column(6)
             for app in recent:
-                line = row(10)
+                line = row(12)
+                line.set_margin_top(2)
+                line.set_margin_bottom(2)
                 ic = _app_icon(app, size=20)
                 if ic is not None:
                     line.append(ic)
@@ -195,24 +198,23 @@ class AppsPage(Page):
             log_sec = column(6)
             log_sec.append(heading("Logs from apps in this boot", len(grouped_logs)))
             inset = Inset(padding="list")
-            inner = column(8)
+            inner = column(6)
             for app, entries in grouped_logs[:8]:
-                app_row = column(4)
+                app_row = column(6)
+                app_row.set_margin_top(4)
+                app_row.set_margin_bottom(4)
 
                 top_line = row(10)
                 ic = _app_icon(app, size=20)
                 if ic is not None:
                     top_line.append(ic)
-                name_col = column(2)
-                name_col.set_hexpand(True)
                 name_label = text(app.name or app.app_id, "row-title")
                 name_label.label.set_ellipsize(Pango.EllipsizeMode.END)
-                name_col.append(name_label)
-                count_label = text("%d log%s" % (len(entries), "" if len(entries) == 1 else "s"),
+                top_line.append(name_label)
+                count_label = text("· %d log%s" % (len(entries), "" if len(entries) == 1 else "s"),
                                    "caption", muted=True)
-                name_col.append(count_label)
-                top_line.append(name_col)
-
+                top_line.append(count_label)
+                top_line.set_hexpand(True)
                 app_row.append(top_line)
 
                 for le in entries[:5]:
@@ -230,7 +232,7 @@ class AppsPage(Page):
                     app_row.append(more)
 
                 button = Gtk.Button()
-                button.add_css_class("juno-row-card")
+                button.add_css_class("juno-app-log-row")
                 button.set_child(app_row)
                 button.connect("clicked", lambda _b, a=app: self._open_app(a))
                 inner.append(button)

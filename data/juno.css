@@ -106,3 +106,20 @@ box.juno-shortcut-key {
 .juno-dot.warn { background: @luma_mark_yellow; }
 .juno-dot.bad { background: @luma_mark_red; }
 .juno-dot.busy { background: @luma_accent; }
+
+/* App log rows inside an Inset: blend with well background in regular state,
+   highlight on hover/press like a list row. LumaUI lists have no dividers;
+   the well's rounded corners clip the rows. */
+.juno-app-log-row {
+  padding: 6px 8px;
+  border-radius: var(--lumaui-details-row-radius);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.juno-app-log-row:hover {
+  background: @luma_hover;
+}
+.juno-app-log-row:active {
+  background: @luma_fill_blue;
+}
