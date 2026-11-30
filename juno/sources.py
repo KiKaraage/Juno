@@ -930,6 +930,58 @@ class Sources:
         cache_key = "systemd-analyze:%s" % (boot_id or "")
         return self._slow(cache_key, fetch, force=force)
 
+    def systemd_security(self, *, boot_id: str = "", force: bool = False) -> SourceResult:
+        def fetch() -> SourceResult:
+            import re
+            import shutil
+            name_sec = "systemd security"
+            analyze_bin = None
+            for cand in ("systemd-analyze", "/usr/bin/systemd-analyze", "/bin/systemd-analyze"):
+                if "/" in cand:
+                    import os as _os
+                    if _os.path.isfile(cand) and _os.access(cand, _os.X_OK):
+                        analyze_bin = cand
+                        break
+                else:
+                    found = shutil.which(cand)
+                    if found:
+                        analyze_bin = found
+                        break
+            if not analyze_bin:
+                return SourceResult({}, SourceStatus(name_sec, False, "unavailable", "systemd-analyze not found"))
+            try:
+                code, out, err = self._run([analyze_bin, "security", "--no-pager"])
+            except Exception as exc:
+                return SourceResult({}, SourceStatus(name_sec, False, "unavailable", str(exc)))
+            entries: dict[str, dict[str, object]] = {}
+            for line in (out or "").splitlines():
+                stripped = line.strip()
+                if not stripped or stripped.startswith("UNIT") or stripped.startswith("->"):
+                    continue
+                m = re.match(r"^(\S+)\s+([\d.]+)\s*(\S+)?", stripped)
+                if not m:
+                    continue
+                unit = m.group(1).strip()
+                if not unit or unit.endswith(".") or unit.startswith("->"):
+                    continue
+                try:
+                    score = float(m.group(2))
+                except ValueError:
+                    continue
+                label = (m.group(3) or "").strip().upper()
+                if label and label not in ("SAFE", "OK", "MEDIUM", "EXPOSED", "UNSAFE"):
+                    inner = re.search(r"(SAFE|OK|MEDIUM|EXPOSED|UNSAFE)", label)
+                    label = inner.group(1) if inner else ""
+                entries[unit] = {"score": score, "label": label}
+            ok = code == 0 and bool(entries)
+            detail = "%d security scores" % len(entries) if ok else (err.strip() if err.strip() else "no security data")
+            status = SourceStatus(name_sec, ok, "live" if ok else "unavailable",
+                                  detail, len(entries), noun="entries")
+            return SourceResult(entries, status)
+
+        cache_key = "systemd-security:%s" % (boot_id or "")
+        return self._slow(cache_key, fetch, force=force)
+
     def flatpak_apps(self, *, force: bool = False) -> SourceResult:
         name = "flatpak list"
 
