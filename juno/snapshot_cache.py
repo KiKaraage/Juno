@@ -1,11 +1,20 @@
-"""Persist the last good snapshot so a failed refresh keeps real data visible."""
+"Persist the last good snapshot so a failed refresh keeps real data visible.
+
+Also provides a per-boot journal disk cache (D1 from task plan): the biggest wall-time win
+for hardware grouping. journal_boot previously scanned only in memory; now each boot_id is persisted
+to cache_dir/journal-boot-<safe-boot-id>.json so startup can load instantly.
+"
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import tempfile
+import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from gi.repository import GLib  # noqa: E402
 
@@ -15,10 +24,24 @@ from .model import Snapshot, snapshot_from_dict
 CACHE_INTERVAL = 60.0
 _FILE_NAME = "last-good.json"
 _CACHED_DETAIL = "; last good sample"
+_JOURNAL_BOOT_PREFIX = "journal-boot-"
+_JOURNAL_BOOT_TTL = 7 * 24 * 3600.0
 
 
 def cache_path() -> Path:
     return Path(GLib.get_user_cache_dir()) / APP_ID / _FILE_NAME
+
+
+def journal_boot_cache_path(boot_id: str) -> Path:
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "_", boot_id or "0")[:64]
+    if len(boot_id or "") > 64 or safe == "0":
+        digest = hashlib.sha1((boot_id or "0").encode()).hexdigest()[:12]
+        safe = (safe + "-" + digest)[:64]
+    return Path(GLib.get_user_cache_dir()) / APP_ID / (_JOURNAL_BOOT_PREFIX + safe + ".json")
+
+
+def journal_boot_cache_dir() -> Path:
+    return Path(GLib.get_user_cache_dir()) / APP_ID
 
 
 def usable(snapshot: Snapshot | None) -> bool:
@@ -72,3 +95,81 @@ def resolve(result: Snapshot, last_good: Snapshot | None) -> Snapshot:
     if last_good is not None:
         return mark_cached(last_good, result=result)
     return result
+
+
+def load_journal_boot(boot_id: str, path: Path | None = None) -> dict[str, Any] | None:
+    target = path or journal_boot_cache_path(boot_id)
+    try:
+        st = target.stat()
+        if time.time() - st.st_mtime > _JOURNAL_BOOT_TTL:
+            return None
+        data = json.loads(target.read_text())
+        if not isinstance(data, dict):
+            return None
+        stored = data.get("boot") or ""
+        entries = data.get("entries")
+        if not isinstance(entries, list):
+            return None
+        if stored and stored != boot_id and boot_id not in ("", "0"):
+            return None
+        return data
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def save_journal_boot(boot_id: str, payload: dict[str, Any], path: Path | None = None) -> bool:
+    target = path or journal_boot_cache_path(boot_id)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        serializable = {
+            "boot": payload.get("boot", boot_id or "0"),
+            "cursor": payload.get("cursor", ""),
+            "entries": payload.get("entries", []),
+            "saved_at": time.time(),
+        }
+        descriptor, temporary = tempfile.mkstemp(
+            dir=target.parent, prefix=".journal-boot-", suffix=".json")
+        try:
+            with os.fdopen(descriptor, "w") as stream:
+                json.dump(serializable, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+    except (OSError, TypeError, ValueError):
+        return False
+    return True
+
+
+def gc_journal_boot_cache(max_files: int = 16) -> int:
+    try:
+        base = journal_boot_cache_dir()
+        if not base.is_dir():
+            return 0
+        files = sorted(
+            [p for p in base.glob(_JOURNAL_BOOT_PREFIX + "*.json")],
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        removed = 0
+        now = time.time()
+        for p in files:
+            try:
+                if now - p.stat().st_mtime > _JOURNAL_BOOT_TTL:
+                    p.unlink()
+                    removed += 1
+            except OSError:
+                continue
+        remaining = [p for p in base.glob(_JOURNAL_BOOT_PREFIX + "*.json") if p.exists()]
+        remaining_sorted = sorted(remaining, key=lambda p: p.stat().st_mtime, reverse=True)
+        for p in remaining_sorted[max_files:]:
+            try:
+                p.unlink()
+                removed += 1
+            except OSError:
+                continue
+        return removed
+    except OSError:
+        return 0
