@@ -26,6 +26,8 @@ The crash then happens at the first render and only on a machine with a saved sn
 - Do the same in the view. Unpack with a guard, not in the `for` target: `for row in rows: if len(row) != 3: continue; name, start, finish = row`. A pure, cheap guard in the render path beats a saved snapshot that takes down the process.
 - Decide per field. A wrong-width row becomes empty, not migrated, when the old values cannot be re-derived. A missing optional field is fine because the dataclass default applies.
 - Test the shape the app actually failed on. Build the dict from the real failing cache row by hand in `tests/test_model.py` and assert it loads, not just that current exports round-trip.
+- Apply the same width or dict check to every new `BootInfo` list. `blame` and `user_blame` are 2-wide tuple lists; `critical_chain` and `user_critical_chain` are lists of dicts. `snapshot_from_dict` filters allowed field names, so a missing field defaults to empty, but a stored wrong-width row survives unless the decoder drops it.
+- The boot analysis drill-down must unpack each row with a width guard. A bad row in a persisted snapshot must not take down `JunoWindow.__init__`.
 
 ## Verify
 
