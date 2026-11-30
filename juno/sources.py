@@ -622,6 +622,7 @@ class Sources:
         The first read of a boot is a full scan; later reads follow the cursor
         so a poll pays only for new records. A read cut at a cap keeps its
         cursor and is labelled sampled, never presented as complete.
+        Results are also persisted per boot_id on disk (D1 biggest win).
         """
         name = "journalctl boot"
         target = boot or "0"
@@ -629,6 +630,40 @@ class Sources:
         after = str(previous.get("cursor", ""))
         if after and not valid_cursor(after):
             after = ""
+
+        if not previous and getattr(self, "_disk_cache_enabled", True):
+            try:
+                from . import snapshot_cache as _sc
+                cached = _sc.load_journal_boot(target)
+                if cached is not None:
+                    disk_entries_raw = cached.get("entries", [])
+                    try:
+                        from .model import LogEntry as _LE
+                        entries_list = []
+                        for item in disk_entries_raw:
+                            if isinstance(item, dict):
+                                entries_list.append(_LE(
+                                    t=float(item.get("t", 0.0)),
+                                    unit=str(item.get("unit", "")),
+                                    priority=int(item.get("priority", 6)),
+                                    message=str(item.get("message", "")),
+                                    identifier=str(item.get("identifier", "")),
+                                    boot_id=str(item.get("boot_id", "")),
+                                    cursor=str(item.get("cursor", "")),
+                                    user_unit=str(item.get("user_unit", "")),
+                                    fields=dict(item.get("fields", {})),
+                                    monotonic=float(item.get("monotonic", 0.0)),
+                                ))
+                            else:
+                                entries_list.append(item)
+                        if entries_list:
+                            previous = {"boot": cached.get("boot", target), "entries": entries_list, "cursor": cached.get("cursor", "")}
+                            after = str(previous.get("cursor", ""))
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+
         argv = [self.journal_bin, "--boot=" + target, "-o", "json", "--no-pager",
                 "--output-fields=" + ",".join(JOURNAL_FIELDS)]
         if after:
@@ -637,6 +672,11 @@ class Sources:
         try:
             code, out, err = self._run(argv)
         except (OSError, subprocess.SubprocessError) as exc:
+            if previous.get("entries"):
+                return SourceResult(list(previous.get("entries", ())),
+                                    SourceStatus(name, True, "live",
+                                                 "cached %d records; %s" % (len(previous.get("entries", ())), exc),
+                                                 len(previous.get("entries", ())), noun="records", cached=True))
             return SourceResult(list(previous.get("entries", ())),
                                 SourceStatus(name, False, "unavailable", str(exc)))
         entries, lines_seen, bytes_read, last, over_budget = self._journal_entries(
@@ -648,10 +688,38 @@ class Sources:
         if not full and not over_budget:
             cursor = last or cursor
         self._boot = {"boot": target, "entries": merged, "cursor": cursor}
+        try:
+            if not getattr(self, "_disk_cache_enabled", True):
+                raise RuntimeError("disk cache disabled")
+            from . import snapshot_cache as _sc
+            serializable_entries = []
+            for e in merged:
+                try:
+                    serializable_entries.append({
+                        "t": e.t,
+                        "unit": e.unit,
+                        "priority": e.priority,
+                        "message": e.message[:2000],
+                        "identifier": e.identifier,
+                        "boot_id": e.boot_id,
+                        "cursor": e.cursor,
+                        "user_unit": e.user_unit,
+                        "fields": e.fields,
+                        "monotonic": e.monotonic,
+                    })
+                except Exception:
+                    continue
+            _sc.save_journal_boot(target, {"boot": target, "entries": serializable_entries, "cursor": cursor})
+            _sc.gc_journal_boot_cache()
+        except Exception:
+            pass
         status = self._status(name, code, err, len(merged))
         if code == 0 and not lines_seen and not merged:
-            status = replace(status, ok=False, mode="unavailable",
-                             detail="no records for this boot")
+            if previous.get("entries"):
+                status = SourceStatus(name, True, "live", "no new records for this boot; cached %d" % len(merged), len(merged), noun="records", cached=True)
+            else:
+                status = replace(status, ok=False, mode="unavailable",
+                                 detail="no records for this boot")
         if over_budget:
             status.detail = "byte budget reached, cursor held; " + status.detail
         if full:
@@ -659,6 +727,7 @@ class Sources:
         status.sampled = bool(full or over_budget)
         status.bytes_read = bytes_read
         return SourceResult(list(merged), status)
+
 
     def _systemctl_kind(self, kind: str, *, user: bool) -> SourceResult:
         """One systemctl listing; enablement is the caller's slow provider."""
