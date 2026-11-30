@@ -772,6 +772,43 @@ class Sources:
                               "%d cgroup objects" % len(rows), len(rows))
         return SourceResult(rows, status)
 
+    def boot_timestamps(self, *, boot_id: str = "", force: bool = False) -> SourceResult:
+
+        def fetch() -> SourceResult:
+            name_inner = "boot timestamps"
+            props = (
+                "FirmwareTimestampMonotonic",
+                "LoaderTimestampMonotonic",
+                "InitRDTimestampMonotonic",
+                "UserspaceTimestampMonotonic",
+                "FinishTimestampMonotonic",
+            )
+            argv = [self.systemctl_bin, "show"] + [f"--property={p}" for p in props]
+            try:
+                code, out, err = self._run(argv)
+            except Exception as exc:
+                return SourceResult({}, SourceStatus(name_inner, False, "unavailable", str(exc)))
+            values: dict[str, int] = {}
+            for line in (out or "").splitlines():
+                if "=" not in line:
+                    continue
+                key, _, val = line.partition("=")
+                key = key.strip()
+                val = val.strip()
+                try:
+                    values[key] = int(val)
+                except Exception:
+                    continue
+            values["_boot_id"] = boot_id
+            ok = code == 0 and bool(values)
+            detail = err.strip() if err and err.strip() else (
+                ("%d timestamp%s" % (len([k for k in values if not k.startswith("_")]), "" if len([k for k in values if not k.startswith("_")]) == 1 else "s")) if values else "no timestamps")
+            status = SourceStatus(name_inner, ok, "live" if ok else "unavailable",
+                                  detail, len([k for k in values if not k.startswith("_")]), noun="timestamps")
+            return SourceResult(values, status)
+        cache_key = "boot-timestamps:%s" % (boot_id or "")
+        return self._slow(cache_key, fetch, force=force)
+
     def flatpak_apps(self, *, force: bool = False) -> SourceResult:
         name = "flatpak list"
 
