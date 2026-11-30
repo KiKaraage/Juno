@@ -14,7 +14,8 @@
     "--filesystem=xdg-data/icons:ro",
     "--filesystem=xdg-data/flatpak/exports/share:ro",
     "--filesystem=xdg-data/flatpak/app:ro",
-    "--talk-name=io.github.kikaraage.JunoHost1"
+    "--talk-name=io.github.kikaraage.JunoHost1",
+    "--filesystem=~/Applications:ro"
   ],
   "modules": [
     {

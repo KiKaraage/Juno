@@ -247,6 +247,7 @@ def match_name(value: str) -> str:
     not identity. Separators are folded so ``foo-bar`` and ``foo.bar`` agree.
     """
     text = (value or "").lower()
+    text = re.sub(r"\.(appimage|flatpak)$", "", text)
     text = re.sub(r"\.(scope|service)$", "", text)
     text = re.sub(r"@\d+$", "", text)
     text = re.sub(r"-\d+$", "", text)
@@ -848,21 +849,38 @@ class Sources:
 
         Exactly one candidate is a match; several are ambiguous and left
         unlinked so no footprint is invented. The method is recorded either way.
+        A scope that contains the target is a match (e.g. gnome-opencode-rune
+        contains opencode-rune), and multiple PIDs with the same basename count
+        as one instance rather than ambiguous.
         """
         target = match_name(entry["exec_name"])
         if not target:
             return "", ""
-        found_scopes = [name for name in scopes if match_name(name) == target]
-        if len(found_scopes) == 1:
-            return "scope", found_scopes[0]
-        if len(found_scopes) > 1:
+        matched_scopes: list[str] = []
+        for name in scopes:
+            m = match_name(name)
+            if not m:
+                continue
+            if m == target or target in m or m in target or m.endswith("-" + target):
+                matched_scopes.append(name)
+        if len(matched_scopes) == 1:
+            return "scope", matched_scopes[0]
+        if len(matched_scopes) > 1:
+            dedup = list(dict.fromkeys(matched_scopes))
+            if len(dedup) == 1:
+                return "scope", dedup[0]
             return "ambiguous", ""
-        pids = [pid for pid, argv in cmdlines.items() if match_name(argv) == target]
-        if len(pids) > 1:
+        matching: list[tuple[int, str]] = [
+            (pid, argv)
+            for pid, argv in cmdlines.items()
+            if match_name(argv) == target
+        ]
+        if not matching:
+            return "", ""
+        unique_basenames = list(dict.fromkeys(match_name(argv) for _, argv in matching))
+        if len(unique_basenames) > 1:
             return "ambiguous", ""
-        if len(pids) == 1:
-            return "cmdline", self._proc_cgroup_leaf(self.proc_root, pids[0])
-        return "", ""
+        return "cmdline", self._proc_cgroup_leaf(self.proc_root, matching[0][0])
 
     def desktop_apps(self, *, force: bool = False) -> SourceResult:
         """Installed desktop entries with a clearly labelled best-effort match.

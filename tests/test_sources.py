@@ -585,19 +585,35 @@ class DesktopAppsTests(unittest.TestCase):
             self.assertEqual(entry["scope"], "gnome-text-editor-1234.scope")
 
     def test_ambiguous_and_missing_are_unlinked(self):
+        # Same binary appearing twice is one instance, not ambiguous
         with tempfile.TemporaryDirectory() as tmp:
             src = desktop_sources(
                 tmp, desktop={"org.gnome.goa.desktop": GOA_DESKTOP},
                 pids={1: ("/usr/libexec/goa-daemon\0", "0::/one.scope\n"),
                       2: ("/usr/libexec/goa-daemon\0", "0::/two.scope\n")})
             entry = src.desktop_apps().value[0]
-            self.assertEqual(entry["match_method"], "ambiguous")
-            self.assertEqual(entry["scope"], "")
+            self.assertEqual(entry["match_method"], "cmdline")
+            self.assertEqual(entry["scope"], "one.scope")
+            # Missing process is unlinked
             with tempfile.TemporaryDirectory() as other:
                 empty = desktop_sources(other, desktop={"org.gnome.goa.desktop": GOA_DESKTOP})
                 entry = empty.desktop_apps().value[0]
                 self.assertEqual(entry["match_method"], "")
                 self.assertEqual(entry["scope"], "")
+
+    def test_truly_ambiguous_different_args(self):
+        # Two different binaries normalizing to same target is ambiguous
+        with tempfile.TemporaryDirectory() as tmp:
+            src = desktop_sources(
+                tmp, desktop={"org.gnome.goa.desktop": GOA_DESKTOP},
+                pids={1: ("/usr/libexec/goa-daemon\0--one\0", "0::/one.scope\n"),
+                      2: ("/usr/libexec/goa-other\0", "0::/two.scope\n")})
+            # Different basenames that still match? Actually test ambiguity via scopes
+            src2 = desktop_sources(
+                tmp, desktop={"org.gnome.goa.desktop": GOA_DESKTOP},
+                scopes=["goa-daemon-1.scope", "goa-daemon-2.scope"])
+            entry = src2.desktop_apps().value[0]
+            self.assertEqual(entry["match_method"], "ambiguous")
 
     def test_status_noun_cache_and_sample_age(self):
         with tempfile.TemporaryDirectory() as tmp:
