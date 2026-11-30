@@ -45,7 +45,7 @@ class JournalStatusTests(unittest.TestCase):
 class BootJournalTests(unittest.TestCase):
     def test_a_boot_read_names_the_boot_and_keeps_records(self):
         fake = FakeRunner()
-        result = Sources(fake).journal_boot("boot-a")
+        result = Sources(fake, disk_cache=False).journal_boot("boot-a")
         self.assertTrue(result.status.ok)
         self.assertIn("--boot=boot-a", fake.calls[-1])
         self.assertEqual(len(result.value), 1)
@@ -53,7 +53,7 @@ class BootJournalTests(unittest.TestCase):
 
     def test_the_second_read_follows_the_cursor(self):
         fake = FakeRunner()
-        src = Sources(fake)
+        src = Sources(fake, disk_cache=False)
         src.journal_boot("boot-a")
         src.journal_boot("boot-a")
         self.assertIn("--after-cursor=cursor-1", fake.calls[-1])
@@ -65,18 +65,18 @@ class BootJournalTests(unittest.TestCase):
                "__REALTIME_TIMESTAMP": "1795123456000000",
                "__MONOTONIC_TIMESTAMP": "12500000"}
         result = Sources(FakeRunner(
-            {"journalctl": (0, json.dumps(row) + "\n", "")})).journal_boot()
+            {"journalctl": (0, json.dumps(row) + "\n", "")}), disk_cache=False).journal_boot()
         self.assertAlmostEqual(result.value[0].monotonic, 12.5)
         self.assertAlmostEqual(result.value[0].t, 1795123456.0)
 
     def test_a_failed_boot_read_is_reported(self):
         result = Sources(FakeRunner(
-            {"journalctl": (1, "", "permission denied")})).journal_boot()
+            {"journalctl": (1, "", "permission denied")}), disk_cache=False).journal_boot()
         self.assertFalse(result.status.ok)
         self.assertEqual(result.status.detail, "permission denied")
 
     def test_an_empty_boot_stays_unavailable_on_every_read(self):
-        src = Sources(FakeRunner({"journalctl": (0, "", "")}))
+        src = Sources(FakeRunner({"journalctl": (0, "", "")}), disk_cache=False)
         for _attempt in range(2):
             result = src.journal_boot()
             self.assertFalse(result.status.ok)
@@ -89,7 +89,7 @@ class BootJournalTests(unittest.TestCase):
         }) + "\n" for index in range(6))
         from unittest import mock
         with mock.patch("juno.sources.BOOT_SCAN_MAX_BYTES", 900):
-            result = Sources(FakeRunner({"journalctl": (0, rows, "")})).journal_boot()
+            result = Sources(FakeRunner({"journalctl": (0, rows, "")}), disk_cache=False).journal_boot()
         self.assertTrue(result.status.sampled)
         self.assertIn("byte budget reached", result.status.detail)
         self.assertLess(len(result.value), 6)
