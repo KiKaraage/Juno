@@ -6,7 +6,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
-from luma_appkit import Card  # noqa: E402
+from luma_appkit import Card, CountBadge, Inset  # noqa: E402
 
 from ..model import HardwareGroup, Query, Snapshot  # noqa: E402
 from ..states import (HeaderAction, classification_method_label,  # noqa: E402
@@ -118,10 +118,21 @@ class HardwarePage(Page):
         view.connect("clicked", lambda _button, k=kind, g=list(groups): self._pick(
             Item("hardware", k, hardware_class_label(k), "", "", "", data=g)))
         view.set_tooltip_text("View details for %s" % hardware_class_label(kind))
-        head = heading(hardware_class_label(kind), count, action=view)
+
+        head = row(8)
+        title = text(hardware_class_label(kind), "title-2")
+        title.label.set_ellipsize(Pango.EllipsizeMode.END)
+        title.label.set_tooltip_text(hardware_class_label(kind))
+        head.append(title)
+        badge = CountBadge(count)
+        badge.set_valign(Gtk.Align.CENTER)
+        head.append(badge)
         if errors:
-            head.append(pill("%d error%s" % (
-                errors, "" if errors == 1 else "s"), "bad"))
+            error_pill = pill("%d error%s" % (errors, "" if errors == 1 else "s"), "bad")
+            error_pill.set_valign(Gtk.Align.CENTER)
+            head.append(error_pill)
+        head.append(Gtk.Box(hexpand=True))
+        head.append(view)
         body.append(head)
         names = [group.device for group in groups if group.device.lower() != kind]
         method = ("field" if all(group.method == "field" for group in groups)
@@ -134,8 +145,21 @@ class HardwarePage(Page):
         occurrences = [row for group in groups for row in group.occurrences]
         occurrences.sort(key=lambda row: row[0], reverse=True)
         shown = occurrences[:SECTION_MESSAGE_LIMIT]
-        for stamp, message, error in shown:
-            body.append(self._message_row(stamp, message, error))
+        table_box = column(4)
+        table_box.add_css_class("juno-table")
+        if shown:
+            header = row(8)
+            header.add_css_class("juno-table-head")
+            for label, width, _role in _occ_columns():
+                cap = text(label, "caption", muted=True)
+                cap.set_size_request(width, -1)
+                header.append(cap)
+            table_box.append(header)
+            for stamp, message, error in shown:
+                table_box.append(self._message_row(stamp, message, error))
+        well = Inset(padding="list")
+        well.append(table_box)
+        body.append(well)
         return Card(child=body)
 
     def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
