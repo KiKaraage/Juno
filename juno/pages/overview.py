@@ -138,7 +138,6 @@ class OverviewPage(Page):
 
         page.append(self._identity(snapshot))
         page.append(self._boot(snapshot))
-        page.append(self._boot_transitions(snapshot))
         page.append(self._connectivity(snapshot))
         return page
 
@@ -246,7 +245,6 @@ class OverviewPage(Page):
             sec = column(6)
             sec.append(heading("Boot phases"))
             sec.append(self._phase_bar(phases, total))
-            sec.append(fact_table([(name.title(), format_count(secs)) for name, secs in phases]))
             page.append(Card(child=sec))
 
         blame = boot.blame or []
@@ -377,7 +375,7 @@ class OverviewPage(Page):
         if total <= 0 or not phases:
             return Gtk.Box()
         outer = column(4)
-        summary = "Phases: " + " - ".join(
+        summary = "Phases: " + " \u00b7 ".join(
             "%s %s" % (name.title(), format_count(secs)) for name, secs in phases)
         label_row = row(8)
         label_row.append(text(summary, "label", muted=True, wrap=True))

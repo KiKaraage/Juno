@@ -151,13 +151,9 @@ class ScaffoldTests(unittest.TestCase):
 
     def test_overview_latest_unit_transitions_is_its_own_section(self):
         source = (ROOT / "juno/pages/overview.py").read_text()
-        self.assertIn("def _boot_transitions", source)
-        self.assertIn('heading("Latest unit transitions")', source)
-        boot = source.index("page.append(self._boot(snapshot))")
-        transitions = source.index("page.append(self._boot_transitions(snapshot))")
-        connectivity = source.index("page.append(self._connectivity(snapshot))")
-        self.assertLess(boot, transitions)
-        self.assertLess(transitions, connectivity)
+        self.assertNotIn("page.append(self._boot_transitions(snapshot))", source)
+        self.assertIn("page.append(self._boot(snapshot))", source)
+        self.assertIn("page.append(self._connectivity(snapshot))", source)
 
     def test_count_formatter_keeps_one_decimal_below_a_minute(self):
         widgets = (ROOT / "juno/widgets.py").read_text()
