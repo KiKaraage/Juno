@@ -119,6 +119,26 @@ class CollectFake:
         if cmd == "tailscale":
             return 0, json.dumps({"BackendState": "Stopped",
                                   "Health": ["Tailscale is stopped."]}), ""
+        if cmd == "sh":
+            blame = "10.000s some.service\n5.000s other.service\n"
+            chain = "graphical.target @10.000s\n  \u2514\u2500multi-user.target @5.000s +5.000s\n"
+            user_blame = "2.000s user-some.service\n"
+            user_chain = "default.target @2.000s\n  \u2514\u2500user.target @1.000s +1.000s\n"
+            combined = blame + "\n---JUNO_SPLIT---\n" + chain + "\n---JUNO_SPLIT_USER---\n" + user_blame + "\n---JUNO_SPLIT_USER_CHAIN---\n" + user_chain
+            return 0, combined, ""
+        if "systemd-analyze" in argv[0] or (len(argv) > 1 and "systemd-analyze" in argv[1]):
+            if "blame" in argv and "--user" in argv:
+                return 0, "2.000s user-some.service\n", ""
+            if "blame" in argv:
+                return 0, "10.000s some.service\n5.000s other.service\n", ""
+            if "critical-chain" in argv and "--user" in argv:
+                return 0, "default.target @2.000s\n  \u2514\u2500user.target @1.000s +1.000s\n", ""
+            if "critical-chain" in argv:
+                return 0, "graphical.target @10.000s\n  \u2514\u2500multi-user.target @5.000s +5.000s\n", ""
+            if "security" in argv:
+                return 0, "UNIT                 EXPOSURE  LABEL\nsome.service       0.5       SAFE\n", ""
+        if cmd == "systemctl" and "--property=" in " ".join(argv):
+            return 0, "FirmwareTimestampMonotonic=0\nLoaderTimestampMonotonic=0\nInitRDTimestampMonotonic=1000000\nUserspaceTimestampMonotonic=5000000\nFinishTimestampMonotonic=30000000\n", ""
         raise AssertionError("unexpected command %r" % argv)
 
 
@@ -487,7 +507,7 @@ class CollectorTests(unittest.TestCase):
         before = dict(fake.counts)
         forced = collector.collect(force=True)
         self.assertEqual(fake.counts["flatpak"], before["flatpak"] + 1)
-        self.assertEqual(fake.counts["systemctl"], before["systemctl"] + 4)
+        self.assertEqual(fake.counts["systemctl"], before["systemctl"] + 5)
         self.assertFalse(any(s.cached for s in forced.sources))
 
     def test_partial_mode_when_one_source_denied(self):
