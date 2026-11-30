@@ -457,6 +457,8 @@ class Unit:
     inactive_exit_ts: float = 0.0
     changes_last_hour: int = 0
     flapping: bool = False
+    security_score: float | None = None
+    security_label: str = ""
 
     @property
     def failing(self) -> bool:
