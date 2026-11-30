@@ -333,7 +333,8 @@ class Sources:
                  log_roots: Sequence[str] | None = None,
                  log_limit: int = LOG_FILE_LIMIT,
                  slow_ttl: float = SLOW_PROVIDER_TTL,
-                desktop_roots: Sequence[str] | None = None) -> None:
+                desktop_roots: Sequence[str] | None = None,
+                 disk_cache: bool = True) -> None:
         self.runner = runner or system_runner
         self.proc_root = Path(proc_root)
         self.cgroup_root = Path(cgroup_root)
@@ -347,6 +348,7 @@ class Sources:
         self._slow_cache: dict[str, _Cached] = {}
         self.cursor: str = ""
         self._boot: dict[str, Any] = {}
+        self._disk_cache_enabled = bool(disk_cache)
         configured = os.environ.get("JUNO_LOG_DIRS")
         roots = (configured.split(os.pathsep) if configured else None) or LOG_FILE_ROOTS
         self.log_roots = list(roots) if log_roots is None else list(log_roots)
