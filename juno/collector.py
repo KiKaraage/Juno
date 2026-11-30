@@ -133,14 +133,17 @@ class Collector:
         hardware, hardware_scope = self._hardware(
             window, taken, boot_id, identity.uptime_seconds, logs)
 
-        units = self._units(view, units_live.value, units_user.value, timeline, taken)
+        units = self._units(view, units_live.value, units_user.value, timeline, taken,
+                            security=security_live.value)
         resources = self._resources(view, cgroups.value, boot_id, taken, previous)
         apps = self._apps(view, apps_live.value, cgroups.value, logs,
                           desktop_live.value)
         connectivity = self.derived.connectivity
         security = self.derived.security
         boots = self._boots(view, logs, boot_id, taken, identity.uptime_seconds,
-                            units)
+                            units,
+                            boot_timestamps=boot_timestamps_live.value,
+                            analyze=analyze_live.value)
 
         ok = [s for s in statuses if s.ok]
         mode = ("unavailable" if not ok else
