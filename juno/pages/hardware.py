@@ -113,11 +113,10 @@ class HardwarePage(Page):
         body = column(6)
         count = sum(group.count for group in groups)
         errors = sum(group.errors for group in groups)
-        first = min(group.first for group in groups)
-        view = Gtk.Button(label="View details")
-        view.connect("clicked", lambda _button, k=kind, g=list(groups): self._pick(
-            Item("hardware", k, hardware_class_label(k), "", "", "", data=g)))
-        view.set_tooltip_text("View details for %s" % hardware_class_label(kind))
+        occurrences = [row for group in groups for row in group.occurrences]
+        occurrences.sort(key=lambda row: row[0], reverse=True)
+        shown = occurrences[:SECTION_MESSAGE_LIMIT]
+        remaining = len(occurrences) - len(shown)
 
         head = row(8)
         title = text(hardware_class_label(kind), "title-2")
@@ -132,19 +131,15 @@ class HardwarePage(Page):
             error_pill.set_valign(Gtk.Align.CENTER)
             head.append(error_pill)
         head.append(Gtk.Box(hexpand=True))
-        head.append(view)
+        if remaining > 0:
+            more = Gtk.Button(label="Show %d more" % remaining)
+            more.connect("clicked", lambda _button, k=kind, g=list(groups): self._pick(
+                Item("hardware", k, hardware_class_label(k), "", "", "", data=g)))
+            more.set_tooltip_text("View all %d records for %s" %
+                                  (len(occurrences), hardware_class_label(kind)))
+            head.append(more)
         body.append(head)
-        names = [group.device for group in groups if group.device.lower() != kind]
-        method = ("field" if all(group.method == "field" for group in groups)
-                  else "heuristic")
-        parts = [" · ".join(names)] if names else []
-        parts.append("First seen " + format_time(first))
-        parts.append("decided by " + classification_method_label(method).lower())
-        body.append(text(" · ".join(parts), "caption", muted=True, wrap=True))
 
-        occurrences = [row for group in groups for row in group.occurrences]
-        occurrences.sort(key=lambda row: row[0], reverse=True)
-        shown = occurrences[:SECTION_MESSAGE_LIMIT]
         table_box = column(4)
         table_box.add_css_class("juno-table")
         if shown:
