@@ -140,7 +140,8 @@ def make_sources(fake: CollectFake) -> Sources:
     # is covered separately in test_sources.py. The empty applications root keeps
     # the desktop provider available without pulling in real desktop files.
     return Sources(fake, proc_root=tmp, cgroup_root=tmp, log_roots=[],
-                   desktop_roots=[str(root / "applications")])
+                   desktop_roots=[str(root / "applications")],
+                   disk_cache=False)
 
 
 class CountingFake(CollectFake):
