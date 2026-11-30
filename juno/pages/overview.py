@@ -93,6 +93,9 @@ class OverviewPage(Page):
         metric_key = window.metric_page if window is not None else None
         if metric_key:
             return self._table_page(snapshot, query, metric_key)
+        boot_key = window.boot_analysis if window is not None else None
+        if boot_key == "boot-analysis":
+            return self._boot_analysis_page(snapshot, query)
 
         page = column(14)
         page.set_margin_start(24)
@@ -161,6 +164,13 @@ class OverviewPage(Page):
         if window is not None:
             window.open_metric_page(key)
 
+    @staticmethod
+    def _open_boot_analysis() -> None:
+        from ..window import active_window
+        window = active_window()
+        if window is not None:
+            window.open_boot_analysis()
+
     def _table_page(self, snapshot: Snapshot, query: Query,
                     key: str) -> Gtk.Widget:
         definition = next((m for m in LEADER_METRICS if m[0] == key), None)
@@ -207,6 +217,187 @@ class OverviewPage(Page):
                                        empty_text=note("list", snapshot)))
         page.append(Card(child=section))
         return page
+
+    def _boot_analysis_page(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
+        from ..window import active_window
+        window = active_window()
+        page = column(14)
+        page.set_margin_start(24)
+        page.set_margin_end(24)
+        page.set_margin_top(24)
+        page.set_margin_bottom(96)
+        subtitle, actions = self.header(snapshot, None)
+        header = (page_header(window.trail, subtitle=subtitle, actions=actions)
+                  if window is not None else Gtk.Box())
+        page.append(header)
+
+        boot = snapshot.boots[0] if snapshot.boots else None
+        if boot is None:
+            section = column(6)
+            section.append(heading("Boot analysis"))
+            section.append(text("No boot metrics in this snapshot.", "body", muted=True))
+            page.append(Card(child=section))
+            return page
+
+        phases = boot.boot_phases
+        total = boot.time_to_graphical or sum(s for _, s in phases) or 1.0
+
+        if phases:
+            sec = column(6)
+            sec.append(heading("Boot phases"))
+            sec.append(self._phase_bar(phases, total))
+            sec.append(fact_table([(name.title(), format_count(secs)) for name, secs in phases]))
+            page.append(Card(child=sec))
+
+        blame = boot.blame or []
+        if blame:
+            sec = column(6)
+            sec.append(heading("Longest to init", len(blame)))
+            max_secs = max((s for _, s in blame), default=1.0) or 1.0
+            values = {unit: secs for unit, secs in blame}
+            shown = [format_count(secs) for _, secs in blame]
+            widths = leader_widths([u for u, _ in blame], shown, [])
+            sec.append(select_list(
+                [Item("unit", unit, unit, "", format_count(secs)) for unit, secs in blame],
+                self._pick,
+                lambda item: self._blame_row(item, values.get(item.key, 0) / max_secs,
+                                             format_count(values.get(item.key, 0)), widths),
+                key="boot-blame",
+                empty_text=text("No blame data.", "body", muted=True),
+                header=leader_header(widths, title="Unit") if blame else None))
+            page.append(Card(child=sec))
+
+        chain = boot.critical_chain or []
+        if chain:
+            sec = column(6)
+            sec.append(heading("Critical path"))
+            sec.append(self._critical_timeline(chain))
+            page.append(Card(child=sec))
+
+        user_blame = boot.user_blame or []
+        if user_blame:
+            sec = column(6)
+            sec.append(heading("User session: longest to init", len(user_blame)))
+            max_secs = max((s for _, s in user_blame), default=1.0) or 1.0
+            values = {unit: secs for unit, secs in user_blame}
+            shown = [format_count(secs) for _, secs in user_blame]
+            widths = leader_widths([u for u, _ in user_blame], shown, [])
+            sec.append(select_list(
+                [Item("unit", unit, unit, "", format_count(secs)) for unit, secs in user_blame],
+                self._pick,
+                lambda item: self._blame_row(item, values.get(item.key, 0) / max_secs,
+                                             format_count(values.get(item.key, 0)), widths),
+                key="boot-user-blame",
+                empty_text=text("No user blame data.", "body", muted=True),
+                header=leader_header(widths, title="Unit") if user_blame else None))
+            page.append(Card(child=sec))
+
+        user_chain = boot.user_critical_chain or []
+        if user_chain:
+            sec = column(6)
+            sec.append(heading("User session: critical path"))
+            sec.append(self._critical_timeline(user_chain))
+            page.append(Card(child=sec))
+
+        slowest = boot.slowest or []
+        if slowest:
+            sec = column(6)
+            sec.append(heading("Slowest activation (reference)"))
+            rows = []
+            for row_data in slowest[:8]:
+                if len(row_data) != 3:
+                    continue
+                name, start, finish = row_data
+                rows.append((name, "%s, from %s after boot start"
+                             % (format_count(finish - start), format_count(start))))
+            if rows:
+                sec.append(fact_table(rows))
+            page.append(Card(child=sec))
+
+        if not phases and not blame and not chain and not slowest:
+            sec = column(6)
+            sec.append(heading("Boot analysis"))
+            sec.append(text("No boot entry yet. After refresh, analysis appears when sources are available.",
+                            "body", muted=True))
+            page.append(Card(child=sec))
+
+        return page
+
+    @staticmethod
+    def _blame_row(item: Item, fraction: float, value: str,
+                   widths: tuple[int, int, int]) -> Gtk.Widget:
+        line = leader(item.title, value, fraction, peak="", key="boot-blame",
+                      widths=widths)
+        line.add_css_class("juno-row-card")
+        return line
+
+    @staticmethod
+    def _critical_timeline(chain: list[dict]) -> Gtk.Widget:
+        box = column(4)
+        box.add_css_class("juno-critical-timeline")
+        for entry in chain[:20]:
+            unit = str(entry.get("unit", ""))
+            at_val = entry.get("at", 0)
+            plus_val = entry.get("plus", 0)
+            depth = int(entry.get("depth", 0) or 0)
+            try:
+                at_secs = float(at_val)
+            except (TypeError, ValueError):
+                at_secs = 0.0
+            try:
+                plus_secs = float(plus_val)
+            except (TypeError, ValueError):
+                plus_secs = 0.0
+            line = row(8)
+            indent = Gtk.Box()
+            indent.set_size_request(max(0, depth * 16), -1)
+            line.append(indent)
+            dot_box = column(2)
+            dot_box.set_valign(Gtk.Align.CENTER)
+            dot = Gtk.Box()
+            dot.set_size_request(8, 8)
+            if plus_secs > 1.0:
+                dot.add_css_class("juno-timeline-dot-warn")
+            else:
+                dot.add_css_class("juno-timeline-dot")
+            dot_box.append(dot)
+            line.append(dot_box)
+            name = text(unit, "body")
+            name.label.set_ellipsize(Pango.EllipsizeMode.END)
+            name.set_hexpand(True)
+            line.append(name)
+            time_label = text(format_count(plus_secs) if plus_secs else format_count(at_secs),
+                              "caption", muted=True)
+            line.append(time_label)
+            box.append(line)
+        return box
+
+    @staticmethod
+    def _phase_bar(phases: list[tuple[str, float]], total: float) -> Gtk.Widget:
+        if total <= 0 or not phases:
+            return Gtk.Box()
+        outer = column(4)
+        label_row = row(8)
+        label_row.append(text("Phases", "label", muted=True))
+        label_row.append(Gtk.Box(hexpand=True))
+        label_row.append(text(format_count(total), "caption", muted=True))
+        outer.append(label_row)
+        bar = row(0)
+        bar.add_css_class("juno-phase-bar")
+        bar.set_hexpand(True)
+        for name, secs in phases:
+            frac = secs / total if total else 0
+            seg = Gtk.Box(hexpand=False)
+            seg.add_css_class("juno-phase-seg")
+            seg.add_css_class("juno-phase-%s" % name)
+            seg.set_hexpand(True)
+            if frac < 0.02:
+                seg.set_size_request(2, -1)
+            label = text(name[:3], "caption", muted=True)
+            seg.append(label)
+            bar.append(seg)
+        outer.append(bar)
+        return outer
 
     @staticmethod
     def _identity(snapshot: Snapshot) -> Gtk.Widget:
@@ -338,7 +529,15 @@ class OverviewPage(Page):
     @staticmethod
     def _boot(snapshot: Snapshot) -> Gtk.Widget:
         section = column(6)
-        section.append(heading("Boot performance"))
+        header_row = heading("Boot performance")
+        boot = snapshot.boots[0] if snapshot.boots else None
+        has_analysis = bool(boot and (boot.blame or boot.critical_chain or boot.boot_phases))
+        if has_analysis:
+            header_row.append(Gtk.Box(hexpand=True))
+            header_row.append(show_more("View analysis",
+                                        lambda: OverviewPage._open_boot_analysis(),
+                                        at_end=False))
+        section.append(header_row)
         boot_id = snapshot.boot_id or (snapshot.boots[0].boot_id if snapshot.boots else "")
         rows: list[tuple[str, object]] = [("Boot ID", boot_id)]
         for info in snapshot.boots[:2]:
@@ -348,10 +547,16 @@ class OverviewPage(Page):
                 duration = info.time_to_graphical
                 if duration is not None:
                     rows.append(("Time to graphical", format_count(duration)))
-            for row in info.slowest[:4]:
-                if len(row) != 3:
+            phases = info.boot_phases
+            if phases:
+                total = info.time_to_graphical or sum(s for _, s in phases) or 1.0
+                section.append(OverviewPage._phase_bar(phases, total))
+                phase_rows = [(name.title(), format_count(secs)) for name, secs in phases]
+                rows.extend(phase_rows)
+            for row_data in info.slowest[:4]:
+                if len(row_data) != 3:
                     continue
-                name, start, finish = row
+                name, start, finish = row_data
                 rows.append((name, "%s, from %s after boot start"
                              % (format_count(finish - start),
                                 format_count(start))))

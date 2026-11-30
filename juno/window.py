@@ -125,6 +125,7 @@ class JunoWindow(AppWindow):
         self.detail_item: Item | None = None
         self._drill_return: tuple[str, Item | None, str, str] | None = None
         self.metric_page: str | None = None
+        self.boot_analysis: str | None = None
         self.detail_page: tuple[str, str] | None = None
         self._return_scroll: float | None = None
         self._scroll_restore_gen = 0
@@ -287,7 +288,7 @@ class JunoWindow(AppWindow):
 
     def _render(self, *, refresh: bool = False) -> None:
         key = (self.place, self.query, self._drawn_tier, self.metric_page,
-               self.detail_page,
+               self.boot_analysis, self.detail_page,
                ((self.detail_item.kind, self.detail_item.key)
                 if self.detail_item else None))
         if (refresh and key == self._render_key and
@@ -487,12 +488,13 @@ class JunoWindow(AppWindow):
         self._note_activity()
 
     def _trail_changed(self, place: Place, _direction: str) -> None:
-        subpage = place.view in ("detail", "metric")
-        was_subpage = self.metric_page is not None or self.detail_page is not None
+        subpage = place.view in ("detail", "metric", "boot-analysis")
+        was_subpage = self.metric_page is not None or self.detail_page is not None or self.boot_analysis is not None
         self._scroll_restore_gen += 1
         if subpage and not was_subpage:
             self._return_scroll = self._scroll_offset()
         self.metric_page = place.subject if place.view == "metric" else None
+        self.boot_analysis = place.subject if place.view == "boot-analysis" else None
         self.detail_page = place.subject if place.view == "detail" else None
         if self.detail_page is None:
             self.detail_item = None
@@ -512,6 +514,13 @@ class JunoWindow(AppWindow):
         self.trail.open(Place("metric", title, key))
 
     def close_metric_page(self) -> None:
+        self.trail.back()
+
+    def open_boot_analysis(self) -> None:
+        self.boot_analysis = "boot-analysis"
+        self.trail.open(Place("boot-analysis", "Boot analysis", "boot-analysis"))
+
+    def close_boot_analysis(self) -> None:
         self.trail.back()
 
     def _export_panel(self) -> Gtk.Widget:
@@ -550,6 +559,7 @@ class JunoWindow(AppWindow):
         changed = key != self.place
         self.place = key
         self.metric_page = None
+        self.boot_analysis = None
         self.detail_page = None
         self._return_scroll = None
         self._scroll_restore_gen += 1
