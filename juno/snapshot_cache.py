@@ -1,9 +1,9 @@
-"Persist the last good snapshot so a failed refresh keeps real data visible.
+"""Persist the last good snapshot so a failed refresh keeps real data visible.
 
 Also provides a per-boot journal disk cache (D1 from task plan): the biggest wall-time win
 for hardware grouping. journal_boot previously scanned only in memory; now each boot_id is persisted
 to cache_dir/journal-boot-<safe-boot-id>.json so startup can load instantly.
-"
+"""
 from __future__ import annotations
 
 import hashlib
