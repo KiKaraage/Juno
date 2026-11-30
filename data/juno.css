@@ -123,3 +123,34 @@ box.juno-shortcut-key {
 .juno-app-log-row:active {
   background: @luma_fill_blue;
 }
+
+/* Boot analysis page: critical path timeline and phase bar. */
+.juno-critical-timeline { padding: 4px 0; }
+.juno-timeline-dot {
+  min-width: 8px; min-height: 8px;
+  border-radius: 999px;
+  background: @luma_muted;
+}
+.juno-timeline-dot-warn {
+  min-width: 8px; min-height: 8px;
+  border-radius: 999px;
+  background: @luma_mark_yellow;
+}
+.juno-phase-bar {
+  min-height: 16px;
+  border-radius: 999px;
+  background: @luma_fill;
+  overflow: hidden;
+}
+.juno-phase-seg {
+  min-height: 16px;
+  border-radius: 0;
+  padding: 1px 4px;
+}
+.juno-phase-seg:first-child { border-radius: 999px 0 0 999px; }
+.juno-phase-seg:last-child { border-radius: 0 999px 999px 0; }
+.juno-phase-firmware { background: @luma_mark_blue; }
+.juno-phase-loader { background: @luma_mark_purple; }
+.juno-phase-kernel { background: @luma_good; }
+.juno-phase-initrd { background: @luma_mark_yellow; }
+.juno-phase-userspace { background: @luma_accent; }
