@@ -812,6 +812,68 @@ class BootInfo:
     finish_monotonic: float = 0.0
     clock_stepped: bool = False
     steps: list[tuple[str, float, float]] = field(default_factory=list)
+    firmware_monotonic: float = 0.0
+    loader_monotonic: float = 0.0
+    initrd_monotonic: float = 0.0
+    userspace_monotonic: float = 0.0
+    blame: list[tuple[str, float]] = field(default_factory=list)
+    critical_chain: list[dict[str, object]] = field(default_factory=list)
+    user_blame: list[tuple[str, float]] = field(default_factory=list)
+    user_critical_chain: list[dict[str, object]] = field(default_factory=list)
+
+    @property
+    def kernel_time(self) -> float | None:
+        if self.initrd_monotonic > 0:
+            return self.initrd_monotonic / 1_000_000.0
+        if self.userspace_monotonic > 0 and self.finish_monotonic > 0:
+            return None
+        return None
+
+    @property
+    def initrd_time(self) -> float | None:
+        if self.initrd_monotonic > 0 and self.userspace_monotonic > 0:
+            val = (self.userspace_monotonic - self.initrd_monotonic) / 1_000_000.0
+            return val if val >= 0 else None
+        return None
+
+    @property
+    def userspace_time(self) -> float | None:
+        if self.userspace_monotonic > 0 and self.finish_monotonic > 0:
+            val = (self.finish_monotonic - self.userspace_monotonic) / 1_000_000.0
+            return val if val >= 0 else None
+        return None
+
+    @property
+    def firmware_time(self) -> float | None:
+        if self.firmware_monotonic > 0:
+            return self.firmware_monotonic / 1_000_000.0
+        return None
+
+    @property
+    def loader_time(self) -> float | None:
+        if self.loader_monotonic > 0:
+            return self.loader_monotonic / 1_000_000.0
+        return None
+
+    @property
+    def boot_phases(self) -> list[tuple[str, float]]:
+        phases: list[tuple[str, float]] = []
+        ft = self.firmware_time
+        lt = self.loader_time
+        kt = self.kernel_time
+        it = self.initrd_time
+        ut = self.userspace_time
+        if ft is not None:
+            phases.append(("firmware", ft))
+        if lt is not None:
+            phases.append(("loader", lt))
+        if kt is not None:
+            phases.append(("kernel", kt))
+        if it is not None:
+            phases.append(("initrd", it))
+        if ut is not None:
+            phases.append(("userspace", ut))
+        return phases
 
     @property
     def time_to_graphical(self) -> float | None:
@@ -1023,6 +1085,14 @@ def snapshot_from_dict(data: dict[str, Any]) -> Snapshot:
         for key, width in (("slowest", 3), ("steps", 3)):
             item[key] = [tuple(row) for row in item.get(key, [])
                          if isinstance(row, (list, tuple)) and len(row) == width]
+        item["blame"] = [tuple(row) for row in item.get("blame", [])
+                          if isinstance(row, (list, tuple)) and len(row) == 2]
+        item["user_blame"] = [tuple(row) for row in item.get("user_blame", [])
+                              if isinstance(row, (list, tuple)) and len(row) == 2]
+        for key in ("critical_chain", "user_critical_chain"):
+            if key in item:
+                chain = item.get(key) or []
+                item[key] = [dict(row) for row in chain if isinstance(row, dict)]
         allowed = {f.name for f in fields(BootInfo)}
         boots.append(BootInfo(**{k: v for k, v in item.items() if k in allowed}))
     return Snapshot(
