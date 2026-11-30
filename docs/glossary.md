@@ -291,3 +291,19 @@ Examples:
 - `docs/decisions.md` for settled decisions, current behaviour and the dev loop.
 - `systemd-report(1)`: <https://freedesktop.org/software/systemd/man/latest/systemd-report.html>
 - `journalctl(1)` and `systemd.journal-fields(7)`: <https://www.freedesktop.org/software/systemd/man/latest/journalctl.html>
+### Boot analysis (systemd-analyze enrichments)
+
+| Term | Meaning | Defined in |
+| --- | --- | --- |
+| boot phases | Firmware, loader, kernel, initrd, userspace durations derived from monotonic timestamps (FirmwareTimestampMonotonic etc from systemctl show + FinishTimestampMonotonic fallback). boot_phases property orders them. | juno/model.py BootInfo |
+| blame / longest to init | Units ordered by activation duration from systemd-analyze blame, includes devices/mounts that slowest_units filters out. Stored as list[tuple[name, secs]] top 40, cached per boot_id via _slow. | juno/sources.py systemd_analyze |
+| critical-chain | Time-critical dependency tree to graphical.target (system) or default.target (user), explaining why boot was slow. Parsed as list[dict unit/at/plus/depth] top 40. | juno/sources.py systemd_analyze |
+| boot timestamps provider | systemctl show --property=FirmwareTimestampMonotonic etc, cached per boot_id as boot-timestamps:{boot_id} | juno/sources.py |
+| systemd boot analysis provider | Batched sh call: systemd-analyze blame; echo marker; critical-chain graphical.target; --user blame; --user critical-chain default.target, fallback to 4 separate calls. Cached per boot_id. | juno/sources.py |
+| security exposure | systemd-analyze security --no-pager scores 0.1-9.9 with label SAFE/OK/MEDIUM/EXPOSED/UNSAFE per unit. Cached per boot_id. | juno/model.py Unit, juno/sources.py systemd_security, juno/pages/units.py |
+| user blame | Units from systemd-analyze --user blame ordered by activation duration, e.g. 28.988s brew-preinstall.service. Collected alongside system blame in one batched sh call, cached per boot_id. | juno/model.py BootInfo.user_blame |
+| user critical-chain | Time-critical dependency tree for default.target in the user manager, explaining why the user session was slow. Parsed like system chain. | juno/model.py BootInfo.user_critical_chain |
+| journal boot disk cache | Per-boot persisted file journal-boot-<boot_id>.json under XDG cache directory. Each boot\'s journal_boot scan is serialized (t, unit, priority, message, boot_id, cursor, fields, monotonic) and reused on startup, avoiding a full 100k line scan. TTL 7 days, capped to 16 files, GC on save. Biggest wall-time win for Hardware grouping. | juno/snapshot_cache.py |
+| boot analysis page | Drill-down from Overview Boot performance via View analysis button (NavigationTrail pattern). Shows phases bar, Longest to init leader rows, Critical path timeline (gutter dot warn when +duration >1s), User session blame/chain, Slowest activation reference. | juno/pages/overview.py |
+
+
