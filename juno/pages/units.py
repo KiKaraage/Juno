@@ -189,10 +189,10 @@ class UnitsPage(Page):
         if unit is None:
             body.append(text("No longer present in this snapshot.", "body", muted=True))
             return body
-        body.append(Card(child=facts([
+        sec_facts = [
             ("Scope", unit.scope),
             ("Active state", unit.active_state),
-            ("Sub state", "—"),
+            ("Sub state", unit.sub_state or "—"),
             ("Load state", unit.load_state),
             ("Enablement", unit.enabled),
             ("Description", unit.description),
@@ -202,5 +202,29 @@ class UnitsPage(Page):
             ("Active since", format_time(unit.active_ts)),
             ("Changes this hour", unit.changes_last_hour),
             ("Flapping", unit.flapping),
-        ])))
+        ]
+        if unit.security_score is not None or unit.security_label:
+            sec_facts.append(("Security exposure",
+                              "%s%s" % (
+                                  ("%.1f" % unit.security_score) if unit.security_score is not None else "—",
+                                  " (%s)" % unit.security_label if unit.security_label else "")))
+        body.append(Card(child=facts(sec_facts)))
+
+        if unit.security_label:
+            tone = {"SAFE": "good", "OK": "good", "MEDIUM": "warn",
+                    "EXPOSED": "warn", "UNSAFE": "bad"}.get(unit.security_label.upper(), "off")
+            label = unit.security_label.upper()
+            score = "%.1f" % unit.security_score if unit.security_score is not None else ""
+            sec_col = column(6)
+            sec_row = row(8)
+            from ..widgets import pill as _pill
+            sec_row.append(text("Hardening", "label", muted=True))
+            sec_row.append(_pill(label, tone))
+            if score:
+                sec_row.append(text(score, "body"))
+            sec_col.append(sec_row)
+            sec_col.append(text("From systemd-analyze security. Lower is better. SAFE 0-1, OK 1-4, MEDIUM 4-7, EXPOSED 7-9, UNSAFE 9-10.",
+                                "caption", muted=True, wrap=True))
+            body.append(Card(child=sec_col))
+
         return body
