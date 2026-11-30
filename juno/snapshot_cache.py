@@ -90,11 +90,28 @@ def mark_cached(snapshot: Snapshot, *, result: Snapshot | None = None) -> Snapsh
 
 
 def resolve(result: Snapshot, last_good: Snapshot | None) -> Snapshot:
-    if usable(result):
+    if result.mode == "unavailable":
+        if last_good is not None:
+            return mark_cached(last_good, result=result)
         return result
-    if last_good is not None:
+    if last_good is None:
+        return result
+    if not usable(result):
         return mark_cached(last_good, result=result)
-    return result
+    merged = result
+    if not result.identity.hostname and last_good.identity.hostname:
+        merged = replace(merged, identity=last_good.identity)
+    if not result.resources and last_good.resources:
+        merged = replace(merged, resources=last_good.resources)
+    if not result.units and last_good.units:
+        merged = replace(merged, units=last_good.units)
+    if not result.boots and last_good.boots:
+        merged = replace(merged, boots=last_good.boots)
+    if merged is not result:
+        extra = [s for s in last_good.sources if s.name not in {x.name for x in result.sources}]
+        merged = replace(merged, mode="partial",
+                         sources=list(result.sources) + extra)
+    return merged
 
 
 def load_journal_boot(boot_id: str, path: Path | None = None) -> dict[str, Any] | None:
