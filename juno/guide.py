@@ -71,6 +71,14 @@ HELP_TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "There is no `field:value` syntax; field narrowing comes from the filter menu and from drill-down actions such as View entries and Show logs. Opening a detail does not narrow the list and leaves the action bar without a Pattern chip; View entries is the explicit drill-down that adds the chip.",
         "Clear the field to show every record in the active range. Clear Predicates via the chip's dismiss removes any active drill-down without changing range, boot or search text.",
     )),
+    ("Apps", (
+        "The Apps place lists installed Flatpaks, desktop entries and live scopes. Active apps shows running apps with a bar of current memory versus total system memory, plus an icon from the theme or the Icon path.",
+        "Opened during this boot lists app scopes that started inside the current boot window, with start time and session duration inside an Inset well with increased row padding.",
+        "Logs from apps in this boot groups journal records by app scope or app ID, showing up to 5 snippets per app; clicking opens that app's detail page. Rows blend with the well background and highlight on hover via `juno-app-log-row`.",
+        "Flatpak apps and Desktop apps are behind closed Disclosure sections. Desktop entries are matched to a running cgroup scope by normalized name, including AppImage suffix stripping and substring containment, so an AppImage with two PIDs counts as one instance, not ambiguous.",
+        "An app's detail page shows source, match method, scope, CPU, memory, IO, tasks, start time, session duration and log errors, plus up to 500 matching log records in a time and message table.",
+        "App icons use themed names first (Icon=opencode-rune resolves via xdg-data/icons:ro), with an absolute file fallback for custom locations. Store icons under ~/.local/share/icons/hicolor/512x512/apps/ for sandbox visibility.",
+    )),
     ("Redaction", (
         "Export writes the full snapshot with redaction on by default; it is best-effort.",
         "Identifiers, on by default, replace hardware and machine IDs: serial, uuid and machine id.",
