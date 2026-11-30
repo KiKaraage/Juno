@@ -20,3 +20,11 @@ description: Keep provider statuses truthful when a command exits zero but retur
 - A fake runner returning `(0, "", "")` makes a full journal read unavailable with a "no journal entries" detail.
 - The same runner with a valid cursor keeps the status `ok`.
 - Capture the Sources place with no helper and no live sources. No provider shows `Live` unless it actually returned data.
+
+## A new provider changes the whole snapshot
+
+- Adding a status to `Collector.statuses` makes every collect depend on that provider. A fake runner that does not answer its command turns a previously `live` snapshot into `partial`, so extend `CollectFake` in the same change that wires the provider.
+- Call-count assertions move too. `boot_timestamps` uses `systemctl show` and raises the forced `systemctl` count by one; a batched `systemd_analyze` adds an `sh` call. Update `CountingFake` expectations together with the provider.
+- Derive `boot_id` from `MetricView.basic("BootID")` before any provider keyed on it. Calling `boot_timestamps(boot_id=boot_id)` above that line raises `UnboundLocalError` in every collector test.
+- A disk-cached provider needs a load and save opt-out for tests. Fake runners otherwise read the host's real cache files and report thousands of unrelated records. See `add-source-provider`.
+
