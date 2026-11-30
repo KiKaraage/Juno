@@ -811,6 +811,125 @@ class Sources:
         cache_key = "boot-timestamps:%s" % (boot_id or "")
         return self._slow(cache_key, fetch, force=force)
 
+    def systemd_analyze(self, *, boot_id: str = "", force: bool = False) -> SourceResult:
+        def fetch() -> SourceResult:
+            import re
+            import shutil
+            name = "systemd boot analysis"
+            analyze_bin = None
+            for cand in ("systemd-analyze", "/usr/bin/systemd-analyze", "/bin/systemd-analyze"):
+                if "/" in cand:
+                    import os as _os
+                    if _os.path.isfile(cand) and _os.access(cand, _os.X_OK):
+                        analyze_bin = cand
+                        break
+                else:
+                    found = shutil.which(cand)
+                    if found:
+                        analyze_bin = found
+                        break
+            if not analyze_bin:
+                return SourceResult({}, SourceStatus(name, False, "unavailable", "systemd-analyze not found"))
+
+            def parse_blame(text: str):
+                rows = []
+                for raw_line in (text or "").splitlines()[:80]:
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    m = re.match(r"^([\d.]+)(m?s|min|h)?\s+(\S+)", line)
+                    if not m:
+                        continue
+                    secs = float(m.group(1))
+                    suffix = m.group(2) or "s"
+                    uname = m.group(3)
+                    if suffix == "ms":
+                        secs = secs / 1000.0
+                    elif suffix == "min":
+                        secs = secs * 60.0
+                    elif suffix == "h":
+                        secs = secs * 3600.0
+                    rows.append((uname, secs))
+                return rows
+
+            def parse_chain(text: str):
+                out = []
+                for raw_line in (text or "").splitlines():
+                    if not raw_line.strip() or raw_line.strip().startswith("The time"):
+                        continue
+                    stripped = raw_line.lstrip(" \u2502\u2514\u2500\u251c")
+                    if not stripped.strip():
+                        continue
+                    indent = len(raw_line) - len(raw_line.lstrip(" \u2502\u2514\u2500\u251c"))
+                    depth = indent // 2
+                    m_chain = re.search(r"(.+?)\s+@([\d.]+)(m?s)?\s*(?:\+([\d.]+)(m?s|ms)?)?", stripped)
+                    if m_chain:
+                        unit = m_chain.group(1).strip()
+                        at_raw = float(m_chain.group(2))
+                        at_u = m_chain.group(3) or "s"
+                        at = at_raw / 1000.0 if at_u == "ms" else at_raw
+                        plus_raw = m_chain.group(4)
+                        plus_u = m_chain.group(5)
+                        plus = None
+                        if plus_raw is not None:
+                            pr = float(plus_raw)
+                            pu = plus_u or "s"
+                            plus = pr / 1000.0 if pu in ("ms",) else pr
+                        out.append({"unit": unit, "at": at, "plus": plus, "depth": depth})
+                    else:
+                        nm = stripped.strip()
+                        if nm:
+                            out.append({"unit": nm, "at": None, "plus": None, "depth": depth})
+                return out
+
+            combined_out = ""
+            try:
+                code_all, out_all, _err_all = self._run([
+                    "sh", "-c",
+                    "'%s' blame --no-pager; echo '---JUNO_SPLIT---'; '%s' critical-chain --no-pager graphical.target; echo '---JUNO_SPLIT_USER---'; '%s' --user blame --no-pager; echo '---JUNO_SPLIT_USER_CHAIN---'; '%s' --user critical-chain --no-pager default.target 2>/dev/null || '%s' --user critical-chain --no-pager" % (analyze_bin, analyze_bin, analyze_bin, analyze_bin, analyze_bin)
+                ])
+                if code_all == 0 and out_all:
+                    combined_out = out_all
+            except Exception:
+                combined_out = ""
+            if not combined_out:
+                try:
+                    c1, o1, _ = self._run([analyze_bin, "blame", "--no-pager"])
+                    c2, o2, _ = self._run([analyze_bin, "critical-chain", "--no-pager", "graphical.target"])
+                    c3, o3, _ = self._run([analyze_bin, "--user", "blame", "--no-pager"])
+                    c4, o4, _ = self._run([analyze_bin, "--user", "critical-chain", "--no-pager", "default.target"])
+                    if c4 != 0:
+                        c4b, o4b, _ = self._run([analyze_bin, "--user", "critical-chain", "--no-pager"])
+                        if c4b == 0:
+                            o4 = o4b
+                    combined_out = (o1 or "") + "\n---JUNO_SPLIT---\n" + (o2 or "") + "\n---JUNO_SPLIT_USER---\n" + (o3 or "") + "\n---JUNO_SPLIT_USER_CHAIN---\n" + (o4 or "")
+                except Exception:
+                    combined_out = ""
+            if "---JUNO_SPLIT_USER_CHAIN---" in combined_out:
+                head, user_chain_text = combined_out.split("---JUNO_SPLIT_USER_CHAIN---", 1)
+            else:
+                head, user_chain_text = combined_out, ""
+            if "---JUNO_SPLIT_USER---" in head:
+                sys_part, user_blame_text = head.split("---JUNO_SPLIT_USER---", 1)
+            else:
+                sys_part, user_blame_text = head, ""
+            if "---JUNO_SPLIT---" in sys_part:
+                blame_text, chain_text = sys_part.split("---JUNO_SPLIT---", 1)
+            else:
+                blame_text, chain_text = sys_part, ""
+            blame = parse_blame(blame_text)
+            chain = parse_chain(chain_text)
+            user_blame = parse_blame(user_blame_text)
+            user_chain = parse_chain(user_chain_text)
+            value = {"blame": blame, "chain": chain, "user_blame": user_blame, "user_chain": user_chain, "boot_id": boot_id}
+            ok = bool(blame or chain or user_blame or user_chain)
+            detail = "%d blame, %d chain, %d user blame, %d user chain" % (len(blame), len(chain), len(user_blame), len(user_chain)) if ok else "no analyze data"
+            status = SourceStatus(name, ok, "live" if ok else "unavailable", detail, len(blame) + len(chain) + len(user_blame) + len(user_chain), noun="entries")
+            return SourceResult(value, status)
+
+        cache_key = "systemd-analyze:%s" % (boot_id or "")
+        return self._slow(cache_key, fetch, force=force)
+
     def flatpak_apps(self, *, force: bool = False) -> SourceResult:
         name = "flatpak list"
 
