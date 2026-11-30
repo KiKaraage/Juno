@@ -32,7 +32,6 @@ class ScaffoldTests(unittest.TestCase):
             "--filesystem=xdg-data/icons:ro",
             "--filesystem=xdg-data/flatpak/exports/share:ro",
             "--filesystem=xdg-data/flatpak/app:ro",
-            "--filesystem=~/Applications:ro",
             "--talk-name=io.github.kikaraage.JunoHost1",
         })
 
