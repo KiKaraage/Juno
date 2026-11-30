@@ -726,7 +726,13 @@ class JunoWindow(AppWindow):
             self.open_detail(item)
 
     def show_logs_for_selection(self) -> None:
-        """Carry the unit, app or hardware device into Logs Timeline."""
+        """Carry the unit, app or hardware device into Logs Timeline.
+
+        Hardware records live in the boot journal, not in the bounded window,
+        so the drill carries the boot scope alongside the device predicate.
+        Boot-scoped reads return every record from that boot, so iwlwifi boot
+        records appear alongside wlp3s0 in Logs Timeline.
+        """
         item = self.detail_item
         if item is None:
             return
@@ -735,23 +741,61 @@ class JunoWindow(AppWindow):
                          if u.scope + ":" + u.name == item.key), None)
             if unit is None:
                 return
-            predicates = unit_predicates(unit)
-        elif item.kind == "app":
+            self.drill_to("logs-timeline", unit_predicates(unit))
+            return
+        if item.kind == "app":
             app = (item.data if isinstance(item.data, AppFootprint) else
                    next((a for a in self.snapshot.apps if a.app_id == item.key), None))
             if app is None:
                 return
-            predicates = app_predicates(app)
-        elif item.kind == "hardware":
-            from .derive import hardware_predicates
-            group = next((g for g in self.snapshot.hardware
-                          if g.device == item.key), None)
-            if group is None:
-                return
-            predicates = hardware_predicates(group)
-        else:
+            self.drill_to("logs-timeline", app_predicates(app))
             return
-        self.drill_to("logs-timeline", predicates)
+        if item.kind == "hardware":
+            from .derive import hardware_predicates
+            from .states import hardware_class as _hw_class
+            groups: list = item.data if isinstance(item.data, list) and item.data else []
+            if not groups:
+                single = next((g for g in self.snapshot.hardware
+                               if g.device == item.key), None)
+                if single is None:
+                    single = next((g for g in self.snapshot.hardware
+                                   if _hw_class(g.device) == item.key), None)
+                if single is None:
+                    return
+                groups = [single]
+            first_pred = hardware_predicates(groups[0])
+            predicates = first_pred
+            for extra in groups[1:]:
+                for pred in hardware_predicates(extra):
+                    if pred not in predicates:
+                        predicates = predicates + (pred,)
+            scope = getattr(self.snapshot, "hardware_scope", None)
+            boot_id = getattr(scope, "boot_id", "") if scope is not None else ""
+            if not boot_id:
+                boot_id = getattr(self.snapshot, "boot_id", "")
+            boot_range = next((b for b in boot_ranges(self.snapshot.logs)
+                                 if b.boot_id == boot_id), None) if boot_id and self.snapshot.logs else None
+            clean = self.query.without_predicates(
+                "unit", "template", "message_id", "identifier", "message").with_text("").with_filter("all")
+            if boot_id:
+                if boot_range is not None:
+                    clean = clean.with_boot(boot_id, boot=boot_range)
+                else:
+                    clean = clean.with_boot(boot_id)
+            if scope is not None and scope.first and scope.last:
+                clean = replace(clean, since=scope.first, until=scope.last, range="boot")
+            else:
+                clean = replace(clean, range="boot" if boot_id else clean.range)
+            for predicate in predicates:
+                clean = clean.with_predicate(
+                    predicate.field, predicate.value, match=predicate.match)
+            self.query = clean
+            self._drill_return = (self.place, self.detail_item,
+                                  self.query.text, self.query.filter)
+            self._note_activity()
+            self.show_place("logs-timeline")
+            self.refresh(force=True)
+            return
 
     def show_unit_for_entry(self) -> None:
         """Carry a log entry back to the unit that actually emitted it."""

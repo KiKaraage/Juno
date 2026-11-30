@@ -44,7 +44,7 @@ class HardwarePage(Page):
         self._limits: dict[str, int] = {}
 
     def header(self, snapshot: Snapshot, item: Item | None
-               ) -> tuple[str, tuple[HeaderAction, ...]]:
+                ) -> tuple[str, tuple[HeaderAction, ...]]:
         subtitle = header_subtitle("hardware", snapshot)
         if not subtitle:
             subtitle = "%d devices · %d events in this boot" % (
@@ -56,25 +56,47 @@ class HardwarePage(Page):
         return subtitle, tuple(actions)
 
     @staticmethod
-    def _tone(group: HardwareGroup) -> str:
-        if group.errors:
+    def _tone(groups: list[HardwareGroup] | HardwareGroup) -> str:
+        group_list = groups if isinstance(groups, list) else [groups]
+        if any(group.errors for group in group_list):
             return "bad"
         return "good"
 
     def items(self, snapshot: Snapshot, query: Query = Query()) -> list[Item]:
-        result = []
+        filtered: list[HardwareGroup] = []
         for group in snapshot.hardware:
             if not query.matches(group.device):
                 continue
             if query.filter == "errors" and not group.errors:
                 continue
+            filtered.append(group)
+        by_kind: dict[str, list[HardwareGroup]] = {}
+        for group in filtered:
+            by_kind.setdefault(hardware_class(group.device), []).append(group)
+        result: list[Item] = []
+        for kind, members in by_kind.items():
+            count = sum(group.count for group in members)
+            errors = sum(group.errors for group in members)
+            last = max(group.last for group in members)
+            names = [group.device for group in members if group.device.lower() != kind]
+            subtitle = "%d events · %d errors" % (count, errors)
+            if names:
+                subtitle = " · ".join(names) + " · " + subtitle
             result.append(Item(
-                "hardware", group.device, hardware_device_label(group.device),
-                "%d events · %d errors" % (group.count, group.errors),
-                format_time(group.last), self._tone(group), data=group))
+                "hardware", kind, hardware_class_label(kind), subtitle,
+                format_time(last), self._tone(members), data=members))
+        result.sort(key=lambda item: item.meta, reverse=True)
         return result
 
-    def _message_row(self, stamp: float, message: str, error: bool) -> Gtk.Widget:
+    @staticmethod
+    def _pick(item: Item) -> None:
+        from ..window import active_window
+        window = active_window()
+        if window is not None:
+            window.open_detail(item)
+
+    def _message_row(self, kind: str, groups: list[HardwareGroup],
+                       stamp: float, message: str, error: bool) -> Gtk.Widget:
         line = row(8)
         clock = text(format_time(stamp), "caption", muted=True)
         clock.set_size_request(64 if is_narrow() else 72, -1)
@@ -89,6 +111,12 @@ class HardwarePage(Page):
         wrapping.set_single_line_mode(False)
         wrapping.set_lines(-1)
         line.append(body)
+
+        line.add_css_class("juno-hw-row")
+        gesture = Gtk.GestureClick()
+        gesture.connect("pressed", lambda _g, _n, _x, _y, k=kind, g=list(groups): self._pick(
+            Item("hardware", k, hardware_class_label(k), "", "", "", data=g)))
+        line.add_controller(gesture)
         return line
 
     def _section(self, kind: str, groups: list[HardwareGroup]) -> Card:
@@ -103,6 +131,10 @@ class HardwarePage(Page):
                 errors, "" if errors == 1 else "s"), "bad"))
         head.append(Gtk.Box(hexpand=True))
         head.append(text(format_time(last), "caption", muted=True))
+        view = Gtk.Button(label="View details", css_classes=["juno-view-details"])
+        view.connect("clicked", lambda _button, k=kind, g=list(groups): self._pick(
+            Item("hardware", k, hardware_class_label(k), "", "", "", data=g)))
+        head.append(view)
         body.append(head)
         names = [group.device for group in groups if group.device.lower() != kind]
         method = ("field" if all(group.method == "field" for group in groups)
@@ -118,7 +150,7 @@ class HardwarePage(Page):
         limit = self._limits.get(key, SECTION_MESSAGE_LIMIT)
         shown = occurrences[:limit]
         for stamp, message, error in shown:
-            body.append(self._message_row(stamp, message, error))
+            body.append(self._message_row(kind, groups, stamp, message, error))
         footer = cap_footer(
             widen_limit(self._limits, key, limit, len(occurrences)),
             remaining=len(occurrences) - len(shown))
@@ -146,13 +178,12 @@ class HardwarePage(Page):
                 "covers one boot.", "caption", muted=True, wrap=True))
         page.append(Card(child=summary))
 
-        groups = self.items(snapshot, query)
-        if groups:
-            sections: dict[str, list[HardwareGroup]] = {}
-            for item in groups:
-                group = item.data
-                sections.setdefault(hardware_class(group.device), []).append(group)
-            ordered = sorted(sections.items(),
+        by_kind: dict[str, list[HardwareGroup]] = {}
+        for item in self.items(snapshot, query):
+            members = item.data if isinstance(item.data, list) else []
+            by_kind[item.key] = members
+        if by_kind:
+            ordered = sorted(by_kind.items(),
                              key=lambda pair: -max(group.last for group in pair[1]))
             for kind, members in ordered:
                 page.append(self._section(kind, members))
@@ -164,33 +195,46 @@ class HardwarePage(Page):
         return page
 
     def detail_title(self, item: Item) -> str:
-        return item.key
+        return hardware_class_label(item.key)
 
     def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
         body = column(10)
         if item is None or item.kind != "hardware":
             body.append(text("No device on this page.", "body", muted=True))
             return body
-        group = next((entry for entry in snapshot.hardware
-                      if entry.device == item.key), None)
-        if group is None:
+        members = item.data if isinstance(item.data, list) else None
+        if members is None:
+            members = [entry for entry in snapshot.hardware if entry.device == item.key]
+            if not members:
+                members = [entry for entry in snapshot.hardware
+                          if hardware_class(entry.device) == item.key]
+        if not members:
             body.append(text("No longer present in this snapshot.", "body", muted=True))
             return body
 
+        count = sum(group.count for group in members)
+        errors = sum(group.errors for group in members)
+        first = min(group.first for group in members)
+        last = max(group.last for group in members)
+        method = ("field" if all(group.method == "field" for group in members)
+                  else "heuristic")
+
         body.append(Card(child=facts([
-            ("Device", hardware_device_label(group.device)),
-            ("Identifier", group.device),
-            ("Events", group.count),
-            ("Errors", group.errors),
-            ("First seen", format_time(group.first)),
-            ("Last seen", format_time(group.last)),
-            ("Decided by", classification_method_label(group.method)),
+            ("Type", hardware_class_label(item.key)),
+            ("Devices", ", ".join(group.device for group in members)),
+            ("Events", count),
+            ("Errors", errors),
+            ("First seen", format_time(first)),
+            ("Last seen", format_time(last)),
+            ("Decided by", classification_method_label(method)),
         ])))
 
+        all_occurrences = [row for group in members for row in group.occurrences]
+        all_occurrences.sort(key=lambda row: row[0], reverse=True)
         section = column(6)
-        section.append(heading("Recent records", len(group.occurrences)))
+        section.append(heading("Records in this boot", len(all_occurrences)))
         rows = []
-        for stamp, message, error in group.occurrences:
+        for stamp, message, error in all_occurrences:
             level = "ERROR" if error else "INFO"
             rows.append([format_time(stamp), level, message])
         section.append(table_rows(_occ_columns(), rows))

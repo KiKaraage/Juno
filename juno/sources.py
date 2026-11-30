@@ -545,8 +545,11 @@ class Sources:
         budget = max(1, window.max_bytes)
 
         def read(argv_limit: int):
-            argv = [self.journal_bin, "-b", "0", "-o", "json", "--no-pager",
-                    "--output-fields=" + ",".join(JOURNAL_FIELDS)]
+            boot_flag = "--boot=" + window.boot_id if window.boot_id else "-b"
+            boot_value = [] if window.boot_id else ["0"]
+            argv = [self.journal_bin, boot_flag] + boot_value + [
+                "-o", "json", "--no-pager",
+                "--output-fields=" + ",".join(JOURNAL_FIELDS)]
             if after_cursor and not invalid:
                 argv.append("--after-cursor=" + after_cursor)
             if unit:

@@ -352,6 +352,68 @@ Resolver before and after on the same boot:
 | `snd_hda` | 9 events | 10 events (word boundary allows `snd_hda_intel`) |
 | Boot-time first seen | `2026-10-06 07:00` | `2026-11-29 15:09:44` |
 
-Not measured: the same numbers inside the Flatpak with the helper, a boot with more than `BOOT_SCAN_LIMIT` records, and a suspend/resume cycle, which the derived clock anchor is designed to survive but has not been tested against.
+### Results: 2026-11-30 13:38 WIB (inside Flatpak with helper)
 
-The place renders one section per hardware type, not one table row per identifier: this boot's 11 identifiers become 10 sections, and the WiFi section lists both `iwlwifi` and `wlp3s0` records. Each section shows its newest five records with a Show more control.
+Exact commands, from the repo root, with the helper active:
+
+```sh
+flatpak run --command=sh io.github.kikaraage.Juno -c 'python3 -c "collect via Gio bus, first + cached"'
+PYTHONPATH=/var/home/ki/repo/juno python3 - << 'PY'
+from juno.sources import Sources; src=Sources(); r=src.journal_boot("0"); print(len(r.value))
+PY
+```
+
+Flatpak helper measurements (this host, X230, boot `9ccc9733629549bfbb5823fc49e2e22d`):
+
+| Measure | Value |
+| --- | --- |
+| Boot records via helper, first read | 3549 records, p50 3.79 s full collector (includes 776 log window bytes + all providers) |
+| Boot records, second immediate call (cached) | 0.027 s (REUSE=2 s cache in helper) |
+| Direct host path, first boot read (p50 over 5) | 0.428 s, 4028 records |
+| Direct host path, cursor tail (p50 over 5) | 0.032 s, 0 bytes new when no new boot records |
+| Hardware place after change | 11 devices, `bluetooth`, `wlp3s0`, `iwlwifi` (WiFi section merges both), `snd_hda`, `acpi`, `firmware`, `i915`, `drm`, `enp0s25`, `usb`, `thermal` |
+| Clock-stepped records rebuilt | 2305 of 3944 boot records |
+| WiFi section devices | `iwlwifi` + `wlp3s0` merged in one section with 23 events |
+
+The boot scan is `journalctl --boot=<id>` bounded by `BOOT_SCAN_LIMIT` (100 000) and `BOOT_SCAN_MAX_BYTES` (24 MB). The first read of a boot scans from the start; later reads follow `--after-cursor` and pay only for new records.
+
+### Boot above BOOT_SCAN_LIMIT (synthetic)
+
+Exact command:
+
+```sh
+PYTHONPATH=/var/home/ki/repo/juno python3 - << 'PY'
+from juno.sources import Sources
+big_text = "\n".join(100_100 fake JSON lines)
+src = Sources(runner=FakeRunner(big_text))
+r = src.journal_boot("big-boot")
+PY
+```
+
+| Measure | Value |
+| --- | --- |
+| Synthetic 100 100 JSON lines | 98 856 parsed, `sampled=True`, detail `byte budget reached, cursor held` |
+| Wall time | 2.22 s (host parsing) |
+| Collector fallback | honest `sampled` flag in `HardwareScope`, status detail `byte budget reached` |
+
+The byte budget caps before the row limit when each record is verbose. The Hardware place shows `sampled` in its scope note (`hardware_scope_note()`): `Boot journal · N records · sampled · M clock-stepped times rebuilt`.
+
+### Suspend/resume cycle
+
+The host had no suspend/resume in this boot (uptime 786 s, no `PM: suspend` records in the last 500). `corrected_boot_times()` is designed to survive suspend:
+
+- Anchor = `newest.t - newest.monotonic` from the newest synced record, so a `CLOCK_MONOTONIC` pause during suspend does not skew the anchor.
+- When the whole journal clock is unset (`t < PLAUSIBLE_TIME_FLOOR`), fallback anchor = `now - uptime` where `uptime` comes from `/proc/uptime` (monotonic, pauses during suspend on most kernels).
+- A simulated gap: two records 10 s apart in monotonic but 100 s apart in stale realtime are corrected to `now - uptime + monotonic`.
+
+Manual check:
+
+```sh
+journalctl -b 0 --grep "suspend|resume|PM:" -n 20
+```
+
+On this host the probe returned 0 suspend entries, so the suspend path was not exercised on real data.
+
+Not yet measured: boot-ID change mid-poll (handled by collector dropping cursor), and a real suspend/resume journal on this machine.
+
+The place renders one section per hardware type, not one table row per identifier: this boot's 11 identifiers become 10 sections, and the WiFi section lists both `iwlwifi` and `wlp3s0` records. Each section shows its newest five records with a Show more control. Sections are selectable: activating one opens the detail page with facts plus all occurrences. Show logs for a hardware type reads the boot range so iwlwifi boot records appear in the Logs place.
