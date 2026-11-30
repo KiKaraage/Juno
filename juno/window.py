@@ -56,7 +56,7 @@ from .widgets import (Item, clear_list_cache, column, descendants, page_header, 
                       text)
 
 PAGES: tuple[Page, ...] = (OverviewPage(), LogsTimelinePage(), EventsPage(),
-                            LogsPage(), HardwarePage(), UnitsPage(), AppsPage(), SourcesPage(),
+                            LogsPage(), HardwarePage(), AppsPage(), UnitsPage(), SourcesPage(),
                             HelpPage())
 BOTTOM_PLACES: frozenset[str] = frozenset({"sources", "help"})
 _ACTIVE: weakref.ReferenceType[JunoWindow] | None = None

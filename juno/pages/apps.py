@@ -5,17 +5,68 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
-from luma_appkit import Card, CountBadge, Disclosure, ListEmptyState  # noqa: E402
+from luma_appkit import Card, CountBadge, Disclosure, Inset, ListEmptyState  # noqa: E402
 
 from ..derive import started_in_boot  # noqa: E402
-from ..model import AppFootprint, Query, Snapshot  # noqa: E402
+from ..model import AppFootprint, LogEntry, Query, Snapshot  # noqa: E402
 from ..states import HeaderAction, header_subtitle, match_method_label  # noqa: E402
 from ..widgets import (Item, cap_footer, column, facts,  # noqa: E402
                        format_bytes, format_ns, format_seconds, format_time,
                        heading, item_row, leader, leader_header, leader_widths,
-                       pill, row, select_list, text, widen_limit)
+                       pill, row, select_list, text, table_rows, widen_limit)
 from .base import (Page, copy_details_action, note, refresh_action,  # noqa: E402
                    show_logs_action)
+
+
+def _app_icon(item_or_app, size: int = 20):
+    try:
+        from ..icons import app_icon_image
+        if isinstance(item_or_app, Item):
+            data = getattr(item_or_app, "data", None)
+            icon_val = getattr(data, "icon", "") if data is not None else ""
+            app_id = getattr(data, "app_id", "") if data is not None else item_or_app.key
+        else:
+            icon_val = getattr(item_or_app, "icon", "")
+            app_id = getattr(item_or_app, "app_id", "")
+        img = app_icon_image(icon_val or "", app_id, size=size)
+        if img is not None:
+            img.set_pixel_size(size)
+            img.set_valign(Gtk.Align.CENTER)
+            return img
+    except Exception:
+        pass
+    return None
+
+
+def _app_log_entries(app: AppFootprint, logs: list[LogEntry],
+                     *, limit: int = 20) -> list[LogEntry]:
+    """Logs that belong to an app: matching scope or app_id in unit/identifier/message."""
+    if not app.app_id:
+        return []
+    app_id = app.app_id.lower()
+    scope = (app.scope or "").lower()
+    matched: list[LogEntry] = []
+    for entry in logs:
+        unit = (entry.unit or "").lower()
+        ident = (entry.identifier or "").lower()
+        msg = (entry.message or "").lower()
+        if scope and scope in unit:
+            matched.append(entry)
+        elif app_id and (app_id in unit or app_id in ident or app_id in msg):
+            matched.append(entry)
+    matched.sort(key=lambda e: -e.t)
+    return matched[:limit]
+
+
+def _group_app_logs(snapshot: Snapshot) -> list[tuple[AppFootprint, list[LogEntry]]]:
+    """Group logs per app for the current boot read window."""
+    groups: list[tuple[AppFootprint, list[LogEntry]]] = []
+    for app in snapshot.apps:
+        entries = _app_log_entries(app, snapshot.logs, limit=200)
+        if entries:
+            groups.append((app, entries))
+    groups.sort(key=lambda pair: len(pair[1]), reverse=True)
+    return groups
 
 
 class AppsPage(Page):
@@ -80,21 +131,25 @@ class AppsPage(Page):
             section.append(text("Showing top %d by memory" % len(top),
                                 "caption", muted=True))
         if top:
-            peak = max(a.memory_peak for a in top) or 1
-            peak_text = format_bytes(peak)
             values = {a.app_id: a.memory_peak for a in top}
+            peaks = {a.app_id: max(a.memory_peak, a.memory_current) for a in top}
             shown = [format_bytes(values[a.app_id]) for a in top]
-            widths = leader_widths([a.name or a.app_id for a in top], shown,
-                                   [peak_text])
+            peak_labels = [format_bytes(peaks[a.app_id]) for a in top]
+            overall_peak = max(peaks.values(), default=1) or 1
+            widths = leader_widths([a.name or a.app_id for a in top], shown, peak_labels)
             key = "apps-active"
+            icon_map = {a.app_id: _app_icon(a, size=18) for a in top}
+            items_for_list = [Item("app", a.app_id, a.name or a.app_id, a.app_id,
+                                   format_bytes(values[a.app_id]), data=a) for a in top]
             section.append(select_list(
-                [Item("app", a.app_id, a.name or a.app_id, a.app_id,
-                      format_bytes(values[a.app_id])) for a in top],
+                items_for_list,
                 self._pick,
                 lambda item: leader(item.title, item.meta,
-                                    values.get(item.key, 0) / peak,
-                                    peak=peak_text, tone="good", key=key,
-                                    widths=widths),
+                                    values.get(item.key, 0) / overall_peak,
+                                    peak=format_bytes(peaks.get(item.key, 0)),
+                                    tone="good", key=key,
+                                    widths=widths,
+                                    leading=icon_map.get(item.key)),
                 key=key, empty_text=note("list", snapshot),
                 header=leader_header(widths)))
         else:
@@ -106,15 +161,22 @@ class AppsPage(Page):
         section.append(heading("Opened during this boot", len(opened)))
         recent = sorted(opened, key=lambda a: -a.started)[:6]
         if recent:
+            inset = Inset(padding="list")
+            inner = column(2)
             for app in recent:
                 line = row(10)
                 line.append(text(format_time(app.started), "caption", muted=True))
+                ic = _app_icon(app, size=18)
+                if ic is not None:
+                    line.append(ic)
                 line.append(text(app.name or app.app_id, "row-title"))
                 line.set_hexpand(True)
                 if app.wall_seconds:
                     line.append(text(format_seconds(app.wall_seconds), "caption", muted=True))
                 line.append(CountBadge(app.errors, attention=bool(app.errors)))
-                section.append(line)
+                inner.append(line)
+            inset.append(inner)
+            section.append(inset)
         else:
             boot = next((b for b in snapshot.boots if b.boot_id == snapshot.boot_id), None)
             section.append(ListEmptyState(
@@ -122,11 +184,39 @@ class AppsPage(Page):
                 else "Boot times are unavailable in this snapshot."))
         page.append(Card(child=section))
 
+        grouped_logs = _group_app_logs(snapshot)
+        if grouped_logs:
+            log_section = column(6)
+            log_section.append(heading("Logs from apps in this boot", len(grouped_logs)))
+            for app, entries in grouped_logs[:8]:
+                entry_line = row(10)
+                ic = _app_icon(app, size=18)
+                if ic is not None:
+                    entry_line.append(ic)
+                entry_line.append(text(app.name or app.app_id, "row-title"))
+                entry_line.append(text("%d log%s" % (len(entries), "" if len(entries) == 1 else "s"),
+                                       "caption", muted=True))
+                snippet = entries[0].message[:80] if entries else ""
+                if snippet:
+                    snip = text(snippet, "caption", muted=True)
+                    snip.set_hexpand(True)
+                    snip.label.set_ellipsize(1)
+                    entry_line.append(snip)
+                entry_line.set_hexpand(True)
+                button = Gtk.Button(css_classes=["juno-row-card"])
+                button.set_child(entry_line)
+                button.connect("clicked", lambda _b, a=app: self._open_app(a))
+                log_section.append(button)
+            if len(grouped_logs) > 8:
+                log_section.append(text("Showing 8 of %d apps with logs" % len(grouped_logs),
+                                        "caption", muted=True))
+            page.append(Card(child=log_section))
+
         items = self.items(snapshot, query)
         flatpak = [item for item in items if item.data.source == "flatpak"]
         desktop = [item for item in items if item.data.source == "desktop"]
         page.append(Disclosure(
-            "Installed Flatpak apps (%d)" % len(flatpak),
+            "Flatpak apps (%d)" % len(flatpak),
             content=self._listing(snapshot, flatpak, "apps-installed",
                                   self.INSTALLED_LIMIT),
             form="card", expanded=self._installed_open,
@@ -176,6 +266,15 @@ class AppsPage(Page):
         if window:
             window.open_detail(item)
 
+    @staticmethod
+    def _open_app(app: AppFootprint) -> None:
+        from ..window import active_window
+        window = active_window()
+        if window:
+            item = Item("app", app.app_id, app.name or app.app_id, app.app_id,
+                        "", "", data=app)
+            window.open_detail(item)
+
     def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
         body = column(10)
         if item is None or item.kind != "app":
@@ -184,15 +283,6 @@ class AppsPage(Page):
         app = next((a for a in snapshot.apps if a.app_id == item.key), None)
         if app is None:
             return body
-        try:
-            from ..icons import app_icon_image
-            img = app_icon_image(app.icon or "", app.app_id, size=64)
-            if img is not None:
-                img.set_pixel_size(64)
-                img.set_halign(Gtk.Align.START)
-                body.append(img)
-        except Exception:
-            pass
         state = pill("Running" if app.running else "Not running",
                      "good" if app.running else "off")
         body.append(state)
@@ -217,4 +307,25 @@ class AppsPage(Page):
                 "No single matching process or scope was found, so this entry "
                 "has no CPU or memory footprint.",
                 "caption", muted=True, wrap=True))
+
+        entries = _app_log_entries(app, snapshot.logs, limit=30)
+        if entries:
+            log_section = column(6)
+            log_section.append(heading("Logs", len(entries)))
+            cols = [("Time", 72, "caption"), ("Level", 48, "caption"), ("Message", 240, "row-wrap")]
+            rows = []
+            for e in entries:
+                level = "ERROR" if e.error else "INFO"
+                rows.append([format_time(e.t), level, e.message[:300]])
+            log_section.append(table_rows(cols, rows))
+            if len(entries) == 30:
+                log_section.append(text("Showing first 30 matching records. Open Logs Timeline for full history.",
+                                        "caption", muted=True, wrap=True))
+            body.append(Card(child=log_section))
+        else:
+            empty = column(4)
+            empty.append(heading("Logs", 0))
+            empty.append(text("No log records matched this app in the current read window.",
+                              "caption", muted=True, wrap=True))
+            body.append(Card(child=empty))
         return body

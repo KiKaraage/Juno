@@ -409,7 +409,8 @@ def _leader_spacing() -> int:
 
 def leader(name: str, value: str, fraction: float, *, peak: str = "",
            tone: str = "accent", key: str = "",
-           widths: tuple[int, int, int] | None = None) -> Gtk.Box:
+           widths: tuple[int, int, int] | None = None,
+           leading: Gtk.Widget | None = None) -> Gtk.Box:
     """One leader row: label, relative bar, current value and peak value.
 
     The track expands into the row's free space and the fill is a fraction of
@@ -443,15 +444,23 @@ def leader(name: str, value: str, fraction: float, *, peak: str = "",
         line.append(peak_label)
     if narrow:
         title.set_hexpand(True)
+        title_row = row(6)
+        if leading is not None:
+            leading.set_valign(Gtk.Align.CENTER)
+            title_row.append(leading)
+        title_row.append(title)
         body = column(2)
         body.add_css_class("juno-leader")
-        body.append(title)
+        body.append(title_row)
         body.append(line)
         body.set_name(key)
         return body
     if widths is not None:
         title.set_size_request(widths[0], -1)
         title.label.set_max_width_chars(max(6, widths[0] // 9))
+    if leading is not None:
+        leading.set_valign(Gtk.Align.CENTER)
+        line.prepend(leading)
     line.prepend(title)
     line.set_name(key)
     return line

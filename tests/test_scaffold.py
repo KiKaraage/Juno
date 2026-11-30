@@ -263,7 +263,7 @@ class ScaffoldTests(unittest.TestCase):
         source = (ROOT / "juno/pages/apps.py").read_text()
         self.assertIn('heading("Active apps", len(active))', source)
         self.assertIn('heading("Opened during this boot", len(opened))', source)
-        self.assertIn("Installed Flatpak apps", source)
+        self.assertIn("Flatpak apps", source)
         self.assertIn("started_in_boot(", source)
         self.assertNotIn("Running footprints", source)
         self.assertNotIn("Recent sessions", source)
