@@ -13,8 +13,8 @@ from ..states import (HeaderAction, classification_method_label,  # noqa: E402
                       hardware_class, hardware_class_label,
                       hardware_device_label, hardware_scope_line,
                       hardware_scope_note, header_subtitle)
-from ..widgets import (Item, cap_footer, column, facts, format_time, heading,  # noqa: E402
-                       is_narrow, pill, row, table_rows, text, widen_limit)
+from ..widgets import (Item, column, facts, format_time, heading,  # noqa: E402
+                       is_narrow, pill, row, table_rows, text)
 from .base import Page, copy_details_action, note, refresh_action, show_logs_action  # noqa: E402
 
 SECTION_MESSAGE_LIMIT = 5
@@ -39,9 +39,6 @@ class HardwarePage(Page):
     title = "Hardware"
     icon = "cpu"
     filters = (("all", "Everything", "list"), ("errors", "Errors", "triangle-alert"))
-
-    def __init__(self) -> None:
-        self._limits: dict[str, int] = {}
 
     def header(self, snapshot: Snapshot, item: Item | None
                 ) -> tuple[str, tuple[HeaderAction, ...]]:
@@ -124,17 +121,17 @@ class HardwarePage(Page):
         count = sum(group.count for group in groups)
         errors = sum(group.errors for group in groups)
         first = min(group.first for group in groups)
-        last = max(group.last for group in groups)
-        head = heading(hardware_class_label(kind), count)
+        action_line = row(4)
+        action_line.append(Gtk.Label(label="View details"))
+        action_line.append(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        action = Gtk.Button(child=action_line, css_classes=["juno-section-action"])
+        action.connect("clicked", lambda _button, k=kind, g=list(groups): self._pick(
+            Item("hardware", k, hardware_class_label(k), "", "", "", data=g)))
+        action.set_tooltip_text("View details for %s" % hardware_class_label(kind))
+        head = heading(hardware_class_label(kind), count, action=action)
         if errors:
             head.append(pill("%d error%s" % (
                 errors, "" if errors == 1 else "s"), "bad"))
-        head.append(Gtk.Box(hexpand=True))
-        head.append(text(format_time(last), "caption", muted=True))
-        view = Gtk.Button(label="View details", css_classes=["juno-view-details"])
-        view.connect("clicked", lambda _button, k=kind, g=list(groups): self._pick(
-            Item("hardware", k, hardware_class_label(k), "", "", "", data=g)))
-        head.append(view)
         body.append(head)
         names = [group.device for group in groups if group.device.lower() != kind]
         method = ("field" if all(group.method == "field" for group in groups)
@@ -146,16 +143,9 @@ class HardwarePage(Page):
 
         occurrences = [row for group in groups for row in group.occurrences]
         occurrences.sort(key=lambda row: row[0], reverse=True)
-        key = "hardware-" + kind
-        limit = self._limits.get(key, SECTION_MESSAGE_LIMIT)
-        shown = occurrences[:limit]
+        shown = occurrences[:SECTION_MESSAGE_LIMIT]
         for stamp, message, error in shown:
             body.append(self._message_row(kind, groups, stamp, message, error))
-        footer = cap_footer(
-            widen_limit(self._limits, key, limit, len(occurrences)),
-            remaining=len(occurrences) - len(shown))
-        if footer is not None:
-            body.append(footer)
         return Card(child=body)
 
     def render(self, snapshot: Snapshot, query: Query) -> Gtk.Widget:
