@@ -85,6 +85,9 @@ class Collector:
         user_report = self.sources.systemd_report(user=True)
         units_live = self.sources.systemctl(force=force)
         units_user = self.sources.systemctl(user=True, force=force)
+        boot_timestamps_live = self.sources.boot_timestamps(boot_id=boot_id, force=force)
+        analyze_live = self.sources.systemd_analyze(boot_id=boot_id, force=force)
+        security_live = self.sources.systemd_security(boot_id=boot_id, force=force)
         cgroups = self.sources.cgroup_resources()
         apps_live = self.sources.flatpak_apps(force=force)
         desktop_live = self.sources.desktop_apps(force=force)
@@ -242,7 +245,8 @@ class Collector:
 
     @staticmethod
     def _units(view: MetricView, live: dict[str, Any], user_live: dict[str, Any],
-               timeline: list[TimelineEvent], taken: float) -> list[Unit]:
+               timeline: list[TimelineEvent], taken: float,
+               security: dict[str, dict[str, object]] | None = None) -> list[Unit]:
         units: dict[tuple[str, str], Unit] = {}
 
         def unit(scope: str, name: str) -> Unit:
@@ -252,6 +256,7 @@ class Collector:
             for name, info in rows.items():
                 item = unit(scope, name)
                 item.active_state = str(info.get("active", "") or item.active_state)
+                item.sub_state = str(info.get("sub", "") or item.sub_state)
                 item.load_state = str(info.get("load", "") or item.load_state)
                 item.enabled = str(info.get("enabled", "") or item.enabled)
                 item.description = str(info.get("description", "") or item.description)
@@ -281,11 +286,22 @@ class Collector:
                 continue
             scope = "user" if event.unit.startswith("app-") else "system"
             unit(scope, event.unit).changes_last_hour += 1
+        sec = security or {}
+        for (scope, name), item in units.items():
+            entry = sec.get(name)
+            if entry:
+                try:
+                    item.security_score = float(entry.get("score", 0))
+                except (TypeError, ValueError):
+                    item.security_score = None
+                item.security_label = str(entry.get("label", "") or "")
         result = sorted(units.values(), key=lambda u: (u.scope, u.name))
         for item in result:
             item.flapping = item.n_restarts >= 3 or item.changes_last_hour >= 3
         return result
 
+    @staticmethod
+    def _resources
     @staticmethod
     def _resources(view: MetricView, cgroups: list[Resource], boot_id: str,
                    taken: float, previous: Snapshot | None) -> list[Resource]:
@@ -411,8 +427,44 @@ class Collector:
     @staticmethod
     def _boots(view: MetricView, logs: list[LogEntry], boot_id: str,
                taken: float, uptime_seconds: int,
-               units: list[Unit]) -> list[BootInfo]:
+               units: list[Unit],
+               boot_timestamps: dict[str, int] | None = None,
+               analyze: dict[str, object] | None = None) -> list[BootInfo]:
         boot = BootInfo(boot_id=boot_id)
+        boot_timestamps = boot_timestamps or {}
+        mono = boot_timestamps.get("FinishTimestampMonotonic", 0)
+        if mono == 0:
+            mono = MetricView.as_int(view.first("io.systemd.Manager.FinishTimestampMonotonic", 0))
+        if mono > 0:
+            boot.finish_monotonic = float(mono)
+        fw = boot_timestamps.get("FirmwareTimestampMonotonic", 0)
+        if fw > 0:
+            boot.firmware_monotonic = float(fw)
+        ld = boot_timestamps.get("LoaderTimestampMonotonic", 0)
+        if ld > 0:
+            boot.loader_monotonic = float(ld)
+        it = boot_timestamps.get("InitRDTimestampMonotonic", 0)
+        if it > 0:
+            boot.initrd_monotonic = float(it)
+        us = boot_timestamps.get("UserspaceTimestampMonotonic", 0)
+        if us > 0:
+            boot.userspace_monotonic = float(us)
+        if analyze:
+            blame = analyze.get("blame")
+            if isinstance(blame, list):
+                boot.blame = [(str(u), float(s)) for u, s in blame if isinstance(u, str) and isinstance(s, (int, float))][:40]
+            chain = analyze.get("chain")
+            if isinstance(chain, list):
+                boot.critical_chain = [dict(row) for row in chain if isinstance(row, dict)][:40]
+            ub = analyze.get("user_blame")
+            if isinstance(ub, list):
+                boot.user_blame = [(str(u), float(s)) for u, s in ub if isinstance(u, str) and isinstance(s, (int, float))][:40]
+            uch = analyze.get("user_chain")
+            if isinstance(uch, list):
+                boot.user_critical_chain = [dict(row) for row in uch if isinstance(row, dict)][:40]
+            alt = analyze.get("user_critical_chain")
+            if not boot.user_critical_chain and isinstance(alt, list):
+                boot.user_critical_chain = [dict(row) for row in alt if isinstance(row, dict)][:40]
         finish = MetricView.as_int(
             view.first("io.systemd.Manager.FinishTimestamp.Monotonic", 0))
         if finish > 0:
