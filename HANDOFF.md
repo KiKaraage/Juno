@@ -4,12 +4,11 @@ This file is a queue, not a record of finished work. Check an item off here when
 
 `PLAN.md` is local only and gitignored. Never commit it; stage explicit file paths rather than `git add -A`. `docs/decisions.md` and this file are tracked. Use the configured git identity, never fake verification evidence, and use real code scopes as commit prefixes, not item IDs. Do not work in `/var/home/ki/repo/luma` except to read reference source.
 
-Tip after section C: `24bef35`. Baseline: 229 unit tests pass, `luma lint` and `test` pass, and `inspect` reports `errors: []` with `native_candidate: false`. Take a `git status` and test-failure baseline before editing, since more than one session can use this tree.
-
-Next backlog item: B3. Section C was completed on user direction after the B3 and B4 reverts; C2 to C5 shipped as four commits on top of `1ebcf1b`.
+Tip after hardware cards: `6fe503a`. Baseline: 377 unit tests pass (skipped 6), `luma lint` and `inspect` report `errors: []`, `luma test` static adaptive/semantic pass. Hardware place now uses Card per hardware type, not table rows: header left side title + CountBadge + optional StatusPill for errors, right edge regular Gtk.Button "View details" opening trail detail; table lives in nested Inset well; no timestamp right side, no Show more, no row GestureClick. Sources.journal() honors window.boot_id via --boot=<id>. Show logs for hardware reads boot range via hardware_scope.
 
 ## Queue
 
+- [x] **Hardware boot scan.** One whole boot via `Sources.journal_boot()`, hardware_scope on Snapshot, hardware sections by type, WiFi merges driver and interface, newest 5 records per section, clock-stepped correction, boot_id-aware journal(), Show logs reads boot range. Docs in host-data-approach.md with Flatpak helper p50/p95, above-limit sampled, suspend anchor. Commits `32bf37c`, `5d47820`, `c5adcc8`, `6fe503a`.
 - [ ] **B3 semantic views.** Add a Views group to both log places: Important, System, Security, Hardware, Applications belonging to the current user, and All. Derive from trusted fields where present and label heuristics where not. Show counts, compose with the current `Query`, range, filter and search, and keep the group reachable at the narrow tier. Plan: PLAN.md section 12.
 - [ ] **B4 structured search.** Add a field picker and match type beside the search entry. Push exact field matches into the source query where possible and evaluate substrings locally over captured fields. Pick and document one case-sensitivity rule, and make one action clear the active query. Plan: PLAN.md section 12.
 - [ ] **B5 active-filter strip.** The composed `Query` and scoped derived views already shipped. Add the compact strip showing range, boot, filter and search, and make it the one-click reset surface. Keep it consistent on both log places. Plan: PLAN.md section 12.
@@ -19,6 +18,13 @@ Next backlog item: B3. Section C was completed on user direction after the B3 an
 - [x] **C5 trusted-field classification.** Security events require captured fields; hardware and origin labels record `field` or `heuristic` and details show the method. Plan: PLAN.md section 13.
 - [ ] **Phase 3 structural work, only when benchmarks justify it.** A1 long-lived journal reader with the command-based fallback, A7 lazy batches for long lists and A10 deferred panels with a formatted-value cache, then the D guidance and E presentation items. Do not start these before the Phase 2 queue is done. Plan: PLAN.md sections 11, 14 and 15.
 - [ ] **H17 slice 2, optional.** Spike LumaUI `ListFirst` against the existing `select_list` activation callback and the shared trail. H11 and slice 1 already shipped; do not rebuild them. Plan: PLAN.md section 8.
+
+## Skill adjustments during hardware work
+
+- `phone-detail-trail`: document Card heading pattern (left title + CountBadge + StatusPill, right regular Button View details via heading(action=) custom row) as alternative to select_list rows; rows not selectable, no gesture, only heading button opens trail.
+- `juno-headless-gtk-harness`: note Hardware sections are Card widgets, not select_list; detail via Gtk.Button label View details on right edge; table in Inset(padding="list") well with juno-table header; no GestureClick.
+- `honest-host-data-benchmark`: when measuring helper, sleep past REUSE=2 s cache and handle Busy error; helper refused error for non-Flatpak callers is expected.
+- New pattern: boot scan measurements record first read p50/p95, cursor tail, above-limit sampled flag, suspend anchor. See host-data-approach.md.
 
 ## Slice shape
 

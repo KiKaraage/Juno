@@ -46,7 +46,7 @@ Find the button by its `lumaui-trail-back` CSS class and its first `Gtk.Image`; 
 ## Verify
 
 - Check geometry with `get_allocation()` after the window is mapped. With `left = image.x` and `right = button.width - image.x - image.width`, the two sides must match within a pixel. Also assert the button keeps its square kit width on a page with a short title, not only on one with a long ellipsized title.
-- Exercise every place with selectable rows at both `phone` and `regular` tiers. Places whose rows are not selectable do not use this path; say so instead of claiming coverage.
+- Exercise every place with selectable rows at both `phone` and `regular` tiers. A place can also open detail from a `Card` heading action (Hardware does): a regular `Gtk.Button(label="View details")` on the right edge via `heading(action=)` or a custom `row()` with title, `CountBadge`, `StatusPill` on the left and the button on the right. In that case the rows themselves are not selectable and the card's gesture controller was removed; only the heading button opens the detail. Say so instead of claiming `select_list` coverage.
 - In a headless `JunoWindow` check, assert after activation that `detail_page` and `detail_item` are set, no item row is selected, the bar has no item chip or item action, and the header has the enabled item actions.
 - Emit `clicked` on the actual back button in a functional check. `Gtk.Button.activate()` does not emit `clicked` on an unmapped offscreen button.
 - After Back, assert `detail_page` and `detail_item` are both clear. A stale subject is a defect: `_trail_changed()` must clear it.

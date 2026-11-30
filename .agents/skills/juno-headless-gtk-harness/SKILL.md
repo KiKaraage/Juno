@@ -45,6 +45,7 @@ Private-bus warnings about a11y and `org.freedesktop.systemd1` are noise. A `bwr
 - `widget.translate_coordinates(dest, 0, 0)` returns two values in this binding, though older docs show three. Handle both shapes.
 - The host GTK binding has no `Gtk.Widget.toggle_css_class()`. Use a pair of `add_css_class()` / `remove_css_class()` calls.
 - To simulate a tier change, set `window._drawn_tier = "phone"` and call `clear_list_cache()`. The window does both in `_render()` when `content_narrow` flips; a harness that skips the clear keeps wide cached rows. See `juno-keyed-listings`.
+- Hardware sections are `Card` widgets, not `select_list` rows. They open detail via a regular `Gtk.Button(label="View details")` on the right edge of a heading row that carries title, `CountBadge` and optional `StatusPill` on the left. The table of occurrences lives inside an `Inset(padding="list")` well containing a `juno-table` box with a caption header row. No `GestureClick` on message rows; only the heading button opens detail. See `juno-selectable-table-rows` for the `select_list` counterpart.
 
 ## Offscreen snapshots
 
