@@ -211,7 +211,7 @@ class AppsPage(Page):
                 name_label = text(app.name or app.app_id, "row-title")
                 name_label.label.set_ellipsize(Pango.EllipsizeMode.END)
                 top_line.append(name_label)
-                count_label = text("· %d log%s" % (len(entries), "" if len(entries) == 1 else "s"),
+                count_label = text("%d log%s" % (len(entries), "" if len(entries) == 1 else "s"),
                                    "caption", muted=True)
                 top_line.append(count_label)
                 top_line.set_hexpand(True)
@@ -338,7 +338,7 @@ class AppsPage(Page):
                 "has no CPU or memory footprint.",
                 "caption", muted=True, wrap=True))
 
-        entries = _app_log_entries(app, snapshot.logs, limit=30)
+        entries = _app_log_entries(app, snapshot.logs, limit=500)
         if entries:
             log_section = column(6)
             log_section.append(heading("Logs", len(entries)))
@@ -348,9 +348,6 @@ class AppsPage(Page):
                 level = "ERROR" if e.error else "INFO"
                 rows.append([format_time(e.t), level, e.message[:300]])
             log_section.append(table_rows(cols, rows))
-            if len(entries) == 30:
-                log_section.append(text("Showing first 30 matching records. Open Logs Timeline for full history.",
-                                        "caption", muted=True, wrap=True))
             body.append(Card(child=log_section))
         else:
             empty = column(4)
