@@ -227,6 +227,8 @@ def parse_desktop_file(path: Path) -> dict[str, str] | None:
         fields.setdefault(key.strip(), value.strip())
     if fields.get("Hidden", "").lower() == "true":
         return None
+    if fields.get("NoDisplay", "").lower() == "true":
+        return None
     if fields.get("Type", "Application") != "Application":
         return None
     name = fields.get("Name", "")
@@ -234,7 +236,8 @@ def parse_desktop_file(path: Path) -> dict[str, str] | None:
     if not name or not exec_line:
         return None
     return {"app_id": path.name, "name": name, "exec_cmd": exec_line,
-            "exec_name": desktop_exec_name(exec_line)}
+            "exec_name": desktop_exec_name(exec_line),
+            "icon": fields.get("Icon", "")}
 
 
 def match_name(value: str) -> str:

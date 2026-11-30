@@ -27,6 +27,11 @@ class ScaffoldTests(unittest.TestCase):
         self.assertEqual(manifest["sdk"], "org.projectluma.Sdk")
         self.assertEqual(set(manifest["finish-args"]), {
             "--share=ipc", "--socket=wayland", "--socket=fallback-x11", "--device=dri",
+            "--filesystem=/var/lib/flatpak/exports/share:ro",
+            "--filesystem=/var/lib/flatpak/app:ro",
+            "--filesystem=xdg-data/icons:ro",
+            "--filesystem=xdg-data/flatpak/exports/share:ro",
+            "--filesystem=xdg-data/flatpak/app:ro",
             "--talk-name=io.github.kikaraage.JunoHost1",
         })
 
