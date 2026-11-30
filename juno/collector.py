@@ -85,6 +85,9 @@ class Collector:
         user_report = self.sources.systemd_report(user=True)
         units_live = self.sources.systemctl(force=force)
         units_user = self.sources.systemctl(user=True, force=force)
+        view = MetricView(list(report.value) + list(user_report.value))
+        taken = time.time()
+        boot_id = str(view.basic("BootID", ""))
         boot_timestamps_live = self.sources.boot_timestamps(boot_id=boot_id, force=force)
         analyze_live = self.sources.systemd_analyze(boot_id=boot_id, force=force)
         security_live = self.sources.systemd_security(boot_id=boot_id, force=force)
@@ -92,9 +95,6 @@ class Collector:
         apps_live = self.sources.flatpak_apps(force=force)
         desktop_live = self.sources.desktop_apps(force=force)
         network_live = self.sources.network(force=force)
-        view = MetricView(list(report.value) + list(user_report.value))
-        taken = time.time()
-        boot_id = str(view.basic("BootID", ""))
         # The journal is the primary log source: it is one time-ordered stream
         # across every unit and session. Plain *.log files are read only when
         # the journal is unreadable, or when JUNO_USE_JOURNAL=0 asks for them.
@@ -112,7 +112,9 @@ class Collector:
         log_statuses = [r.status for r in log_results]
 
         statuses = [r.status for r in (report, user_report, units_live,
-                                       units_user, cgroups, apps_live,
+                                       units_user, boot_timestamps_live,
+                                       analyze_live, security_live,
+                                       cgroups, apps_live,
                                        desktop_live, network_live)] + log_statuses
         identity = self._identity(view, boot_id)
         fresh_logs = [entry for result in log_results for entry in result.value]
@@ -256,7 +258,6 @@ class Collector:
             for name, info in rows.items():
                 item = unit(scope, name)
                 item.active_state = str(info.get("active", "") or item.active_state)
-                item.sub_state = str(info.get("sub", "") or item.sub_state)
                 item.load_state = str(info.get("load", "") or item.load_state)
                 item.enabled = str(info.get("enabled", "") or item.enabled)
                 item.description = str(info.get("description", "") or item.description)
@@ -300,8 +301,6 @@ class Collector:
             item.flapping = item.n_restarts >= 3 or item.changes_last_hour >= 3
         return result
 
-    @staticmethod
-    def _resources
     @staticmethod
     def _resources(view: MetricView, cgroups: list[Resource], boot_id: str,
                    taken: float, previous: Snapshot | None) -> list[Resource]:
