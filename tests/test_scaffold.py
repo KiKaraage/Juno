@@ -206,11 +206,13 @@ class ScaffoldTests(unittest.TestCase):
 
     def test_flapping_tracker_uses_aligned_columns(self):
         source = (ROOT / "juno/pages/units.py").read_text()
-        self.assertIn('("Unit", 240, "row-title")', source)
-        self.assertIn('("Changes/h", 80, "numeric")', source)
-        self.assertIn("def _flapping_compact", source)
+        self.assertIn('heading("Flapping tracker"', source)
+        self.assertIn("Inset(padding", source)
+        self.assertIn("juno-app-log-row", source)
+        self.assertIn("def _open_unit", source)
+        self.assertNotIn("table_rows", source.split("Flapping tracker")[1].split("page.append(Card")[0] if "Flapping tracker" in source else "")
         widgets = (ROOT / "juno/widgets.py").read_text()
-        self.assertIn("def table_rows", widgets)
+        self.assertIn("def dot", widgets)
 
     def test_inventory_groups_units_by_lifecycle(self):
         source = (ROOT / "juno/pages/units.py").read_text()

@@ -8,15 +8,14 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango  # noqa: E402
-from luma_appkit import Card, Disclosure, ListEmptyState  # noqa: E402
+from luma_appkit import Card, Disclosure, Inset, ListEmptyState  # noqa: E402
 
 from ..derive import LIFECYCLE_BUCKETS, classify_units  # noqa: E402
 from ..model import Query, Snapshot, Unit  # noqa: E402
 from ..states import HeaderAction, header_subtitle  # noqa: E402
 from ..widgets import (Item, cap_footer, card_grid,  # noqa: E402
-                       column, fact_line, facts, format_time, heading, is_narrow,
-                       item_row, pill, row, select_list, stat_cell, table_rows, text,
-                       widen_limit)
+                       column, dot, facts, format_time, heading, item_row, pill, row,
+                       select_list, stat_cell, text, widen_limit)
 from .base import (Page, copy_details_action, note, refresh_action,  # noqa: E402
                    show_logs_action)
 
@@ -103,20 +102,61 @@ class UnitsPage(Page):
 
         flapping = [u for u in snapshot.units if u.restarting]
         if flapping:
-            section = column(10)
+            section = column(6)
             section.append(heading("Flapping tracker", len(flapping)))
             section.append(text("Restarts and state changes in the last hour.",
                                 "caption", muted=True))
             top = sorted(flapping, key=lambda u: (-u.n_restarts, u.name))[:8]
-            if is_narrow():
-                for unit in top:
-                    section.append(self._flapping_compact(unit))
-            else:
-                section.append(table_rows(
-                    [("Unit", 240, "row-title"), ("Restarts", 70, "numeric"),
-                     ("Changes/h", 80, "numeric"), ("Last change", 96, "caption")],
-                    [[u.name, u.n_restarts, u.changes_last_hour,
-                      format_time(u.state_change_ts)] for u in top]))
+            inset = Inset(padding="list")
+            inner = column(6)
+            for unit in top:
+                app_row = column(6)
+                app_row.set_margin_top(4)
+                app_row.set_margin_bottom(4)
+
+                top_line = row(10)
+                top_line.append(dot(self._tone(unit)))
+                name_label = text(unit.name, "row-title")
+                name_label.set_hexpand(True)
+                name_label.label.set_ellipsize(Pango.EllipsizeMode.END)
+                name_label.label.set_tooltip_text(unit.name)
+                top_line.append(name_label)
+                count_label = text(
+                    "%d restart%s · %d change%s/h" % (
+                        unit.n_restarts, "" if unit.n_restarts == 1 else "s",
+                        unit.changes_last_hour, "" if unit.changes_last_hour == 1 else "s"),
+                    "caption", muted=True)
+                top_line.append(count_label)
+                top_line.set_hexpand(True)
+                app_row.append(top_line)
+
+                detail_line = text(
+                    "Last change %s" % format_time(unit.state_change_ts),
+                    "caption", muted=True)
+                detail_line.set_hexpand(True)
+                detail_line.label.set_ellipsize(Pango.EllipsizeMode.END)
+                detail_line.set_margin_start(18)
+                app_row.append(detail_line)
+
+                if unit.description:
+                    desc = text(unit.description, "caption", muted=True)
+                    desc.set_hexpand(True)
+                    desc.label.set_ellipsize(Pango.EllipsizeMode.END)
+                    desc.label.set_tooltip_text(unit.description)
+                    desc.set_margin_start(18)
+                    app_row.append(desc)
+
+                button = Gtk.Button()
+                button.add_css_class("juno-app-log-row")
+                button.set_child(app_row)
+                button.connect("clicked", lambda _b, u=unit: self._open_unit(u))
+                inner.append(button)
+            inset.append(inner)
+            section.append(inset)
+            if len(flapping) > 8:
+                section.append(text(
+                    "Showing 8 of %d flapping units" % len(flapping),
+                    "caption", muted=True))
             page.append(Card(child=section))
 
         units = self.filtered_units(snapshot, query)
@@ -163,20 +203,14 @@ class UnitsPage(Page):
             window.open_detail(item)
 
     @staticmethod
-    def _flapping_compact(unit: Unit) -> Gtk.Widget:
-        """Two lines when the island is too narrow for four table columns."""
-        body = column(2)
-        body.add_css_class("juno-table-row")
-        top = row(6)
-        name = text(unit.name, "row-title")
-        name.label.set_ellipsize(Pango.EllipsizeMode.END)
-        name.label.set_tooltip_text(unit.name)
-        top.append(name)
-        top.append(text(format_time(unit.state_change_ts), "caption", muted=True))
-        body.append(top)
-        body.append(text("%d restarts · %d changes/h" %
-                         (unit.n_restarts, unit.changes_last_hour), "caption", muted=True))
-        return body
+    def _open_unit(unit: Unit) -> None:
+        from ..window import active_window
+        window = active_window()
+        if window:
+            item = Item("unit", unit.scope + ":" + unit.name, unit.name,
+                        unit.description, unit.active_state,
+                        UnitsPage._tone(unit))
+            window.open_detail(item)
 
     def details(self, snapshot: Snapshot, item: Item | None) -> Gtk.Widget:
         body = column(10)
