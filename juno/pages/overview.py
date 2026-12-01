@@ -575,9 +575,15 @@ class OverviewPage(Page):
             ("Tailscale", conn.tailscale),
             ("DERP relay", conn.derp),
             ("Clock", conn.ntp),
-            ("Rate limited", "Yes" if conn.rate_limited else "No"),
         ]
-        section.append(fact_table([(name, value) for name, value in rows if value]))
+        if conn.rate_limited:
+            rows.append(("Rate limited", "Yes"))
+        built = [(name, value) for name, value in rows if value]
+        if built:
+            section.append(fact_table(built))
+        else:
+            section.append(text("No connectivity data in this snapshot.",
+                                "body", muted=True))
         return Card(child=section)
 
     @staticmethod
@@ -592,11 +598,15 @@ class OverviewPage(Page):
                                         lambda: OverviewPage._open_boot_analysis(),
                                         at_end=False))
         section.append(header_row)
+        clock_warned = any(info.clock_stepped and info.time_to_graphical is None
+                           for info in snapshot.boots[:2])
         boot_id = snapshot.boot_id or (snapshot.boots[0].boot_id if snapshot.boots else "")
         rows: list[tuple[str, object]] = [("Boot ID", boot_id)]
         for info in snapshot.boots[:2]:
-            rows.append(("Boot start", format_full_time(info.kernel_start)))
-            rows.append(("Graphical finish", format_full_time(info.graphical)))
+            if info.kernel_start or not clock_warned:
+                rows.append(("Boot start", format_full_time(info.kernel_start)))
+            if info.graphical or not clock_warned:
+                rows.append(("Graphical finish", format_full_time(info.graphical)))
             if info.start_is_recent(snapshot.taken):
                 duration = info.time_to_graphical
                 if duration is not None:
@@ -612,12 +622,14 @@ class OverviewPage(Page):
                 rows.append((name, "%s, from %s after boot start"
                              % (format_count(finish - start),
                                 format_count(start))))
-        if len(rows) > 1:
+        has_times = any(name in ("Boot start", "Graphical finish", "Time to graphical")
+                        for name, _ in rows)
+        boot_id_row = [r for r in rows if r[0] == "Boot ID" and r[1]]
+        if has_times or boot_id_row or len(rows) > 1:
             section.append(fact_table(rows))
         else:
             section.append(text("No boot metrics in this snapshot.", "body", muted=True))
-        if any(info.clock_stepped and info.time_to_graphical is None
-               for info in snapshot.boots[:2]):
+        if clock_warned:
             section.append(text("Clock changed during boot; boot timing unavailable.",
                                 "body", muted=True))
         return Card(child=section)
