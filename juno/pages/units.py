@@ -15,7 +15,7 @@ from ..model import Query, Snapshot, Unit  # noqa: E402
 from ..states import HeaderAction, header_subtitle  # noqa: E402
 from ..widgets import (Item, cap_footer, card_grid,  # noqa: E402
                        column, dot, facts, format_time, heading, item_row, pill, row,
-                       select_list, stat_cell, text, widen_limit)
+                       select_list, stat_cell, table_rows, text, widen_limit)
 from .base import (Page, copy_details_action, note, refresh_action,  # noqa: E402
                    show_logs_action)
 
@@ -210,7 +210,7 @@ class UnitsPage(Page):
             window.open_detail(item)
 
     @staticmethod
-    def _unit_log_entries(unit: Unit, logs):
+    def _unit_log_entries(unit: Unit, logs, limit: int = 200):
         name = (unit.name or "").lower()
         matched = []
         for entry in logs:
@@ -220,7 +220,7 @@ class UnitsPage(Page):
             if name and (name in u or name in uu or name in ident):
                 matched.append(entry)
         matched.sort(key=lambda e: -e.t)
-        return matched[:200]
+        return matched[:limit]
 
     @staticmethod
     def _open_unit(unit: Unit) -> None:
@@ -280,5 +280,25 @@ class UnitsPage(Page):
             sec_col.append(text("From systemd-analyze security. Lower is better. SAFE 0-1, OK 1-4, MEDIUM 4-7, EXPOSED 7-9, UNSAFE 9-10.",
                                 "caption", muted=True, wrap=True))
             body.append(Card(child=sec_col))
+
+        entries = self._unit_log_entries(unit, snapshot.logs, limit=500)
+        if entries:
+            log_section = column(6)
+            log_section.append(heading("Logs", len(entries)))
+            cols = [("Time", 72, "caption"), ("Level", 48, "caption"),
+                    ("Message", 240, "row-wrap")]
+            rows = []
+            for e in entries:
+                level = "ERROR" if e.error else "INFO"
+                rows.append([format_time(e.t), level, e.message[:300]])
+            log_section.append(table_rows(cols, rows))
+            body.append(Card(child=log_section))
+        else:
+            empty = column(4)
+            empty.append(heading("Logs", 0))
+            empty.append(text(
+                "No log records matched this unit in the current read window.",
+                "caption", muted=True, wrap=True))
+            body.append(Card(child=empty))
 
         return body
