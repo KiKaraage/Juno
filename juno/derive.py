@@ -48,19 +48,22 @@ PLAUSIBLE_TIME_FLOOR = 1_000_000_000.0   # 2001-09-09, well after an unset clock
 
 LIFECYCLE_BUCKETS = (
     ("active", "Active"),
-    ("not-active", "Not active"),
-    ("inactive", "Inactive, masked and disabled"),
+    ("inactive", "Inactive"),
+    ("masked", "Masked"),
+    ("disabled", "Disabled"),
 )
 
 
 def lifecycle_bucket(unit: Unit) -> str:
     """One stable bucket per unit, shared by the Inventory groups and filters."""
     if (unit.load_state == "masked" or unit.active_state == "not-found" or
-            unit.enabled.lower() in ("disabled", "masked")):
-        return "inactive"
+            unit.enabled.lower() == "masked"):
+        return "masked"
+    if unit.enabled.lower() == "disabled":
+        return "disabled"
     if unit.active_state == "active":
         return "active"
-    return "not-active"
+    return "inactive"
 
 
 def classify_units(units: Iterable[Unit]) -> dict[str, list[Unit]]:
@@ -261,25 +264,52 @@ def pattern_occurrences(pattern: LogPattern,
     return sorted(matched, key=_entry_order)[:PATTERN_MEMBER_LIMIT], pattern.count
 
 
+def _captured_journal(entry: LogEntry, *keys: str) -> tuple[str, ...]:
+    vals: list[str] = []
+    for key in keys:
+        val = entry.fields.get(key)
+        if val:
+            vals.append(val)
+    return tuple(vals)
+
+
 def field_values(entry: LogEntry, field: str) -> tuple[str, ...]:
-    """Values of one captured field, falling back to the parsed record fields."""
-    name = field.strip().lower()
-    if name == "unit":
-        # The same fallback the pattern builders use, so a pattern filter and
-        # its group can never disagree about which records belong to it.
-        return (entry.unit or entry.identifier or "system",)
-    if name == "template":
+    """Values of one searchable field, preferring captured journal fields."""
+    from .model import normalize_field, FIELD_ALIASES
+    canon = normalize_field(field)
+    canon = FIELD_ALIASES.get(canon, canon)
+    if canon == "message":
+        vals = _captured_journal(entry, "MESSAGE")
+        return vals or (entry.message,)
+    if canon in ("unit", "systemd_unit"):
+        journal = "_SYSTEMD_UNIT" in entry.fields or "SYSLOG_IDENTIFIER" in entry.fields
+        return _captured_journal(entry, "_SYSTEMD_UNIT") if journal else (entry.unit or entry.identifier or "system",)
+    if canon in ("user_unit", "systemd_user_unit"):
+        vals = _captured_journal(entry, "_SYSTEMD_USER_UNIT", "USER_UNIT")
+        return vals or (entry.user_unit,)
+    if canon in ("identifier", "process", "syslog_identifier"):
+        vals = _captured_journal(entry, "SYSLOG_IDENTIFIER")
+        return vals or tuple(v for v in (entry.identifier,) if v)
+    if canon == "executable":
+        return _captured_journal(entry, "_COMM", "COMM", "EXE", "EXECUTABLE")
+    if canon in ("boot", "boot_id"):
+        vals = _captured_journal(entry, "_BOOT_ID")
+        return vals or (entry.boot_id,)
+    if canon in ("audit_context", "selinux_context"):
+        return _captured_journal(entry, "SELINUX_CONTEXT", "AUDIT_CONTEXT")
+    if canon == "template":
         return (template_of(entry.message),)
-    if name == "message_id":
-        return tuple(value for value in
-                     (entry.fields.get("MESSAGE_ID", ""), entry.fields.get("message_id", ""))
-                     if value)
-    if name == "identifier":
-        return tuple(value for value in
-                     (entry.identifier, entry.fields.get("SYSLOG_IDENTIFIER", "")) if value)
-    values = tuple(value for key, value in entry.fields.items()
-                   if key.lower() == name and value)
-    return values
+    if canon == "message_id":
+        return tuple(v for v in (entry.fields.get("MESSAGE_ID", ""), entry.fields.get("message_id", "")) if v)
+    if canon == "identifier":
+        return tuple(v for v in (entry.identifier, entry.fields.get("SYSLOG_IDENTIFIER", "")) if v)
+    values = tuple(value for key, value in entry.fields.items() if normalize_field(key) == canon and value)
+    if values:
+        return values
+    low = field.strip().lower()
+    if low == "unit":
+        return (entry.unit or entry.identifier or "system",)
+    return tuple(value for key, value in entry.fields.items() if key.lower() == low and value)
 
 
 def audit_context(entry: LogEntry) -> str:
@@ -383,11 +413,25 @@ def matches_predicates(entry: LogEntry, query) -> bool:
         if not values:
             return False
         needle = predicate.value
+        if not needle:
+            continue
+        sensitive = getattr(predicate, "case_sensitive", False)
         if predicate.match == "exact":
-            if not any(needle == value for value in values):
-                return False
-        elif not any(needle in value for value in values):
-            return False
+            if sensitive:
+                if not any(needle == value for value in values):
+                    return False
+            else:
+                low = needle.lower()
+                if not any(low == value.lower() for value in values):
+                    return False
+        else:
+            if sensitive:
+                if not any(needle in value for value in values):
+                    return False
+            else:
+                low = needle.lower()
+                if not any(low in value.lower() for value in values):
+                    return False
     return True
 
 
@@ -764,7 +808,8 @@ def scope_snapshot(snapshot: Snapshot, query) -> Snapshot:
     The device table is boot-scoped, not window-scoped: only the collector can
     rebuild it from the boot journal, so scoping leaves it untouched.
     """
-    logs = [entry for entry in snapshot.logs if query.includes(entry)]
+    logs = [entry for entry in snapshot.logs
+            if query.includes(entry) and matches_predicates(entry, query)]
     if logs == snapshot.logs:
         return snapshot
     return replace(snapshot, logs=logs,

@@ -61,32 +61,37 @@ class LifecycleTests(unittest.TestCase):
                     enabled="enabled")
         self.assertEqual(lifecycle_bucket(unit), "active")
 
-    def test_other_states_go_to_not_active(self):
+    def test_other_states_go_to_inactive(self):
         unit = Unit("b.service", active_state="inactive", load_state="loaded",
                     enabled="enabled")
-        self.assertEqual(lifecycle_bucket(unit), "not-active")
+        self.assertEqual(lifecycle_bucket(unit), "inactive")
 
-    def test_masked_not_found_and_disabled_go_to_inactive(self):
+    def test_masked_goes_to_masked(self):
         cases = (
             Unit("m.service", load_state="masked", active_state="inactive"),
             Unit("n.service", load_state="not-found", active_state="not-found"),
-            Unit("d.service", active_state="inactive", enabled="disabled"),
             Unit("x.service", active_state="active", enabled="masked"),
         )
         for unit in cases:
-            self.assertEqual(lifecycle_bucket(unit), "inactive", unit.name)
+            self.assertEqual(lifecycle_bucket(unit), "masked", unit.name)
+
+    def test_disabled_goes_to_disabled(self):
+        unit = Unit("d.service", active_state="inactive", enabled="disabled")
+        self.assertEqual(lifecycle_bucket(unit), "disabled", unit.name)
 
     def test_buckets_partition_the_input(self):
         units = [
             Unit("active.service", active_state="active", load_state="loaded"),
             Unit("inactive.service", active_state="inactive", load_state="loaded"),
             Unit("masked.service", active_state="inactive", load_state="masked"),
+            Unit("disabled.service", active_state="inactive", enabled="disabled"),
         ]
         grouped = classify_units(units)
         self.assertEqual(set(grouped), {key for key, _ in LIFECYCLE_BUCKETS})
         self.assertEqual([u.name for u in grouped["active"]], ["active.service"])
-        self.assertEqual([u.name for u in grouped["not-active"]], ["inactive.service"])
-        self.assertEqual([u.name for u in grouped["inactive"]], ["masked.service"])
+        self.assertEqual([u.name for u in grouped["inactive"]], ["inactive.service"])
+        self.assertEqual([u.name for u in grouped["masked"]], ["masked.service"])
+        self.assertEqual([u.name for u in grouped["disabled"]], ["disabled.service"])
         self.assertEqual(sum(len(v) for v in grouped.values()), len(units))
 
 

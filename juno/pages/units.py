@@ -138,21 +138,21 @@ class UnitsPage(Page):
                 remaining=len(bucket) - len(shown))
             if footer is not None:
                 body.append(footer)
-            if key == "inactive":
-                page.append(Disclosure(
-                    "%s (%d)" % (title, len(bucket)),
-                    content=body, form="card",
-                    expanded=self._bucket_open.get(key, False),
-                    on_toggled=lambda opened, k=key: self._bucket_open.__setitem__(k, opened)))
+            if key == "active":
+                section = column(6)
+                label = heading(title, len(bucket))
+                if snapshot.mode != "live":
+                    label.append(pill(snapshot.mode.title(),
+                                      "warn" if snapshot.mode == "partial" else "off"))
+                section.append(label)
+                section.append(body)
+                page.append(Card(child=section))
                 continue
-            section = column(6)
-            label = heading(title, len(bucket))
-            if key == "active" and snapshot.mode != "live":
-                label.append(pill(snapshot.mode.title(),
-                                  "warn" if snapshot.mode == "partial" else "off"))
-            section.append(label)
-            section.append(body)
-            page.append(Card(child=section))
+            page.append(Disclosure(
+                "%s (%d)" % (title, len(bucket)),
+                content=body, form="card",
+                expanded=self._bucket_open.get(key, False),
+                on_toggled=lambda opened, k=key: self._bucket_open.__setitem__(k, opened)))
         return page
 
     @staticmethod
