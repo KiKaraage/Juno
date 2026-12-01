@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from juno import snapshot_cache  # noqa: E402
-from juno.model import (HardwareScope, LogEntry, Snapshot, SourceStatus,  # noqa: E402
+from juno.model import (AppFootprint, BootInfo, Connectivity, HardwareGroup, HardwareScope,  # noqa: E402
+                        Health, LogEntry, LogPattern, NetworkInfo, SecurityEvent,
+                        Snapshot, SourceStatus, TimelineEvent,
                         empty_snapshot, snapshot_from_dict)
 
 
@@ -99,6 +101,87 @@ class SnapshotCacheTests(unittest.TestCase):
             json.dumps(cached.to_dict(redact=False))))
         self.assertEqual(restored.mode, "cached")
         self.assertTrue(restored.sources[0].cached)
+
+    def test_resolve_keeps_all_places_on_partial_refresh_in_one_boot(self):
+        good = sample()
+        good.boot_id = "boot-1"
+        good.logs = [
+            LogEntry(t=110.0, unit="ssh.service", priority=3, message="line one", cursor="c1", boot_id="boot-1"),
+        ]
+        good.patterns = [LogPattern(template="t", unit="ssh.service", count=1, sample="line one")]
+        good.timeline = [TimelineEvent(t=110.0, kind="unit", label="ssh")]
+        good.security = [SecurityEvent(t=110.0, kind="avc", label="denied")]
+        good.hardware = [HardwareGroup(device="wlp3s0", count=1)]
+        good.hardware_scope = HardwareScope(source="boot", boot_id="boot-1", records=1, detail="boot 1")
+        good.apps = [AppFootprint(app_id="org.test.App")]
+        good.cursor = "c1"
+        bad = Snapshot(
+            taken=121.0, mode="live", boot_id="boot-1",
+            sources=[SourceStatus("journalctl", True, "live", "ok", 1, sampled_at=121.0)],
+        )
+        merged = snapshot_cache.resolve(bad, good)
+        self.assertEqual(len(merged.logs), 1)
+        self.assertEqual(len(merged.patterns), 1)
+        self.assertEqual(len(merged.timeline), 1)
+        self.assertEqual(len(merged.security), 1)
+        self.assertEqual(len(merged.hardware), 1)
+        self.assertEqual(merged.hardware_scope.boot_id, "boot-1")
+        self.assertEqual(len(merged.apps), 1)
+        self.assertEqual(merged.cursor, "c1")
+
+    def test_resolve_does_not_carry_old_logs_across_boots(self):
+        good = Snapshot(
+            boot_id="boot-1", cursor="c1",
+            logs=[LogEntry(t=110.0, unit="a.service", priority=6, message="old", boot_id="boot-1")],
+            sources=[SourceStatus("journalctl", True, "live", "ok", 1)],
+        )
+        newer = Snapshot(
+            taken=121.0, mode="live", boot_id="boot-2",
+            logs=[LogEntry(t=121.0, unit="a.service", priority=6, message="new", boot_id="boot-2")],
+            sources=[SourceStatus("journalctl", True, "live", "ok", 1)],
+        )
+        merged = snapshot_cache.resolve(newer, good)
+        self.assertEqual([entry.message for entry in merged.logs], ["new"])
+
+    def test_resolve_keeps_boot_health_and_connectivity_on_partial_refresh(self):
+        good = sample()
+        good.health = Health(system_state="running", units_total=10,
+                             units_active=9, units_failed=0, level="good",
+                             label="Healthy")
+        good.boots = [BootInfo(boot_id="boot-1", kernel_start=100.0,
+                              graphical=110.0, finish_monotonic=10_000_000.0)]
+        good.connectivity = Connectivity(ssid="Home", ntp="synchronized",
+                                         available=True)
+        good.network = NetworkInfo(ssid="Home", ntp="synchronized",
+                                   dns=["1.1.1.1"])
+        partial = Snapshot(
+            taken=121.0, mode="live", boot_id="boot-1",
+            sources=[SourceStatus("journalctl", True, "live", "ok", 1,
+                                  sampled_at=121.0)],
+            logs=[LogEntry(t=121.0, unit="a.service", priority=6,
+                           message="hi", cursor="c2")],
+        )
+        merged = snapshot_cache.resolve(partial, good)
+        self.assertEqual(merged.health.units_total, 10)
+        self.assertEqual(merged.boots[0].graphical, 110.0)
+        self.assertEqual(merged.connectivity.ssid, "Home")
+        self.assertEqual(merged.network.dns, ["1.1.1.1"])
+        self.assertEqual(merged.mode, "partial")
+        newer = Snapshot(
+            taken=122.0, mode="live", boot_id="boot-1",
+            health=Health(system_state="running", units_total=11,
+                          units_active=10, level="good", label="Healthy"),
+            boots=[BootInfo(boot_id="boot-1", kernel_start=100.0,
+                           graphical=112.0)],
+            connectivity=Connectivity(ssid="Office", available=True),
+            network=NetworkInfo(ssid="Office"),
+            sources=[SourceStatus("journalctl", True, "live", "ok", 1,
+                                  sampled_at=122.0)],
+        )
+        fresh = snapshot_cache.resolve(newer, good)
+        self.assertEqual(fresh.health.units_total, 11)
+        self.assertEqual(fresh.boots[0].graphical, 112.0)
+        self.assertEqual(fresh.connectivity.ssid, "Office")
 
     def test_empty_snapshot_is_unavailable(self):
         empty = empty_snapshot()

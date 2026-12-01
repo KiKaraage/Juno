@@ -89,6 +89,37 @@ def mark_cached(snapshot: Snapshot, *, result: Snapshot | None = None) -> Snapsh
     return replace(snapshot, mode="cached", sources=sources)
 
 
+def _health_empty(snapshot: Snapshot) -> bool:
+    h = snapshot.health
+    return not (h.units_total or h.system_state)
+
+
+def _connectivity_empty(snapshot: Snapshot) -> bool:
+    c = snapshot.connectivity
+    n = snapshot.network
+    has_conn = bool(c.ssid or c.dns or c.tailscale or c.ntp or c.ethernet or c.dns_fallback or c.derp)
+    has_net = bool(n.ssid or n.ethernet or n.dns or n.tailscale or n.ntp or n.derp or n.access_point)
+    return not (has_conn or has_net)
+
+
+def _boots_empty(snapshot: Snapshot) -> bool:
+    if not snapshot.boots:
+        return True
+    return not any(
+        b.kernel_start or b.graphical or b.boot_phases or b.blame or b.critical_chain
+        for b in snapshot.boots
+    )
+
+
+def _hardware_empty(snapshot: Snapshot) -> bool:
+    return not snapshot.hardware
+
+
+def _hardware_scope_empty(snapshot: Snapshot) -> bool:
+    scope = snapshot.hardware_scope
+    return scope.records == 0 and not scope.detail
+
+
 def resolve(result: Snapshot, last_good: Snapshot | None) -> Snapshot:
     if result.mode == "unavailable":
         if last_good is not None:
@@ -98,15 +129,44 @@ def resolve(result: Snapshot, last_good: Snapshot | None) -> Snapshot:
         return result
     if not usable(result):
         return mark_cached(last_good, result=result)
+    boot_unchanged = bool(
+        (not result.boot_id or not last_good.boot_id or result.boot_id == last_good.boot_id)
+    )
     merged = result
     if not result.identity.hostname and last_good.identity.hostname:
         merged = replace(merged, identity=last_good.identity)
+    if _health_empty(result) and not _health_empty(last_good):
+        merged = replace(merged, health=last_good.health)
     if not result.resources and last_good.resources:
         merged = replace(merged, resources=last_good.resources)
     if not result.units and last_good.units:
         merged = replace(merged, units=last_good.units)
-    if not result.boots and last_good.boots:
+    if _boots_empty(result) and not _boots_empty(last_good):
         merged = replace(merged, boots=last_good.boots)
+    if _connectivity_empty(result) and not _connectivity_empty(last_good):
+        merged = replace(merged, connectivity=last_good.connectivity,
+                         network=last_good.network)
+    if boot_unchanged:
+        if not result.logs and last_good.logs:
+            merged = replace(merged, logs=last_good.logs)
+        if not result.patterns and last_good.patterns:
+            merged = replace(merged, patterns=last_good.patterns)
+        if not result.timeline and last_good.timeline:
+            merged = replace(merged, timeline=last_good.timeline)
+        if not result.security and last_good.security:
+            merged = replace(merged, security=last_good.security)
+        if _hardware_empty(result) and not _hardware_empty(last_good):
+            merged = replace(
+                merged,
+                hardware=last_good.hardware,
+                hardware_scope=last_good.hardware_scope,
+            )
+        elif _hardware_scope_empty(result) and not _hardware_scope_empty(last_good):
+            merged = replace(merged, hardware_scope=last_good.hardware_scope)
+        if not result.apps and last_good.apps:
+            merged = replace(merged, apps=last_good.apps)
+        if not result.cursor and last_good.cursor:
+            merged = replace(merged, cursor=last_good.cursor)
     if merged is not result:
         extra = [s for s in last_good.sources if s.name not in {x.name for x in result.sources}]
         merged = replace(merged, mode="partial",
