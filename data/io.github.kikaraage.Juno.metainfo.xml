@@ -4,33 +4,65 @@
   <name>Juno</name>
   <summary>An insightful dashboard for your system &amp; app logs</summary>
   <description>
-    <p>
-      An insightful dashboard for your system &amp; app logs.
-    </p>
-    <p>
-      It runs on Luma and on ordinary Linux desktops. Live data is used where it
-      is available; a clearly labelled demo snapshot keeps every panel usable
-      everywhere else.
-    </p>
+    <p>Juno is a dashboard for hardware, apps, and unit logs. It brings systemd-report boot breakdown, systemd-analyze slowest units, hardware and app log patterns, and journal search into one adaptive window that runs on Luma and on ordinary desktops.</p>
+    <ul>
+      <li>Boot overview from systemd-analyze and systemd-report: kernel, initrd, userspace phases and blame list</li>
+      <li>Hardware logs and app logs with repeated template grouping and multiline traceback rebuilds</li>
+      <li>Unit inventory with state, failures, and resource leaders from live cgroup data</li>
+    </ul>
   </description>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>Apache-2.0</project_license>
-  <developer id="io.github.kikaraage.Juno.developers">
+  <project_license>MIT</project_license>
+  <developer>
     <name>KiKaraage</name>
   </developer>
-  <url type="homepage">https://github.com/ki/Juno</url>
+  <url type="homepage">https://github.com/KiKaraage/Juno</url>
+  <url type="bugtracker">https://github.com/KiKaraage/Juno/issues</url>
+  <url type="vcs-browser">https://github.com/KiKaraage/Juno</url>
   <launchable type="desktop-id">io.github.kikaraage.Juno.desktop</launchable>
   <provides>
     <binary>juno</binary>
   </provides>
+  <categories>
+    <category>System</category>
+  </categories>
+  <keywords>
+    <keyword>logs</keyword>
+    <keyword>systemd</keyword>
+    <keyword>journal</keyword>
+    <keyword>systemd-report</keyword>
+    <keyword>systemd-analyze</keyword>
+  </keywords>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
   <requires>
     <display_length compare="ge">360</display_length>
   </requires>
-  <recommends>
-    <control>keyboard</control>
-    <control>pointing</control>
-    <control>touch</control>
-  </recommends>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Overview with boot phases and slowest units</caption>
+      <image type="source" width="1346" height="1005">https://github.com/KiKaraage/Juno/raw/main/screenshots/ss-juno-overview-desktop.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Boot analysis from systemd-report and systemd-analyze</caption>
+      <image type="source" width="1346" height="1005">https://github.com/KiKaraage/Juno/raw/main/screenshots/ss-boot-analysis-desktop.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Hardware logs on desktop width</caption>
+      <image type="source" width="1065" height="1005">https://github.com/KiKaraage/Juno/raw/main/screenshots/ss-juno-hardwarelogs-desktop.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>App logs on mobile width</caption>
+      <image type="source" width="710" height="1005">https://github.com/KiKaraage/Juno/raw/main/screenshots/ss-juno-applogs-mobile.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Overview on mobile width</caption>
+      <image type="source" width="759" height="1005">https://github.com/KiKaraage/Juno/raw/main/screenshots/ss-juno-overview-mobile.png</image>
+    </screenshot>
+  </screenshots>
   <custom>
     <value key="org.projectluma.ApplicationContract">0.2</value>
   </custom>
