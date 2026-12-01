@@ -122,7 +122,7 @@ class UnitsPage(Page):
                 name_label.label.set_tooltip_text(unit.name)
                 top_line.append(name_label)
                 count_label = text(
-                    "%d restart%s · %d change%s/h" % (
+                    "%d restart%s \u00b7 %d change%s/h" % (
                         unit.n_restarts, "" if unit.n_restarts == 1 else "s",
                         unit.changes_last_hour, "" if unit.changes_last_hour == 1 else "s"),
                     "caption", muted=True)
@@ -130,21 +130,28 @@ class UnitsPage(Page):
                 top_line.set_hexpand(True)
                 app_row.append(top_line)
 
-                detail_line = text(
-                    "Last change %s" % format_time(unit.state_change_ts),
+                second = text(
+                    "%s \u00b7 Last change %s" % (unit.name, format_time(unit.state_change_ts)),
                     "caption", muted=True)
-                detail_line.set_hexpand(True)
-                detail_line.label.set_ellipsize(Pango.EllipsizeMode.END)
-                detail_line.set_margin_start(18)
-                app_row.append(detail_line)
+                second.set_hexpand(True)
+                second.label.set_ellipsize(Pango.EllipsizeMode.END)
+                second.set_margin_start(18)
+                app_row.append(second)
 
-                if unit.description:
-                    desc = text(unit.description, "caption", muted=True)
-                    desc.set_hexpand(True)
-                    desc.label.set_ellipsize(Pango.EllipsizeMode.END)
-                    desc.label.set_tooltip_text(unit.description)
-                    desc.set_margin_start(18)
-                    app_row.append(desc)
+                entries = self._unit_log_entries(unit, snapshot.logs)
+                for le in entries[:5]:
+                    snippet = (le.message or "").strip().replace("\n", " ")
+                    if len(snippet) > 160:
+                        snippet = snippet[:157] + "..."
+                    log_line = text(snippet, "caption", muted=True)
+                    log_line.set_hexpand(True)
+                    log_line.label.set_ellipsize(Pango.EllipsizeMode.END)
+                    log_line.set_margin_start(18)
+                    app_row.append(log_line)
+                if len(entries) > 5:
+                    more = text("+%d more" % (len(entries) - 5), "caption", muted=True)
+                    more.set_margin_start(18)
+                    app_row.append(more)
 
                 button = Gtk.Button()
                 button.add_css_class("juno-app-log-row")
@@ -201,6 +208,19 @@ class UnitsPage(Page):
         window = active_window()
         if window:
             window.open_detail(item)
+
+    @staticmethod
+    def _unit_log_entries(unit: Unit, logs):
+        name = (unit.name or "").lower()
+        matched = []
+        for entry in logs:
+            u = (entry.unit or "").lower()
+            ident = (entry.identifier or "").lower()
+            uu = (entry.user_unit or "").lower()
+            if name and (name in u or name in uu or name in ident):
+                matched.append(entry)
+        matched.sort(key=lambda e: -e.t)
+        return matched[:200]
 
     @staticmethod
     def _open_unit(unit: Unit) -> None:
