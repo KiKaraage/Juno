@@ -24,13 +24,13 @@ LEADER_LIMIT = 5
 
 LEADER_METRICS = (
     ("cpu-since-boot", "CPU since boot", lambda r: r.cpu_total_ns, format_ns,
-     lambda r: r.cpu_peak_ns),
+     None, False, True),
     ("memory", "Memory", lambda r: r.memory_current, format_bytes,
-     lambda r: r.memory_peak),
+     lambda r: r.memory_peak, True, False),
     ("io-read", "IO read", lambda r: r.io_read_bytes, format_bytes,
-     lambda r: r.io_read_peak_bytes),
+     None, False, True),
     ("tasks", "Tasks", lambda r: r.tasks, str,
-     lambda r: r.tasks_peak),
+     None, False, True),
 )
 
 FAILURE_UNIT_LIMIT = 5
@@ -106,7 +106,7 @@ class OverviewPage(Page):
         page.append(self._health(snapshot))
         page.append(self._health_signals(snapshot))
 
-        for key, title, metric, label, peak_of in LEADER_METRICS:
+        for key, title, metric, label, peak_of, against_total, cumulative in LEADER_METRICS:
             ranked = sorted(snapshot.resources, key=metric, reverse=True)
             if not ranked:
                 continue
@@ -120,20 +120,31 @@ class OverviewPage(Page):
             section = column(6)
             section.append(heading(title, len(matching), action=action))
             values = {r.unit: metric(r) for r in top}
-            peaks = {r.unit: max(peak_of(r), metric(r)) for r in top}
+            if against_total:
+                denom = snapshot.identity.memory_bytes or peak
+                fractions = {unit: values[unit] / denom for unit in values}
+            else:
+                fractions = {unit: values[unit] / peak for unit in values}
+            if peak_of is not None:
+                peaks = {r.unit: max(peak_of(r), metric(r)) for r in top}
+                peak_labels = [label(peaks[r.unit]) for r in top]
+            else:
+                peaks = {}
+                peak_labels = []
             shown = [label(values[r.unit]) for r in top]
-            peak_labels = [label(peaks[r.unit]) for r in top]
-            widths = leader_widths([r.unit for r in top], shown, peak_labels)
+            widths = leader_widths(
+                [r.unit for r in top], shown, peak_labels)
+            header_peak = "" if cumulative else "Peak"
             section.append(select_list(
                 [Item("unit", r.unit, r.unit, r.slice, label(values[r.unit]))
                  for r in top],
                 self._pick,
-                lambda item: self._leader_row(
-                    item, values.get(item.key, 0) / peak,
+                lambda item, f=fractions, p=peaks: self._leader_row(
+                    item, f.get(item.key, 0),
                     label(values.get(item.key, 0)),
-                    label(peaks.get(item.key, 0)), key, widths),
+                    label(p.get(item.key, 0)) if p else "", key, widths),
                 key=key, empty_text=note("list", snapshot),
-                header=leader_header(widths) if top else None))
+                header=leader_header(widths, peak=header_peak) if top else None))
             page.append(Card(child=section))
 
         page.append(self._identity(snapshot))
@@ -187,7 +198,7 @@ class OverviewPage(Page):
         if definition is None:
             page.append(text("Unknown table.", "body", muted=True))
             return page
-        _key, title, metric, label, peak_of = definition
+        _key, title, metric, label, peak_of, against_total, cumulative = definition
         ranked = sorted(snapshot.resources, key=metric, reverse=True)
         matching = [r for r in ranked if query.matches(r.unit, r.slice)]
         peak = max((metric(r) for r in matching), default=0) or 1
@@ -195,20 +206,30 @@ class OverviewPage(Page):
         section.append(heading(title, len(matching)))
         if matching:
             values = {r.unit: metric(r) for r in matching}
-            peaks = {r.unit: max(peak_of(r), metric(r)) for r in matching}
+            if against_total:
+                denom = snapshot.identity.memory_bytes or peak
+                fracs = {u: values[u] / denom for u in values}
+            else:
+                fracs = {u: values[u] / peak for u in values}
+            if peak_of is not None:
+                peaks = {r.unit: max(peak_of(r), metric(r)) for r in matching}
+                peak_labels = [label(peaks[r.unit]) for r in matching]
+            else:
+                peaks = {}
+                peak_labels = []
             shown = [label(values[r.unit]) for r in matching]
-            peak_labels = [label(peaks[r.unit]) for r in matching]
             widths = leader_widths([r.unit for r in matching], shown, peak_labels)
+            header_peak = "" if cumulative else "Peak"
             section.append(select_list(
                 [Item("unit", r.unit, r.unit, r.slice, label(values[r.unit]))
                  for r in matching],
                 self._pick,
-                lambda item: self._leader_row(
-                    item, values.get(item.key, 0) / peak,
+                lambda item, ff=fracs, pp=peaks: self._leader_row(
+                    item, ff.get(item.key, 0),
                     label(values.get(item.key, 0)),
-                    label(peaks.get(item.key, 0)), key, widths),
+                    label(pp.get(item.key, 0)) if pp else "", key, widths),
                 key="table-" + key, empty_text=note("list", snapshot),
-                header=leader_header(widths)))
+                header=leader_header(widths, peak=header_peak)))
         else:
             section.append(select_list([], self._pick,
                                        lambda item: Gtk.Box(),
@@ -382,18 +403,43 @@ class OverviewPage(Page):
         label_row.append(Gtk.Box(hexpand=True))
         label_row.append(text(format_count(total), "caption", muted=True))
         outer.append(label_row)
-        bar = row(0)
-        bar.add_css_class("juno-phase-bar")
+
+        def draw_area(area, cr, width, height):
+            if width <= 0 or height <= 0:
+                return
+            colors = {
+                "firmware": (0.15, 0.45, 0.90),
+                "loader": (0.55, 0.35, 0.85),
+                "kernel": (0.22, 0.68, 0.32),
+                "initrd": (0.92, 0.70, 0.10),
+                "userspace": (0.20, 0.55, 0.90),
+            }
+            cr.save()
+            cr.arc(8, height / 2, 8, 0, 6.283)
+            cr.clip()
+            cr.arc(8, height / 2, 8, 0, 6.283)
+            cr.arc(width - 8, height / 2, 8, 0, 6.283)
+            cr.rectangle(8, 0, max(0, width - 16), height)
+            cr.clip()
+            x = 0.0
+            for name, secs in phases:
+                frac = max(0.0, secs / total) if total else 0
+                w = frac * width
+                if w < 0.5:
+                    continue
+                r, g, b = colors.get(name, (0.5, 0.5, 0.5))
+                cr.set_source_rgb(r, g, b)
+                cr.rectangle(x, 0, w + 1, height)
+                cr.fill()
+                x += w
+            cr.restore()
+
+        bar = Gtk.DrawingArea()
+        bar.set_content_width(200)
+        bar.set_content_height(16)
         bar.set_hexpand(True)
-        for idx, (name, secs) in enumerate(phases):
-            frac = secs / total if total else 0
-            seg = Gtk.Box(hexpand=False)
-            seg.add_css_class("juno-phase-seg")
-            seg.add_css_class("juno-phase-%s" % name)
-            seg.set_hexpand(True)
-            if frac < 0.02:
-                seg.set_size_request(2, -1)
-            bar.append(seg)
+        bar.set_draw_func(draw_area)
+        bar.add_css_class("juno-phase-bar")
         outer.append(bar)
         return outer
 

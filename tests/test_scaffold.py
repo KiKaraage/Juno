@@ -163,7 +163,7 @@ class ScaffoldTests(unittest.TestCase):
     def test_overview_leaders_have_named_columns_and_a_show_more_control(self):
         source = (ROOT / "juno/pages/overview.py").read_text()
         self.assertIn("heading(title, len(matching), action=action)", source)
-        self.assertIn("leader_header(widths)", source)
+        self.assertIn("leader_header(", source)
         self.assertIn('show_more("Show %d more" % remaining', source)
         self.assertIn("def _table_page", source)
         self.assertIn("page_header(window.trail, subtitle=subtitle, actions=actions)", source)
@@ -353,7 +353,7 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("page.render(self.snapshot, self.query)", shell)
         self.assertIn("window=query.window()", shell)
         self.assertIn("return scope_snapshot(result, query)", shell)
-        self.assertIn("self.query = self.query.with_text(value)", shell)
+        self.assertIn("self.query = self.query.with_search_value(value)", shell)
         self.assertIn("self.query = self.query.with_filter(key)", shell)
         self.assertIn('if self.place in ("logs-timeline", "logs"):', shell)
         self.assertIn('BarAction("cpu", "Boot", key="boot", panel=self._boot_panel)', shell)
