@@ -120,6 +120,45 @@ def _hardware_scope_empty(snapshot: Snapshot) -> bool:
     return scope.records == 0 and not scope.detail
 
 
+def _merge_apps(fresh: list, prior: list):
+    by_id: dict[str, object] = {}
+    for app in prior:
+        by_id[app.app_id] = app
+    for app in fresh:
+        prev = by_id.get(app.app_id)
+        if prev is None:
+            by_id[app.app_id] = app
+            continue
+        try:
+            from dataclasses import replace as _replace
+            merged = app
+            for name in ("wall_seconds", "cpu_peak_ns", "memory_peak", "cpu_ns",
+                         "memory_current", "io_read_bytes", "tasks", "errors"):
+                fv = getattr(app, name, 0)
+                pv = getattr(prev, name, 0)
+                if isinstance(fv, (int, float)) and isinstance(pv, (int, float)):
+                    if fv < pv and (name in ("wall_seconds", "cpu_peak_ns", "memory_peak") or not fv):
+                        merged = _replace(merged, **{name: pv})
+            if not getattr(merged, "name", "") and getattr(prev, "name", ""):
+                merged = _replace(merged, name=prev.name)
+            if not getattr(merged, "scope", "") and getattr(prev, "scope", ""):
+                merged = _replace(merged, scope=prev.scope)
+            by_id[app.app_id] = merged
+        except Exception:
+            by_id[app.app_id] = app
+    return sorted(by_id.values(), key=lambda a: (not getattr(a, "running", False), -getattr(a, "memory_peak", 0)))
+
+
+def _merge_hardware(fresh: list, prior: list):
+    by_dev: dict[str, object] = {}
+    for g in fresh:
+        by_dev[g.device] = g
+    for g in prior:
+        if g.device not in by_dev:
+            by_dev[g.device] = g
+    return sorted(by_dev.values(), key=lambda g: -getattr(g, "last", 0))
+
+
 def resolve(result: Snapshot, last_good: Snapshot | None) -> Snapshot:
     if result.mode == "unavailable":
         if last_good is not None:
@@ -161,10 +200,19 @@ def resolve(result: Snapshot, last_good: Snapshot | None) -> Snapshot:
                 hardware=last_good.hardware,
                 hardware_scope=last_good.hardware_scope,
             )
+        elif (len(result.hardware) * 2 < len(last_good.hardware)) and not _hardware_empty(last_good):
+            merged_hw = _merge_hardware(result.hardware, last_good.hardware)
+            scope = result.hardware_scope if not _hardware_scope_empty(result) else last_good.hardware_scope
+            merged = replace(merged, hardware=merged_hw, hardware_scope=scope)
         elif _hardware_scope_empty(result) and not _hardware_scope_empty(last_good):
             merged = replace(merged, hardware_scope=last_good.hardware_scope)
-        if not result.apps and last_good.apps:
-            merged = replace(merged, apps=last_good.apps)
+        if not result.apps:
+            if last_good.apps:
+                merged = replace(merged, apps=last_good.apps)
+        elif last_good.apps and len(result.apps) < len(last_good.apps):
+            merged_apps = _merge_apps(result.apps, last_good.apps)
+            if len(merged_apps) > len(result.apps):
+                merged = replace(merged, apps=merged_apps)
         if not result.cursor and last_good.cursor:
             merged = replace(merged, cursor=last_good.cursor)
     if merged is not result:
