@@ -135,10 +135,10 @@ class Collector:
             window, taken, boot_id, identity.uptime_seconds, logs)
 
         units = self._units(view, units_live.value, units_user.value, timeline, taken,
-                            security=security_live.value)
+                            security=security_live.value, previous=previous)
         resources = self._resources(view, cgroups.value, boot_id, taken, previous)
         apps = self._apps(view, apps_live.value, cgroups.value, logs,
-                          desktop_live.value)
+                          desktop_live.value, previous=previous)
         connectivity = self.derived.connectivity
         security = self.derived.security
         boots = self._boots(view, logs, boot_id, taken, identity.uptime_seconds,
@@ -252,11 +252,33 @@ class Collector:
     @staticmethod
     def _units(view: MetricView, live: dict[str, Any], user_live: dict[str, Any],
                timeline: list[TimelineEvent], taken: float,
-               security: dict[str, dict[str, object]] | None = None) -> list[Unit]:
+               security: dict[str, dict[str, object]] | None = None,
+               previous: Snapshot | None = None) -> list[Unit]:
         units: dict[tuple[str, str], Unit] = {}
+        prior_units: dict[tuple[str, str], Unit] = {}
+        if previous is not None and previous.units:
+            boot_same = not previous.boot_id or not (view.basic("BootID", "")) or previous.boot_id == view.basic("BootID", "")
+            if boot_same:
+                prior_units = {(u.scope, u.name): u for u in previous.units}
 
         def unit(scope: str, name: str) -> Unit:
-            return units.setdefault((scope, name), Unit(name=name, scope=scope))
+            key = (scope, name)
+            if key not in units and key in prior_units:
+                prev = prior_units[key]
+                units[key] = Unit(
+                    name=prev.name, scope=prev.scope,
+                    active_state=prev.active_state, load_state=prev.load_state,
+                    enabled=prev.enabled, description=prev.description,
+                    n_restarts=prev.n_restarts, status_errno=prev.status_errno,
+                    state_change_ts=prev.state_change_ts,
+                    active_ts=prev.active_ts,
+                    inactive_exit_ts=prev.inactive_exit_ts,
+                    changes_last_hour=prev.changes_last_hour,
+                    flapping=prev.flapping,
+                    security_score=prev.security_score,
+                    security_label=prev.security_label,
+                )
+            return units.setdefault(key, Unit(name=name, scope=scope))
 
         for scope, rows in (("system", live), ("user", user_live)):
             for name, info in rows.items():
@@ -300,9 +322,31 @@ class Collector:
                 except (TypeError, ValueError):
                     item.security_score = None
                 item.security_label = str(entry.get("label", "") or "")
+            else:
+                prev = prior_units.get((scope, name))
+                if prev is not None and (prev.security_label or prev.security_score is not None):
+                    if item.security_label == "" and item.security_score is None:
+                        item.security_score = prev.security_score
+                        item.security_label = prev.security_label
+        if not live and not user_live and prior_units:
+            for key, prev in prior_units.items():
+                if key not in units:
+                    units[key] = Unit(
+                        name=prev.name, scope=prev.scope,
+                        active_state=prev.active_state, load_state=prev.load_state,
+                        enabled=prev.enabled, description=prev.description,
+                        n_restarts=prev.n_restarts, status_errno=prev.status_errno,
+                        state_change_ts=prev.state_change_ts,
+                        active_ts=prev.active_ts,
+                        inactive_exit_ts=prev.inactive_exit_ts,
+                        changes_last_hour=prev.changes_last_hour,
+                        flapping=prev.flapping,
+                        security_score=prev.security_score,
+                        security_label=prev.security_label,
+                    )
         result = sorted(units.values(), key=lambda u: (u.scope, u.name))
         for item in result:
-            item.flapping = item.n_restarts >= 3 or item.changes_last_hour >= 3
+            item.flapping = item.n_restarts >= 3 or item.changes_last_hour >= 3 or getattr(item, "flapping", False)
         return result
 
     @staticmethod
@@ -351,18 +395,41 @@ class Collector:
     @staticmethod
     def _apps(view: MetricView, installed: list[dict[str, Any]],
               cgroups: list[Resource], logs: list[LogEntry],
-              desktop: list[dict[str, Any]] | None = None) -> list[AppFootprint]:
+              desktop: list[dict[str, Any]] | None = None,
+              previous: Snapshot | None = None) -> list[AppFootprint]:
         result: dict[str, AppFootprint] = {}
+        prior_apps = {a.app_id: a for a in (previous.apps if previous else [])}
+        if not installed and prior_apps:
+            for app_id, prior in prior_apps.items():
+                if prior.source == "flatpak":
+                    result[app_id] = AppFootprint(
+                        app_id=prior.app_id, name=prior.name, icon=prior.icon,
+                        source=prior.source, exec_cmd=prior.exec_cmd,
+                        match_method=prior.match_method)
         for item in installed:
             app_id = item.get("app_id", "")
             if app_id:
-                result[app_id] = AppFootprint(app_id=app_id, name=item.get("name", ""),
-                                              icon=app_id)
+                prior = prior_apps.get(app_id)
+                result[app_id] = AppFootprint(
+                    app_id=app_id,
+                    name=item.get("name", "") or (prior.name if prior else ""),
+                    icon=app_id,
+                    wall_seconds=prior.wall_seconds if prior else 0.0,
+                    cpu_peak_ns=prior.cpu_peak_ns if prior else 0,
+                    memory_peak=prior.memory_peak if prior and item.get("name", "") == "" else 0,
+                )
         for row in cgroups:
             match = re.match(r"app-flatpak-(.+?)-\d+\.scope$", row.unit)
             if not match:
                 continue
             app_id = match.group(1)
+            existing = result.get(app_id)
+            if existing is None and app_id in prior_apps:
+                existing = result.setdefault(app_id, AppFootprint(
+                    app_id=prior_apps[app_id].app_id,
+                    name=prior_apps[app_id].name,
+                    icon=prior_apps[app_id].icon,
+                    source=prior_apps[app_id].source))
             app = result.setdefault(app_id, AppFootprint(app_id=app_id, name=app_id))
             app.scope, app.running = row.unit, True
             app.cpu_ns = row.cpu_total_ns
@@ -374,9 +441,13 @@ class Collector:
             match = re.match(r"app-flatpak-(.+?)-\d+\.scope$", obj)
             if match and fields.get("event") == "enter":
                 app = result.setdefault(match.group(1),
+                                        prior_apps.get(match.group(1)) or
                                         AppFootprint(app_id=match.group(1),
                                                      name=match.group(1)))
-                app.started = timestamp_us(value)
+                if not app.started:
+                    app.started = timestamp_us(value)
+                if app.app_id not in result:
+                    result[app.app_id] = app
         for entry in logs:
             if "Consumed" not in entry.message or "memory peak" not in entry.message:
                 continue
@@ -385,12 +456,21 @@ class Collector:
                 match = re.match(r"app-flatpak-(.+?)-\d+\.scope", entry.message)
             if not match:
                 continue
-            app = result.setdefault(match.group(1),
-                                    AppFootprint(app_id=match.group(1), name=match.group(1)))
+            app_id = match.group(1)
+            if app_id in result:
+                app = result[app_id]
+            elif app_id in prior_apps:
+                app = result.setdefault(app_id, prior_apps[app_id])
+            else:
+                app = result.setdefault(app_id,
+                                        AppFootprint(app_id=app_id, name=app_id))
             try:
-                app.cpu_peak_ns = int(entry.fields.get("CPU_USAGE_NSEC", 0) or 0)
-                app.memory_peak = max(app.memory_peak,
-                                      int(entry.fields.get("MEMORY_PEAK", 0) or 0))
+                peak = int(entry.fields.get("MEMORY_PEAK", 0) or 0)
+                if peak:
+                    app.memory_peak = max(app.memory_peak, peak)
+                cpu_peak = int(entry.fields.get("CPU_USAGE_NSEC", 0) or 0)
+                if cpu_peak:
+                    app.cpu_peak_ns = max(app.cpu_peak_ns, cpu_peak)
             except (TypeError, ValueError):
                 pass
             seconds = wall_clock_seconds(entry.message)
@@ -398,6 +478,15 @@ class Collector:
                 app.wall_seconds = max(app.wall_seconds, seconds)
             if entry.error:
                 app.errors += 1
+        if not desktop and prior_apps and any(a.source == "desktop" for a in prior_apps.values()):
+            for app_id, prior in prior_apps.items():
+                if prior.source == "desktop" and app_id not in result:
+                    result[app_id] = AppFootprint(
+                        app_id=prior.app_id, name=prior.name, source="desktop",
+                        exec_cmd=prior.exec_cmd, icon=prior.icon,
+                        match_method=prior.match_method, scope=prior.scope,
+                        cpu_ns=prior.cpu_ns, memory_current=prior.memory_current,
+                        memory_peak=prior.memory_peak, wall_seconds=prior.wall_seconds)
         by_scope = {row.unit: row for row in cgroups}
         for item in desktop or ():
             app_id = item.get("app_id", "")
