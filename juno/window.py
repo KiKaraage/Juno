@@ -988,14 +988,26 @@ class JunoWindow(AppWindow):
             self._launch(fresh, lookup=lookup, force=force)
         return GLib.SOURCE_REMOVE
 
+    def _last_scoped_still_has_detail(self) -> bool:
+        if self.last_good is None or self.detail_item is None:
+            return False
+        scoped = scope_snapshot(self.last_good, self.query)
+        page = next((p for p in PAGES if p.key == self.place), None)
+        if page is None:
+            return False
+        return any(it.key == self.detail_item.key for it in page.items(scoped))
+
     def _apply(self, result: Snapshot, *, lookup: bool) -> None:
-        result = self._resolved(result)
+        resolved = self._resolved(result)
         before = self.snapshot
-        self.raw_snapshot = result
-        self.snapshot = scope_snapshot(result, self.query)
+        self.raw_snapshot = resolved
+        self.snapshot = scope_snapshot(resolved, self.query)
         if lookup:
             if self.detail_item is not None:
                 if self._item_resolvable(self.detail_item):
+                    self.detail_lookup = "idle"
+                    self.detail_error = ""
+                elif self._last_scoped_still_has_detail():
                     self.detail_lookup = "idle"
                     self.detail_error = ""
                 else:
@@ -1003,10 +1015,13 @@ class JunoWindow(AppWindow):
                     self.detail_error = "No matching record in the available sources."
             self._finish_lookup_progress()
         elif self.detail_item and not self._still_present():
-            self.detail_item = None
-            self._clear_lookup()
-            if self.detail_page is not None:
-                self.trail.back()
+            if self.detail_page is not None and self._last_scoped_still_has_detail():
+                pass
+            else:
+                self.detail_item = None
+                self._clear_lookup()
+                if self.detail_page is not None:
+                    self.trail.back()
         changed = not before.visible_equal(self.snapshot, scope=self.place)
         self.poll.record(changed)
         self._render(refresh=True)
