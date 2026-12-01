@@ -312,6 +312,18 @@ class AppsPage(Page):
             return body
         app = next((a for a in snapshot.apps if a.app_id == item.key), None)
         if app is None:
+            try:
+                from ..window import active_window as _aw
+                win = _aw()
+                lg = win.last_good if win is not None else None
+                if lg is not None:
+                    app = next((a for a in lg.apps if a.app_id == item.key), None)
+                    if app is not None:
+                        body.append(text("Showing last saved details; live source transiently empty.",
+                                        "caption", muted=True, wrap=True))
+            except Exception:
+                app = None
+        if app is None:
             return body
         state = pill("Running" if app.running else "Not running",
                      "good" if app.running else "off")

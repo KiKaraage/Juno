@@ -241,6 +241,20 @@ class UnitsPage(Page):
         unit = next((u for u in snapshot.units
                      if u.name == name and item.key == u.scope + ":" + u.name), None)
         if unit is None:
+            try:
+                from ..window import active_window as _aw
+                win = _aw()
+                lg = win.last_good if win is not None else None
+                if lg is not None:
+                    name2 = item.key.split(":", 1)[-1]
+                    unit = next((u for u in lg.units
+                                 if u.name == name2 and item.key == u.scope + ":" + u.name), None)
+                    if unit is not None:
+                        body.append(text("Showing last saved details; live source transiently empty.",
+                                        "caption", muted=True, wrap=True))
+            except Exception:
+                unit = None
+        if unit is None:
             body.append(text("No longer present in this snapshot.", "body", muted=True))
             return body
         sec_facts = [
