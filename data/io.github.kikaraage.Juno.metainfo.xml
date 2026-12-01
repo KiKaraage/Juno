@@ -13,7 +13,7 @@
   </description>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <developer>
+  <developer id="io.github.kikaraage">
     <name>KiKaraage</name>
   </developer>
   <url type="homepage">https://github.com/KiKaraage/Juno</url>
