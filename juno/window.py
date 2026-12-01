@@ -15,7 +15,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 from luma_appkit import (  # noqa: E402
     ActionCenter, AppWindow, BarAction, BarChip, Command, CommandGroup,
     CommandRegistry, EmptyState, Island, ListEmptyState,
@@ -34,7 +34,8 @@ from .derive import (BOOT_RANGE_LIMIT, app_predicates, boot_ranges,  # noqa: E40
                      group_events, scope_snapshot, unit_for_entry,
                      unit_predicates)
 from .host_client import collect_via_helper, with_helper_status  # noqa: E402
-from .model import (RANGE_PRESETS, AppFootprint, BootRange, EventGroup,  # noqa: E402
+from .model import (MATCH_METHODS, RANGE_PRESETS, SEARCH_FIELDS,  # noqa: E402
+                    AppFootprint, BootRange, EventGroup, FieldPredicate,
                     LogPattern, Query, ReadWindow, Redaction, Snapshot,
                     empty_snapshot, entry_copy_text, find_entry, health_copy_text)
 from .paths import data_path, icon_path  # noqa: E402
@@ -64,6 +65,34 @@ _ACTIVE: weakref.ReferenceType[JunoWindow] | None = None
 
 def active_window() -> JunoWindow | None:
     return _ACTIVE() if _ACTIVE is not None else None
+
+
+class _SearchField(Gtk.Box):
+    """Search entry with an options button; SidebarFoot reads its ``entry``."""
+
+    def __init__(self, placeholder: str, on_search) -> None:
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.add_css_class("lumaui-foot-search")
+        glyph = Gtk.Image.new_from_icon_name(lumaui_icon("search"))
+        glyph.add_css_class("lumaui-foot-search-icon")
+        self.append(glyph)
+        self.entry = Gtk.Text(hexpand=True, placeholder_text=placeholder,
+                              valign=Gtk.Align.CENTER,
+                              accessible_role=Gtk.AccessibleRole.SEARCH_BOX)
+        self.entry.set_width_chars(12)
+        self.entry.set_max_width_chars(12)
+        self.entry.add_css_class("lumaui-foot-search-text")
+        self.entry.connect("changed", lambda entry: on_search(entry.get_text()))
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._key)
+        self.entry.add_controller(keys)
+        self.append(self.entry)
+
+    def _key(self, _controller, keyval: int, _code: int, _state) -> bool:
+        if keyval == Gdk.KEY_Escape and self.entry.get_text():
+            self.entry.set_text("")
+            return True
+        return False
 
 
 class JunoWindow(AppWindow):
@@ -136,6 +165,7 @@ class JunoWindow(AppWindow):
         self._drawn_tier = self.tier
         self._render_key: tuple = ()
         self._rendered_snapshot: Snapshot | None = None
+
 
         self._build_shell()
         self._render()
@@ -251,8 +281,9 @@ class JunoWindow(AppWindow):
         page = next(p for p in PAGES if p.key == self.place)
         if self.query.filter not in {f[0] for f in page.filters}:
             self.query = self.query.with_filter("all")
+        field = _SearchField("Search", self._search)
         foot = SidebarFoot(
-            search="Search", on_search=self._search,
+            search=field,
             filters=page.filters, filter=self.query.filter, on_filter=self._filter,
             add=("Refresh", "refresh-cw", lambda: self.refresh(force=True)),
         )
@@ -435,20 +466,25 @@ class JunoWindow(AppWindow):
                                  on_activate=lambda k=key: self._filter(k)))
         return panel_list(rows, label="Filter")
 
+    def _range_row(self, key: str, label: str, glyph: str, *, on_pick) -> PanelRow:
+        return PanelRow(label, icon=glyph, current=self.query.range == key,
+                        on_activate=lambda: on_pick(key))
+
     def _range_panel(self) -> Gtk.Widget:
-        rows = []
-        for key, label, glyph in RANGE_PRESETS:
-            rows.append(PanelRow(label, icon=glyph, current=self.query.range == key,
-                                 on_activate=lambda k=key: self._set_range(k)))
+        rows = [self._range_row(key, label, glyph, on_pick=self._set_range)
+                for key, label, glyph in RANGE_PRESETS]
         return panel_list(rows, label="Range")
 
     def _set_range(self, key: str) -> None:
         self.query = self.query.with_range(
             key or "all", now=time.time(), boot=self._selected_boot())
         self._rescope()
-        # A named range is a different read, not just a filter over the default
-        # one: ask the sources for the newest records inside it.
         self.refresh(force=True)
+
+    def _clear_search(self) -> None:
+        self.query = Query()
+        self._rebuild_foot()
+        self._rescope()
 
     def _boot_panel(self) -> Gtk.Widget:
         """Recent boots discovered from the current read window, newest first."""
@@ -556,6 +592,7 @@ class JunoWindow(AppWindow):
     def _go_place(self, key: str) -> None:
         if key not in {p.key for p in PAGES}:
             return
+        was_refreshing = self._current_future is not None and not self._current_future.done()
         changed = key != self.place
         self.place = key
         self.metric_page = None
@@ -565,7 +602,13 @@ class JunoWindow(AppWindow):
         self._scroll_restore_gen += 1
         self.trail.start(Place(key, next(p.title for p in PAGES if p.key == key)))
         self.detail_item = None
-        self._cancel_refresh()
+        if was_refreshing:
+            self.gate.cancel()
+            self.gate.discarded += 1
+            if self._current_future is not None:
+                self._current_future.cancel()
+                self._current_future = None
+            self._hide_busy()
         self._clear_lookup()
         if changed:
             self._rebuild_foot()
@@ -573,6 +616,8 @@ class JunoWindow(AppWindow):
         self._set_scroll_offset(0)
         if changed:
             self._note_activity()
+        if was_refreshing and not self.no_refresh:
+            self.refresh(force=True)
 
     def show_place(self, key: str) -> None:
         self._go_place(key)
@@ -642,9 +687,8 @@ class JunoWindow(AppWindow):
         self._start_lookup()
 
     def _search(self, value: str) -> None:
-        self.query = self.query.with_text(value)
-        self._render()
-        self._note_activity()
+        self.query = self.query.with_search_value(value)
+        self._rescope()
 
     def _filter(self, key: str) -> None:
         self.query = self.query.with_filter(key)
@@ -907,7 +951,8 @@ class JunoWindow(AppWindow):
                 result = collect_via_helper()
             except Exception as error:  # noqa: BLE001 - fall back honestly
                 fallback = self.collector.collect(
-                    previous=previous, window=query.window(), force=force)
+                    previous=previous, window=query.window(), force=force,
+                    matches=query.predicates)
                 result = with_helper_status(fallback, ok=False, detail=str(error))
             return scope_snapshot(result, query)
 
