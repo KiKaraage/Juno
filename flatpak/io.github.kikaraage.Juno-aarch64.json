@@ -1,0 +1,46 @@
+{
+  "id": "io.github.kikaraage.Juno",
+  "runtime": "org.projectluma.Platform",
+  "runtime-version": "44",
+  "sdk": "org.projectluma.Sdk",
+  "command": "juno",
+  "appstream-compose": false,
+  "finish-args": [
+    "--share=ipc",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--device=dri",
+    "--filesystem=/var/lib/flatpak/exports/share:ro",
+    "--filesystem=/var/lib/flatpak/app:ro",
+    "--filesystem=xdg-data/icons:ro",
+    "--filesystem=xdg-data/flatpak/exports/share:ro",
+    "--filesystem=xdg-data/flatpak/app:ro",
+    "--talk-name=io.github.kikaraage.JunoHost1"
+  ],
+  "modules": [
+    {
+      "name": "juno",
+      "buildsystem": "simple",
+      "build-commands": [
+        "JUNO_BUILD_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ) python3 tools/write_build_info.py",
+        "install -Dm755 run /app/bin/juno",
+        "install -Dm644 src/main.py /app/share/io.github.kikaraage.Juno/main.py",
+        "install -dm755 /app/share/io.github.kikaraage.Juno/juno",
+        "install -m644 juno/*.py /app/share/io.github.kikaraage.Juno/juno/",
+        "install -dm755 /app/share/io.github.kikaraage.Juno/juno/pages",
+        "install -m644 juno/pages/*.py /app/share/io.github.kikaraage.Juno/juno/pages/",
+        "install -Dm644 data/juno.css /app/share/io.github.kikaraage.Juno/juno.css",
+        "install -Dm644 data/fixtures/snapshot.json /app/share/io.github.kikaraage.Juno/fixtures/snapshot.json",
+        "install -Dm644 data/io.github.kikaraage.Juno.desktop /app/share/applications/io.github.kikaraage.Juno.desktop",
+        "install -Dm644 data/io.github.kikaraage.Juno.metainfo.xml /app/share/metainfo/io.github.kikaraage.Juno.metainfo.xml",
+        "install -Dm644 data/io.github.kikaraage.Juno.svg /app/share/icons/hicolor/scalable/apps/io.github.kikaraage.Juno.svg"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": ".."
+        }
+      ]
+    }
+  ]
+}
