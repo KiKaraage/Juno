@@ -46,6 +46,34 @@ RENAME_RE = re.compile(r"(?P<new>[a-z0-9_.-]+): renamed from (?P<old>[a-z0-9_.-]
 CLOCK_STEP_SLACK = 120.0
 PLAUSIBLE_TIME_FLOOR = 1_000_000_000.0   # 2001-09-09, well after an unset clock
 
+PHASE_COLORS = {
+    "firmware": "#2666d6",
+    "loader": "#8a5cdd",
+    "kernel": "#2e9a4a",
+    "initrd": "#d4a017",
+    "userspace": "#1a7fdb",
+}
+
+
+def boot_phase_stops(phases: list[tuple[str, float]], total: float
+                     ) -> list[tuple[str, float, float]]:
+    """Pure: (name, secs) into (hex_color, start_pct, end_pct)."""
+    if total <= 0 or not phases:
+        return []
+    stops: list[tuple[str, float, float]] = []
+    acc = 0.0
+    for name, secs in phases:
+        frac = max(0.0, float(secs) / total) if total else 0
+        if frac <= 0:
+            continue
+        nxt = min(1.0, acc + frac)
+        col = PHASE_COLORS.get(name, "#888888")
+        stops.append((col, acc * 100.0, nxt * 100.0))
+        acc = nxt
+        if acc >= 0.9999:
+            break
+    return stops
+
 LIFECYCLE_BUCKETS = (
     ("active", "Active"),
     ("inactive", "Inactive"),

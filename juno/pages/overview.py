@@ -22,6 +22,11 @@ from .base import Page, copy_details_action, note, refresh_action  # noqa: E402
 
 LEADER_LIMIT = 5
 
+
+def phase_bar_stops(phases, total: float):
+    from ..derive import boot_phase_stops
+    return boot_phase_stops(phases, total)
+
 LEADER_METRICS = (
     ("cpu-since-boot", "CPU since boot", lambda r: r.cpu_total_ns, format_ns,
      None, False, True),
@@ -404,31 +409,36 @@ class OverviewPage(Page):
         label_row.append(text(format_count(total), "caption", muted=True))
         outer.append(label_row)
 
-        def draw_area(area, cr, width, height):
+        from ..derive import PHASE_COLORS
+        rgb_colors = {
+            name: tuple(int(hex_col.lstrip("#")[i:i+2], 16) / 255.0
+                        for i in (0, 2, 4))
+            for name, hex_col in PHASE_COLORS.items()
+        }
+
+        def draw_area(_area, cr, width, height):
             if width <= 0 or height <= 0:
                 return
-            colors = {
-                "firmware": (0.15, 0.45, 0.90),
-                "loader": (0.55, 0.35, 0.85),
-                "kernel": (0.22, 0.68, 0.32),
-                "initrd": (0.92, 0.70, 0.10),
-                "userspace": (0.20, 0.55, 0.90),
-            }
+            r = height / 2.0
             cr.save()
-            cr.arc(8, height / 2, 8, 0, 6.283)
-            cr.clip()
-            cr.arc(8, height / 2, 8, 0, 6.283)
-            cr.arc(width - 8, height / 2, 8, 0, 6.283)
-            cr.rectangle(8, 0, max(0, width - 16), height)
+            cr.new_path()
+            cr.arc(r, r, r, 3.1415926535, 4.71238898)
+            cr.line_to(width - r, 0)
+            cr.arc(width - r, r, r, -1.57079633, 1.57079633)
+            cr.line_to(r, height)
+            cr.arc(r, r, r, 1.57079633, 3.1415926535)
+            cr.close_path()
             cr.clip()
             x = 0.0
             for name, secs in phases:
-                frac = max(0.0, secs / total) if total else 0
+                if total <= 0:
+                    continue
+                frac = max(0.0, secs / total)
                 w = frac * width
                 if w < 0.5:
                     continue
-                r, g, b = colors.get(name, (0.5, 0.5, 0.5))
-                cr.set_source_rgb(r, g, b)
+                rc, gc, bc = rgb_colors.get(name, (0.5, 0.5, 0.5))
+                cr.set_source_rgb(rc, gc, bc)
                 cr.rectangle(x, 0, w + 1, height)
                 cr.fill()
                 x += w

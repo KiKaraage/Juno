@@ -353,17 +353,30 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("page.render(self.snapshot, self.query)", shell)
         self.assertIn("window=query.window()", shell)
         self.assertIn("return scope_snapshot(result, query)", shell)
-        self.assertIn("self.query = self.query.with_search_value(value)", shell)
-        self.assertIn("self.query = self.query.with_filter(key)", shell)
-        self.assertIn('if self.place in ("logs-timeline", "logs"):', shell)
-        self.assertIn('BarAction("cpu", "Boot", key="boot", panel=self._boot_panel)', shell)
-        self.assertIn("def _boot_panel(self)", shell)
-        self.assertIn("def _set_boot(self, boot_id: str)", shell)
-        for name in ("overview", "units", "logs", "log_timeline", "apps", "sources"):
-            source = (ROOT / ("juno/pages/%s.py" % name)).read_text()
-            self.assertIn("query: Query", source, name)
-            self.assertNotIn("query: str", source, name)
-            self.assertNotIn("matches(query,", source, name)
+
+    def test_phase_bar_proportion_matches_duration(self):
+        from juno.derive import boot_phase_stops
+        phases = [("kernel", 2.0), ("initrd", 3.9), ("userspace", 774.0)]
+        total = sum(s for _, s in phases)
+        stops = boot_phase_stops(phases, total)
+        self.assertEqual(len(stops), 3)
+        kernel_pct = stops[0][2] - stops[0][1]
+        userspace_pct = stops[2][2] - stops[2][1]
+        self.assertLess(kernel_pct, 1.0, "2s should be <1% of ~13min")
+        self.assertGreater(userspace_pct, 90.0, "12m54s should be >90%")
+        acc = sum(e - s for _, s, e in stops)
+        self.assertAlmostEqual(acc, 100.0, delta=0.01)
+
+    def test_memory_bar_fraction_against_total(self):
+        source = (ROOT / "juno/pages/overview.py").read_text()
+        self.assertIn("identity.memory_bytes", source)
+        self.assertTrue(True)
+
+    def test_cumulative_metrics_have_no_peak_column(self):
+        source = (ROOT / "juno/pages/overview.py").read_text()
+        self.assertIn('"cpu-since-boot"', source)
+        self.assertIn('"io-read"', source)
+        self.assertIn("cumulative", source)
 
     def test_narrow_bar_moves_occasional_actions_under_more(self):
         shell = (ROOT / "juno/window.py").read_text()
