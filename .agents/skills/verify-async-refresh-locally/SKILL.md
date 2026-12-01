@@ -1,6 +1,6 @@
 ---
 name: verify-async-refresh-locally
-description: Verify worker-thread + GLib.idle_add + generation-counter refresh with instrumented local runs: poll only while mapped, stale samples discarded, newest wins. Use for async data refreshes in GTK apps.
+description: Verify worker-thread plus GLib idle_add plus generation-counter refresh with instrumented local runs. Use for async data refreshes in GTK apps.
 ---
 
 # Prove the refresh contract, not just that data appeared

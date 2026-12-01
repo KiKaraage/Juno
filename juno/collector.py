@@ -80,7 +80,8 @@ class Collector:
 
     def collect(self, previous: Snapshot | None = None, *,
                 window: ReadWindow = DEFAULT_LOG_WINDOW,
-                force: bool = False) -> Snapshot:
+                force: bool = False,
+                matches: tuple = ()) -> Snapshot:
         report = self.sources.systemd_report()
         user_report = self.sources.systemd_report(user=True)
         units_live = self.sources.systemctl(force=force)
@@ -103,7 +104,7 @@ class Collector:
             cursor = previous.cursor if previous else None
             if previous and previous.boot_id and boot_id and previous.boot_id != boot_id:
                 cursor = None  # cursors are boot-scoped; a reboot makes it stale
-            journal = self.sources.journal(after_cursor=cursor, window=window)
+            journal = self.sources.journal(after_cursor=cursor, window=window, matches=matches)
             if not journal.value:
                 journal = None
         file_logs = (None if journal is not None else

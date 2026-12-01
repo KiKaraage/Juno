@@ -117,9 +117,38 @@ class BootRange:
     count: int = 0
 
 
+SEARCH_FIELDS: tuple[tuple[str, str, str], ...] = (
+    ("message", "Message", "MESSAGE"),
+    ("unit", "Unit", "_SYSTEMD_UNIT"),
+    ("user_unit", "User unit", "_SYSTEMD_USER_UNIT"),
+    ("identifier", "Process", "SYSLOG_IDENTIFIER"),
+    ("executable", "Executable", "_COMM"),
+    ("boot", "Boot", "_BOOT_ID"),
+    ("audit_context", "Audit context", "SELINUX_CONTEXT"),
+    ("pid", "Process ID", "_PID"),
+    ("message_id", "Message ID", "MESSAGE_ID"),
+    ("template", "Template", ""),
+)
+SEARCH_FIELD_LABELS = {key: label for key, label, _ in SEARCH_FIELDS}
+FIELD_JOURNAL_KEYS = {key: journal for key, _, journal in SEARCH_FIELDS if journal}
+FIELD_ALIASES = {
+    "process": "identifier",
+    "syslog_identifier": "identifier",
+    "systemd_unit": "unit",
+    "systemd_user_unit": "user_unit",
+    "selinux_context": "audit_context",
+    "boot_id": "boot",
+}
+MATCH_METHODS = {"contains": "Contains", "exact": "Exact"}
+
+
+def normalize_field(field: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", (field or "").strip().lower()).strip("_")
+
+
 @dataclass(frozen=True)
 class FieldPredicate:
-    """One field-and-value test shared by pattern and cross-place drill-down."""
+    """One structured search term against a captured field of a log record."""
     field: str
     value: str
     match: str = "exact"                 # exact | contains
@@ -127,6 +156,20 @@ class FieldPredicate:
     @property
     def label(self) -> str:
         return "%s: %s" % (self.field.replace("_", " ").title(), self.value)
+
+    @property
+    def case_sensitive(self) -> bool:
+        return any(char.isupper() for char in self.value)
+
+    @property
+    def journal_field(self) -> str:
+        key = normalize_field(self.field)
+        key = FIELD_ALIASES.get(key, key)
+        known = FIELD_JOURNAL_KEYS.get(key)
+        if known:
+            return known
+        raw = self.field.strip()
+        return raw if re.fullmatch(r"[A-Z][A-Z0-9_]*", raw) else ""
 
 
 @dataclass(frozen=True)
@@ -169,16 +212,41 @@ class Query:
         """Whether a record is inside this query's time and boot window."""
         return in_window(entry, self.window())
 
+    @property
+    def _active_text(self) -> str:
+        return "" if self.predicates else self.text
+
     def matches(self, *fields: object) -> bool:
-        needle = self.text.strip().lower()
+        needle = self._active_text.strip().lower()
         return not needle or any(needle in str(field or "").lower()
                                  for field in fields)
 
+    def free_text_active(self) -> bool:
+        return not self.predicates
+
     def with_text(self, value: str) -> "Query":
-        return replace(self, text=value or "")
+        return self.with_search_value(value)
 
     def with_filter(self, value: str) -> "Query":
         return replace(self, filter=value or "all")
+
+    def with_predicates(self, values: tuple[FieldPredicate, ...]) -> "Query":
+        return replace(self, predicates=tuple(values))
+
+    def with_search_value(self, value: str) -> "Query":
+        text = value or ""
+        if self.predicates:
+            active = self.predicates[0]
+            updated = (FieldPredicate(active.field, text, active.match),) + self.predicates[1:]
+            return replace(self, text=text, predicates=updated)
+        return replace(self, text=text)
+
+    def clear(self) -> "Query":
+        return Query()
+
+    @property
+    def free_text(self) -> str:
+        return self._active_text
 
     def predicate(self, field: str) -> FieldPredicate | None:
         return next((p for p in self.predicates if p.field == field), None)

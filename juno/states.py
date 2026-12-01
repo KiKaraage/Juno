@@ -10,7 +10,8 @@ import datetime
 from dataclasses import dataclass
 from typing import Callable
 
-from .model import RANGE_PRESETS, BootRange, Query
+from .model import (MATCH_METHODS, RANGE_PRESETS, SEARCH_FIELD_LABELS, BootRange,
+                    Query, normalize_field)
 
 LOG_SOURCE_NAMES = frozenset({"journalctl", "*.log files"})
 
@@ -28,6 +29,26 @@ def boot_range_label(boot: BootRange, current_boot_id: str = "") -> str:
     if boot.boot_id == current_boot_id:
         label += " · current"
     return label
+
+
+def field_label(field: str) -> str:
+    return SEARCH_FIELD_LABELS.get(normalize_field(field), field)
+
+
+def predicate_caption(query: Query) -> str:
+    parts = []
+    for predicate in query.predicates:
+        verb = MATCH_METHODS.get(predicate.match, "Contains").lower()
+        part = "%s %s: %s" % (field_label(predicate.field), verb,
+                              predicate.value or "any")
+        if getattr(predicate, "case_sensitive", False):
+            part += " (case-sensitive)"
+        parts.append(part)
+    return " \u00b7 ".join(parts)
+
+
+def case_hint() -> str:
+    return "An uppercase letter makes the value case-sensitive."
 
 
 def query_window_label(query: Query) -> str:

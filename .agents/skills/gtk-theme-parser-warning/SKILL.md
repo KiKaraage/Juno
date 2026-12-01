@@ -1,6 +1,6 @@
 ---
 name: gtk-theme-parser-warning
-description: Decide whether a Gtk-WARNING "Theme parser error: Failed to import ... custom-accent.css" is a Juno defect or an inherited host theme, and fix only the real cases. Use when a Flatpak launch prints a theme parser warning.
+description: Decide whether a Gtk theme parser warning about custom-accent.css is a Juno defect or an inherited host theme. Use when a Flatpak launch prints a theme parser warning.
 ---
 
 # A theme parser warning is not a launch failure

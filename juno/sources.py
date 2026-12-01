@@ -543,7 +543,8 @@ class Sources:
 
     def journal(self, *, after_cursor: str | None = None, unit: str | None = None,
                 user_unit: str | None = None, limit: int | None = None,
-                window: ReadWindow = DEFAULT_LOG_WINDOW) -> SourceResult:
+                window: ReadWindow = DEFAULT_LOG_WINDOW,
+                matches: tuple = ()) -> SourceResult:
         name = "journalctl"
         safe_cursor = after_cursor or ""
         invalid = bool(after_cursor and not valid_cursor(after_cursor))
@@ -561,8 +562,13 @@ class Sources:
             if unit:
                 argv.append("-u" + unit)
             if user_unit:
-                # Plain -u misses user units; match the field instead.
                 argv.append("_SYSTEMD_USER_UNIT=" + user_unit)
+            for predicate in matches:
+                jf = getattr(predicate, "journal_field", "")
+                if jf and predicate.match == "exact" and getattr(predicate, "case_sensitive", False):
+                    arg = jf + "=" + predicate.value
+                    if arg not in argv:
+                        argv.append(arg)
             # Without --reverse, -n keeps the last rows and then filters them:
             # a record outside the range could drop rows inside it and leave a
             # gap under the newest ones. Newest first matches the page order.
@@ -902,23 +908,38 @@ class Sources:
 
             def parse_blame(text: str):
                 rows = []
+                dur_pat = re.compile(r"([\d.]+)(ms|min|s|h)?")
                 for raw_line in (text or "").splitlines()[:80]:
                     line = raw_line.strip()
                     if not line:
                         continue
-                    m = re.match(r"^([\d.]+)(m?s|min|h)?\s+(\S+)", line)
-                    if not m:
+                    parts = line.split()
+                    if not parts:
                         continue
-                    secs = float(m.group(1))
-                    suffix = m.group(2) or "s"
-                    uname = m.group(3)
-                    if suffix == "ms":
-                        secs = secs / 1000.0
-                    elif suffix == "min":
-                        secs = secs * 60.0
-                    elif suffix == "h":
-                        secs = secs * 3600.0
-                    rows.append((uname, secs))
+                    unit = parts[-1]
+                    dur_tokens = parts[:-1]
+                    if not dur_tokens or unit in ("-", ""):
+                        continue
+                    total = 0.0
+                    found = False
+                    for token in dur_tokens:
+                        for amount, suf in dur_pat.findall(token):
+                            try:
+                                val = float(amount)
+                            except ValueError:
+                                continue
+                            suf = suf or "s"
+                            if suf == "ms":
+                                val /= 1000.0
+                            elif suf == "min":
+                                val *= 60.0
+                            elif suf == "h":
+                                val *= 3600.0
+                            total += val
+                            found = True
+                    if not found:
+                        continue
+                    rows.append((unit, total))
                 return rows
 
             def parse_chain(text: str):

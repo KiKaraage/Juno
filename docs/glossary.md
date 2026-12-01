@@ -160,6 +160,9 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | priority | Syslog severity from 0 (emergency) to 7 (debug). Priority 3 or lower counts as an error in Juno. |
 | `MESSAGE_ID` | A stable identifier for a message type when the emitter supplies one. Juno's primary grouping key; without it, grouping falls back to the template text and says so in details. |
 | field allow-list | The explicit `JOURNAL_FIELDS` list passed with `--output-fields=`. It bounds how much the journal returns. The `__` metadata fields (cursor, seqnum pair, timestamps) and `_BOOT_ID` ride along on every read whether listed or not, which is why they appear on records the list does not name. |
+| field predicate | One structured search term: a field, a match type (`contains` or `exact`) and a value. Predicates live in the composed `Query` as a hashable tuple (`juno/model.py`). |
+| case-sensitive hint | An uppercase letter anywhere in a predicate value. Free text stays case-insensitive; an uppercase letter is the only way to ask for a case-sensitive field match. |
+| pushdown | Emitting a `journalctl` field argument for a case-sensitive exact predicate. Contains and case-insensitive exact matches stay in the local filter over captured fields. |
 | journal tail | A bounded recent read using `-n` plus a byte budget. Juno samples the tail instead of reading a whole boot. |
 | `--after-cursor` | Reads only entries newer than a stored cursor. This is how an incremental refresh avoids rereading history. |
 | log file provider | `log_files()` reads windowed tails of `*.log` files. It is the fallback log source, read only when the journal is unreadable or when `JUNO_USE_JOURNAL=0` asks for it. |
@@ -208,7 +211,8 @@ Use a role, never a literal font size. In the current kit the roles are roughly:
 | `facts` | The fact strip used in detail pages and cards: one narrow name column sized to the strip's longest name, and values that take the remaining width; stacks name over value when narrow (`juno/widgets.py:274`). |
 | registered field | A captured journal field the detail page presents under its own name, such as PID, Sequence Number and Sequence Number ID, instead of the raw key. The captured-fields card does not repeat a registered field (`juno/pages/log_timeline.py`). |
 | leader | One leaderboard row: label, proportional track and formatted value (`juno/widgets.py:113`). |
-| query / filter | The free-text search and the per-place filter key that narrow what a place shows. |
+| query / filter | The composed filter: free text, the per-place filter key, range, boot and field predicates. One frozen object is read by the collector, the derived views and every page. |
+| "search by field" | A field predicate in the composed `Query`, chosen in the sidebar foot's options popover and named in the active-predicate caption. |
 | render key | The tuple of place, query, tier, active subpage and detail subject. With `visible_equal()` it lets Juno skip a render when nothing visible changed. |
 
 ### 6.2 Data pipeline
