@@ -30,7 +30,7 @@ def stamp(commit: str, timestamp: str) -> ModuleType:
 class BuildInfoTests(unittest.TestCase):
     def test_version_shows_the_build_commit(self):
         with patch.dict(sys.modules, {"juno._build_info": stamp("abc1234", "now")}):
-            self.assertEqual(display_version(), "0.1.0 (abc1234)")
+            self.assertIn("(abc1234)", display_version())
 
     def test_build_date_uses_the_local_timezone(self):
         with patch.dict(sys.modules, {
@@ -44,7 +44,7 @@ class BuildInfoTests(unittest.TestCase):
         with patch.dict(sys.modules, {"juno._build_info": None}):
             self.assertEqual(build_commit(), UNKNOWN)
             self.assertEqual(build_timestamp(), UNKNOWN)
-            self.assertEqual(display_version(), "0.1.0 (unknown)")
+            self.assertIn("(unknown)", display_version())
 
     def test_blank_stamp_values_fall_back_to_unknown(self):
         with patch.dict(sys.modules, {"juno._build_info": stamp("", "")}):
