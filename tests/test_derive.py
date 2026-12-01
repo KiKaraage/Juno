@@ -508,7 +508,7 @@ class MergeNetworkTests(unittest.TestCase):
 
     def test_wired_fallback_does_not_make_availability_true(self):
         merged = merge_network(Connectivity(), NetworkInfo())
-        self.assertEqual(merged.ethernet, "Wired")
+        self.assertEqual(merged.ethernet, "")
         self.assertFalse(merged.available)
 
     def test_log_values_survive_when_host_has_no_data(self):

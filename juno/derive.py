@@ -691,7 +691,7 @@ def merge_network(conn: Connectivity, net: NetworkInfo) -> Connectivity:
         result.ssid = net.ssid
     if net.access_point:
         result.access_point = net.access_point
-    result.ethernet = net.ethernet or result.ethernet or "Wired"
+    result.ethernet = net.ethernet or result.ethernet
     if net.dns:
         result.dns = list(net.dns)
     if net.tailscale:

@@ -281,7 +281,7 @@ def parse_network(replies: dict[str, str]) -> NetworkInfo:
         elif kind == "ethernet":
             wired.append((device, state))
     net.ethernet = next(("Connected · " + device for device, state in wired
-                         if state.startswith("connected")), "Wired")
+                         if state.startswith("connected")), "")
     if wifi_device:
         for line in (replies.get("wifi") or "").splitlines():
             parts = _nmcli_fields(line)

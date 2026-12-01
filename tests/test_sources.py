@@ -122,7 +122,7 @@ class NetworkSourceTests(unittest.TestCase):
         net = parse_network({"nmcli": "wlp3s0:wifi:disconnected:\n"
                                       "enp0s25:ethernet:unavailable:\n"})
         self.assertEqual(net.ssid, "disconnected")
-        self.assertEqual(net.ethernet, "Wired")
+        self.assertEqual(net.ethernet, "")
         self.assertEqual(net.dns, [])
         self.assertEqual(net.ntp, "")
 
