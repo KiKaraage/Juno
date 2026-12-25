@@ -9,6 +9,13 @@ pub enum Msg {
     SearchField(u64),
     SearchMatch(u64),
     ClearSearch,
+    OpenUnit(str, str),
+    OpenResource(str),
+    OpenEntry(str),
+    Back,
+    CopySummary,
+    CopyHealth,
+    CopyDetails,
 }
 
 pub struct State {
@@ -17,6 +24,13 @@ pub struct State {
     pub loaded: bool = false
     pub loading: bool = false
     pub query: Query = Query {}
+    pub detail_kind: str = ""
+    pub detail_name: str = ""
+    pub detail_scope: str = ""
+    pub detail_key: str = ""
+    pub pending_copy: str = ""
+    pub pending_label: str = ""
+    pub toast: str = ""
 }
 
 const PLACES: [str; 5] = ["Overview", "Units", "Logs Timeline", "Events", "Sources"]
@@ -38,6 +52,12 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
             ui.kit.button(mut v, "refresh", if s.loading { "Loading..." } else { "Refresh" }, ui.kit.ButtonStyle { kind: .Secondary, size: .Md, radius: 8.0, fill: false, disabled: s.loading }, .Dark, .Refresh)
             ui.kit.icon_button(mut v, "quit", "Quit", "xmark", .Md, .Secondary, .Dark, .Quit)
         }
+        if s.toast != "" {
+            v.text("toast", s.toast.clone(), ui.StyleId.none())
+        }
+        if s.detail_kind != "" {
+            draw_detail(s, mut v, t)
+        } else {
         ui.kit.tabs(mut v, "places", ["Overview", "Units", "Logs Timeline", "Events", "Sources"], s.place, .Underline, .Dark, |i: u64| -> Msg { .Place(i) })
         if s.place == 2 || s.place == 3 {
             draw_search(s, mut v, t)
@@ -63,12 +83,58 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         } else {
             draw_sources(s, mut v, t)
         }
+        }
     }
 }
 
 priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     match move msg {
-        .Place(i) => { s.place = i }
+        .Place(i) => {
+            s.place = i
+            s.detail_kind = ""
+            s.detail_name = ""
+            s.detail_scope = ""
+            s.detail_key = ""
+        }
+        .OpenUnit(name, scope) => {
+            s.detail_kind = "unit"
+            s.detail_name = name.clone()
+            s.detail_scope = scope.clone()
+            s.detail_key = ""
+        }
+        .OpenResource(name) => {
+            s.detail_kind = "resource"
+            s.detail_name = name.clone()
+            s.detail_scope = ""
+            s.detail_key = ""
+        }
+        .OpenEntry(key) => {
+            s.detail_kind = "entry"
+            s.detail_key = key.clone()
+            s.detail_name = ""
+            s.detail_scope = ""
+        }
+        .Back => {
+            s.detail_kind = ""
+            s.detail_name = ""
+            s.detail_scope = ""
+            s.detail_key = ""
+        }
+        .CopySummary => {
+            s.pending_copy = summary_copy_text(s.snap.clone())
+            s.pending_label = "Summary copied"
+            s.toast = "Copying..."
+        }
+        .CopyHealth => {
+            s.pending_copy = health_copy_text(s.snap.clone())
+            s.pending_label = "Health details copied"
+            s.toast = "Copying..."
+        }
+        .CopyDetails => {
+            s.pending_copy = detail_copy_text(s)
+            s.pending_label = "Details copied"
+            s.toast = "Copying..."
+        }
         .Refresh => {
             if !s.loading {
                 s.loading = true
@@ -152,6 +218,198 @@ priv fn draw_search(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
 
 
 
+priv fn detail_copy_text(s: State) -> str {
+    if s.detail_kind == "unit" {
+        let found: Option<UnitRow> = find_unit_scoped(s.snap.units, s.detail_scope, s.detail_name)
+        match found {
+            .Some(u) => {
+                let r: Option<Resource> = find_resource(s.snap.resources, u.name)
+                unit_detail_copy_text(u, r)
+            }
+            .None => s.detail_name.clone(),
+        }
+    } else if s.detail_kind == "resource" {
+        match find_resource(s.snap.resources, s.detail_name) {
+            .Some(r) => resource_copy_text(r),
+            .None => s.detail_name.clone(),
+        }
+    } else if s.detail_kind == "entry" {
+        match find_entry_by_key(s.snap.logs, s.detail_key) {
+            .Some(e) => entry_copy_text(e),
+            .None => s.detail_key.clone(),
+        }
+    } else {
+        summary_copy_text(s.snap)
+    }
+}
+
+priv fn draw_detail(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
+    if s.detail_kind == "unit" {
+        draw_unit_detail(s, mut v)
+    } else if s.detail_kind == "resource" {
+        draw_resource_detail(s, mut v)
+    } else if s.detail_kind == "entry" {
+        draw_entry_detail(s, mut v)
+    }
+}
+
+priv fn draw_detail_header(mut v: ui.View<Msg>, title_text: str, subtitle: str) {
+    v.row("detail-head", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        ui.kit.button(mut v, "detail-back", "Back", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false }, .Dark, .Back)
+        v.text("detail-title", title_text.clone(), ui.StyleId.none())
+        v.space()
+        ui.kit.button(mut v, "detail-copy", "Copy details", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, radius: 6.0, fill: false }, .Dark, .CopyDetails)
+    }
+    if subtitle != "" {
+        v.text("detail-subtitle", subtitle.clone(), ui.StyleId.none())
+    }
+}
+
+priv fn draw_facts(mut v: ui.View<Msg>, rows: Vec<(str, str)>, prefix: str) {
+    let i: u64 = 0
+    for row in rows {
+        v.text("${prefix}-${i}", "${row.0}: ${row.1}", ui.StyleId.none())
+        i += 1
+    }
+}
+
+priv fn draw_unit_detail(s: State, mut v: ui.View<Msg>) {
+    v.scroll("unit-detail-scroll", ui.Box { h: .Fill, gap: 6.0 }) { mut v =>
+        let found: Option<UnitRow> = find_unit_scoped(s.snap.units.clone(), s.detail_scope.clone(), s.detail_name.clone())
+        match found {
+            .Some(u) => {
+                let subtitle: str = if u.description != "" { u.description.clone() } else { u.active_state.clone() }
+                draw_detail_header(mut v, u.name, subtitle)
+                let res: Option<Resource> = find_resource(s.snap.resources.clone(), u.name)
+                let tone: str = if unit_failing(u) { "failed" } else if u.active_state == "active" { "active" } else { u.active_state.clone() }
+                v.text("unit-tone", tone.clone(), ui.StyleId.none())
+                ui.kit.card(mut v, "unit-facts", 12.0, 4.0, 8.0, .Dark, |mut v| {
+                    ui.kit.section_heading(mut v, "unit-facts-h", "Facts", .Dark)
+                    let rows: Vec<(str, str)> = []
+                    rows.push(("Scope", u.scope.clone()))
+                    rows.push(("Active state", u.active_state.clone()))
+                    rows.push(("Load state", u.load_state.clone()))
+                    rows.push(("Enablement", u.enabled.clone()))
+                    rows.push(("Description", u.description.clone()))
+                    rows.push(("Restarts", "${u.n_restarts}"))
+                    rows.push(("Status errno", "${u.status_errno}"))
+                    match res.clone() {
+                        .Some(r) => {
+                            rows.push(("Slice", r.slice.clone()))
+                            rows.push(("CPU total", format_ns(r.cpu_total_ns)))
+                            rows.push(("Memory current", format_bytes(r.memory_current)))
+                            rows.push(("Memory peak", format_bytes(r.memory_peak)))
+                            rows.push(("IO read", format_bytes(r.io_read_bytes)))
+                            rows.push(("Tasks", "${r.tasks}"))
+                        }
+                        .None => {}
+                    }
+                    draw_facts(mut v, rows, "unit-fact")
+                })
+                let entries: Vec<LogEntry> = unit_log_entries(s.snap.logs.clone(), u.name)
+                if entries.len() > 0 {
+                    ui.kit.card(mut v, "unit-logs", 12.0, 4.0, 8.0, .Dark, |mut v| {
+                        ui.kit.section_heading(mut v, "unit-logs-h", "Logs (${entries.len()})", .Dark)
+                        let shown: u64 = 0
+                        for e in entries.clone() {
+                            if shown >= 20 { break }
+                            let who: str = if e.unit != "" { e.unit.clone() } else { e.identifier.clone() }
+                            v.text("unit-log-${shown}", "${entry_level(e.priority)} ${who}: ${e.message}", ui.StyleId.none())
+                            shown += 1
+                        }
+                        if entries.len() > shown {
+                            v.text("unit-logs-more", "+${entries.len() - shown} more", ui.StyleId.none())
+                        }
+                    })
+                } else {
+                    v.text("unit-logs-empty", "No log records matched this unit in the current read window.", ui.StyleId.none())
+                }
+            }
+            .None => {
+                draw_detail_header(mut v, s.detail_name.clone(), "")
+                v.text("unit-missing", "No longer present in this snapshot.", ui.StyleId.none())
+            }
+        }
+    }
+}
+
+priv fn draw_resource_detail(s: State, mut v: ui.View<Msg>) {
+    v.scroll("resource-detail-scroll", ui.Box { h: .Fill, gap: 6.0 }) { mut v =>
+        match find_resource(s.snap.resources.clone(), s.detail_name.clone()) {
+            .Some(r) => {
+                draw_detail_header(mut v, r.unit, r.slice)
+                let unit_row: Option<UnitRow> = find_unit(s.snap.units.clone(), r.unit)
+                ui.kit.card(mut v, "resource-facts", 12.0, 4.0, 8.0, .Dark, |mut v| {
+                    ui.kit.section_heading(mut v, "resource-facts-h", "Facts", .Dark)
+                    let rows: Vec<(str, str)> = []
+                    rows.push(("Slice", r.slice.clone()))
+                    rows.push(("CPU total", format_ns(r.cpu_total_ns)))
+                    rows.push(("CPU user", format_ns(r.cpu_user_ns)))
+                    rows.push(("CPU system", format_ns(r.cpu_system_ns)))
+                    rows.push(("Memory current", format_bytes(r.memory_current)))
+                    rows.push(("Memory peak", format_bytes(r.memory_peak)))
+                    rows.push(("IO read", format_bytes(r.io_read_bytes)))
+                    rows.push(("IO read ops", "${r.io_read_ops}"))
+                    rows.push(("Tasks", "${r.tasks}"))
+                    match unit_row.clone() {
+                        .Some(u) => {
+                            rows.push(("State", u.active_state.clone()))
+                            rows.push(("Restarts", "${u.n_restarts}"))
+                        }
+                        .None => {}
+                    }
+                    draw_facts(mut v, rows, "resource-fact")
+                })
+                match unit_row {
+                    .Some(u) => {
+                        ui.kit.button(mut v, "resource-open-unit", "Open unit details", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, radius: 6.0, fill: false }, .Dark, .OpenUnit(u.name.clone(), u.scope.clone()))
+                    }
+                    .None => {}
+                }
+            }
+            .None => {
+                draw_detail_header(mut v, s.detail_name.clone(), "")
+                v.text("resource-missing", "No longer present in this snapshot.", ui.StyleId.none())
+            }
+        }
+    }
+}
+
+priv fn draw_entry_detail(s: State, mut v: ui.View<Msg>) {
+    v.scroll("entry-detail-scroll", ui.Box { h: .Fill, gap: 6.0 }) { mut v =>
+        match find_entry_by_key(s.snap.logs.clone(), s.detail_key.clone()) {
+            .Some(e) => {
+                let who: str = if e.unit != "" { e.unit.clone() } else if e.user_unit != "" { e.user_unit.clone() } else { e.identifier.clone() }
+                let subtitle: str = "${format_full_time(e.t_us)} - ${entry_level(e.priority)}"
+                draw_detail_header(mut v, who, subtitle)
+                ui.kit.card(mut v, "entry-message", 12.0, 4.0, 8.0, .Dark, |mut v| {
+                    ui.kit.section_heading(mut v, "entry-message-h", "Message", .Dark)
+                    v.text("entry-msg", e.message.clone(), ui.StyleId.none())
+                })
+                ui.kit.card(mut v, "entry-facts", 12.0, 4.0, 8.0, .Dark, |mut v| {
+                    ui.kit.section_heading(mut v, "entry-facts-h", "Facts", .Dark)
+                    draw_facts(mut v, entry_detail_facts(e.clone()), "entry-fact")
+                })
+                ui.kit.card(mut v, "entry-raw", 12.0, 4.0, 8.0, .Dark, |mut v| {
+                    ui.kit.section_heading(mut v, "entry-raw-h", "Raw record", .Dark)
+                    v.text("entry-raw-t", entry_copy_text(e.clone()), ui.StyleId.none())
+                })
+                if e.unit != "" || e.user_unit != "" {
+                    let unit_name: str = if e.sys_unit != "" { e.sys_unit.clone() } else { e.unit.clone() }
+                    let scope: str = if e.user_unit != "" && e.sys_unit == "" { "user" } else { "system" }
+                    if unit_name != "" {
+                        ui.kit.button(mut v, "entry-open-unit", "Open unit details", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, radius: 6.0, fill: false }, .Dark, .OpenUnit(unit_name.clone(), scope.clone()))
+                    }
+                }
+            }
+            .None => {
+                draw_detail_header(mut v, "Log entry", "")
+                v.text("entry-missing", "This record is no longer in the read window.", ui.StyleId.none())
+            }
+        }
+    }
+}
+
 priv fn badge_tone(level: str) -> ui.kit.BadgeTone {
     if level == "bad" { .Danger } else if level == "warn" { .Warn } else if level == "good" { .Ok } else { .Neutral }
 }
@@ -188,6 +446,8 @@ priv fn draw_overview(s: State, mut v: ui.View<Msg>, t: ui.Theme) {
             v.space()
             v.text("mode", snap.mode.clone(), ui.StyleId.none())
         }
+        ui.kit.button(mut v, "copy-summary", "Copy summary", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false }, .Dark, .CopySummary)
+        ui.kit.button(mut v, "copy-health", "Copy health details", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false }, .Dark, .CopyHealth)
         if h.system_state != "" { v.text("state", "System state: ${h.system_state}", ui.StyleId.none()) }
         v.text("counts", "${h.units_active} active - ${h.units_inactive} inactive - ${h.units_failed} failed (${h.units_total} total)", ui.StyleId.none())
         for r in health_reasons(h.clone()) {
@@ -239,7 +499,38 @@ priv fn draw_overview(s: State, mut v: ui.View<Msg>, t: ui.Theme) {
             }
         })
     }
+    draw_leaderboards(s, mut v)
     let _t: ui.Theme = t
+}
+
+priv fn draw_leaderboards(s: State, mut v: ui.View<Msg>) {
+    if s.snap.resources.len() == 0 { return }
+    let kind: u64 = 0
+    for k in 0..4 {
+        let top: Vec<Resource> = resource_top(s.snap.resources, k, 5)
+        if top.len() == 0 { continue }
+        let title_text: str = resource_metric_label(k)
+        ui.kit.card(mut v, "leader-${k}", 16.0, 4.0, 12.0, .Dark, |mut v| {
+            ui.kit.section_heading(mut v, "leader-h-${k}", title_text.clone(), .Dark)
+            let shown: u64 = 0
+            for r in top.clone() {
+                let value: u64 = resource_metric(r, k)
+                let label: str = if k == 0 { format_ns(value) } else if k == 3 { "${value}" } else { format_bytes(value) }
+                let line: str = if r.slice != "" { "${r.unit} (${r.slice}) - ${label}" } else { "${r.unit} - ${label}" }
+                v.row_ix(shown, ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                    v.text("leader-${k}-${shown}", line.clone(), ui.StyleId.none())
+                    v.space()
+                    ui.kit.button(mut v, "leader-open-${k}-${shown}", "Details", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false }, .Dark, .OpenResource(r.unit.clone()))
+                }
+                shown += 1
+            }
+            if s.snap.resources.len() > top.len() {
+                v.text("leader-more-${k}", "+${s.snap.resources.len() - top.len()} more", ui.StyleId.none())
+            }
+        })
+        kind = k + 1
+    }
+    let _keep: u64 = kind
 }
 
 priv fn draw_chain(mut v: ui.View<Msg>, rows: Vec<ChainRow>, prefix: str, cap: u64) {
@@ -283,6 +574,8 @@ priv fn var_shown_units(mut v: ui.View<Msg>, units: Vec<UnitRow>, _start: u64) {
             if unit_failing(u.clone()) {
                 ui.kit.badge(mut v, "fb-${shown}", "failed", .Danger, .Dark)
             }
+            v.space()
+            ui.kit.button(mut v, "u-open-${shown}", "Details", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false }, .Dark, .OpenUnit(u.name.clone(), u.scope.clone()))
         }
         shown += 1
     }
@@ -304,7 +597,12 @@ priv fn draw_logs(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
                 if shown >= 150 { break }
                 let who: str = if e.unit != "" { e.unit.clone() } else { e.identifier.clone() }
                 let line: str = "${entry_level(e.priority)} ${who}: ${e.message}"
-                v.text("log-${shown}", line.clone(), ui.StyleId.none())
+                let key: str = entry_key(e)
+                v.row_ix(shown, ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                    v.text("log-${shown}", line.clone(), ui.StyleId.none())
+                    v.space()
+                    ui.kit.button(mut v, "log-open-${shown}", "Details", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false }, .Dark, .OpenEntry(key.clone()))
+                }
                 shown += 1
             }
             if snap.logs.len() > shown {
@@ -332,7 +630,12 @@ priv fn draw_events(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
             if e.priority <= 4 {
                 let who: str = if e.unit != "" { e.unit.clone() } else { e.identifier.clone() }
                 let line: str = "${entry_level(e.priority)} ${who}: ${e.message}"
-                v.text("ev-${shown}", line.clone(), ui.StyleId.none())
+                let key: str = entry_key(e)
+                v.row_ix(shown, ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                    v.text("ev-${shown}", line.clone(), ui.StyleId.none())
+                    v.space()
+                    ui.kit.button(mut v, "ev-open-${shown}", "Details", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false }, .Dark, .OpenEntry(key.clone()))
+                }
                 shown += 1
             }
         }
@@ -357,10 +660,36 @@ priv fn draw_sources(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
     }
 }
 
+priv fn shell_decl(_s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    ui.app.Shell.window(mut sh, ui.app.MAIN, "Juno", 920.0, 640.0)
+}
+
+priv fn draw_main(_id: ui.app.Main, s: State, mut v: ui.View<Msg>) {
+    draw(s, mut v)
+}
+
 pub fn main() -> u8 needs { std.os.Libc } {
     provide { ui.WindowHost, std.sys.SystemProcess, std.sys.SystemFs, std.sys.SystemEnv, std.os.Libc, std.sys.Clock.Live } {
         let snap: Snapshot = collect()
         let st: State = State { snap: snap.clone(), loaded: snap.sources.len() > 0 }
-        ui.app.run("Juno", 920.0, 640.0, st, draw, on)
+        let r: ui.app.Runner<ui.app.Main, Msg> = ui.app.Runner.open()
+        defer r.close()
+        let opened: bool = false
+        while ui.app.Runner.next(mut r, mut st, shell_decl, draw_main, on) {
+            if !opened {
+                if !ui.app.Runner.is_open(r, ui.app.MAIN) { return 2u8 }
+                opened = true
+            }
+            if st.pending_copy != "" {
+                let text: str = st.pending_copy.clone()
+                let label: str = st.pending_label.clone()
+                st.pending_copy = ""
+                st.pending_label = ""
+                let handle: u64 = ui.app.Runner.window_handle(r, ui.app.MAIN)
+                let ok: bool = ui.engine.host_clipboard_write(handle, text)
+                st.toast = if ok { label } else { "Copy failed" }
+            }
+        }
+        0u8
     }
 }

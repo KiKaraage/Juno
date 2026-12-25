@@ -5,8 +5,9 @@ verification command passes in this document. Replace this file instead
 of accumulating handoff notes.
 
 Branch: `blood-port`. Goal: a native Blood binary that shows Juno's
-important items correctly with Blood's `pkg/ui` kit. No Flatpak, no
-search, no clipboard in this pass.
+important items correctly with Blood's `pkg/ui` kit. No Flatpak in
+this pass. Search, clipboard, cgroup leaderboards and detail pages
+landed in later passes (see Deferred).
 
 Terms follow `docs/glossary.md`: a **place** is a top-level destination
 (Overview, Logs Timeline, Events, Logs Analysis, Hardware, Units, Apps,
@@ -32,9 +33,9 @@ places in scope (first pass), all drawn with `ui.kit` (`tabs`, `card`,
 
 places out of scope (filtered out, not stubs): Logs Analysis (patterns,
 templates, template grouping), Hardware (boot scan, device tokens),
-Apps (flatpak/desktop footprints), Help, search, clipboard, detail
-pages, drill-down, export, persistent cache, polling timers beyond
-manual Refresh.
+Apps (flatpak/desktop footprints), Help, export, persistent cache,
+polling timers beyond manual Refresh. Search, clipboard, detail
+pages and drill-down landed in later passes (see Deferred).
 
 ## Data model
 
@@ -45,10 +46,10 @@ manual Refresh.
 
 ## Build and verify
 
-- [x] `blood test --engine vm juno-blood/` passes (20 tests: health
+- [x] `blood test --engine vm juno-blood/` passes (30 tests: health
   derive/reasons, journal/unit/enablement/blame/boot-timestamp
   parsers, traceback folding, field predicates, free text, pushdown,
-  critical-chain parsing).
+  critical-chain parsing, cgroup parsers, copy texts, formatting).
 - [x] `blood check juno-blood/` passes.
 - [x] `blood lint juno-blood/` passes (0 findings: needless clones
   removed, `muted` dropped, `entry_is_error` wired into `entry_level`,
@@ -64,12 +65,19 @@ manual Refresh.
   text, field picker, Contains/Exact match, Clear; case-insensitive
   unless the value carries uppercase; pushdown emits
   `FIELD=value` only for case-sensitive exact predicates.
-- [ ] Clipboard text write: host write exists in vendored `ui`
-  (`host_clipboard_write`, Wayland/X11 backends) but `ui.app.run`
-  exposes no `Cmds` effect or host handle to app code. Hypotheses
-  and approaches drafted in `docs/blood-clipboard-approaches.md`;
-  `wl-clipboard` (`wl-copy`) is now installed on this host, no copy
-  measured yet.
+- [x] Clipboard text write via Approach B (`Runner.next` loop):
+  `juno/main.blood` replaces `ui.app.run` with `Runner.open` +
+  `Runner.next`; `on` sets `pending_copy`/`pending_label`, the loop
+  body after `next` returns calls
+  `ui.engine.host_clipboard_write(handle, text)` and sets the toast
+  only on a `true` result ("Copy failed" otherwise). Copy summary
+  and Copy health details on Overview, Copy details on detail
+  pages. Verified: `blood check/lint/test` and native build pass,
+  GUI smoke stays alive under `timeout 8` (exit 124). Not measured
+  from this shell: the compositor lacks `wlr-screencopy` (`grim`
+  refused) and `wl-paste` blocks on read, so the write-then-read
+  round-trip through `wl-paste` could not be completed here; the
+  `host_clipboard_write` bool is the in-process evidence.
 - [ ] App icons from the freedesktop icon theme: blocked upstream,
   Linux `UI_CAP_ICONS` stays unset and `blood_ui_evict_icon` is a
   stub in vendored `ui` (`vendor/ui/linux/shell_linux.c`), so theme
@@ -78,8 +86,16 @@ manual Refresh.
 - [x] `systemd-analyze blame` / critical-chain boot analysis: system
   and user blame plus critical chains parsed and shown in Overview
   Boot performance; Sources reports the combined analyze status.
-- [ ] cgroup resource leaderboards.
-- [ ] Detail pages and cross-place drill-down.
+- [x] cgroup resource leaderboards: `collect_cgroups` walks
+  `/sys/fs/cgroup` (cpu.stat, memory.current/peak, io.stat,
+  cgroup.procs), `Resource` rows merge into the snapshot,
+  `resource_top` ranks CPU since boot, Memory, IO read and Tasks;
+  Overview shows the top 5 per metric with a Details button.
+  Sources reports `cgroupfs` with the object count.
+- [x] Detail pages and cross-place drill-down: one in-place detail
+  view (`detail_kind` unit/resource/entry) with Back and Copy
+  details; unit rows, leaderboard rows and log rows open it,
+  resource and entry details link onward to the unit detail page.
 
 ## Host setup (Debian trixie)
 

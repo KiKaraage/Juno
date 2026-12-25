@@ -240,6 +240,115 @@ pub fn parse_boot_timestamps(text: str) -> BootInfo {
     b
 }
 
+pub fn parse_cpu_stat(text: str) -> (u64, u64, u64) {
+    let total: u64 = 0
+    let user: u64 = 0
+    let system: u64 = 0
+    for line in text.lines() {
+        let parts: Vec<str> = line.trim().split(" ")
+        if parts.len() < 2 { continue }
+        let v: u64 = try { std.num.parse_u64(parts[1].clone())? } catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
+        match parts[0].clone() {
+            "usage_usec" => { total = v * 1000 }
+            "user_usec" => { user = v * 1000 }
+            "system_usec" => { system = v * 1000 }
+            _ => {}
+        }
+    }
+    (total, user, system)
+}
+
+pub fn parse_io_stat(text: str) -> (u64, u64) {
+    let read_bytes: u64 = 0
+    let read_ops: u64 = 0
+    for line in text.lines() {
+        for tok in line.split(" ") {
+            if tok.starts_with("rbytes=") {
+                let v: u64 = try { std.num.parse_u64(tok[7..tok.len].clone())? } catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
+                read_bytes += v
+            } else if tok.starts_with("rios=") {
+                let v2: u64 = try { std.num.parse_u64(tok[5..tok.len].clone())? } catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
+                read_ops += v2
+            }
+        }
+    }
+    (read_bytes, read_ops)
+}
+
+pub fn parse_int_text(text: str) -> u64 {
+    let t: str = text.trim()
+    if t == "max" || t == "" { return 0 }
+    try { std.num.parse_u64(t)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+}
+
+pub fn count_procs(text: str) -> u64 {
+    let n: u64 = 0
+    for _w in text.split(" ") {
+        n += 1
+    }
+    let lines: u64 = 0
+    for line in text.lines() {
+        if line.trim() != "" { lines += 1 }
+    }
+    lines
+}
+
+priv fn read_text_or_empty(path: str) -> str needs { std.sys.Fs } {
+    match try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return "", std.Malformed { .. } => return "" } {
+        value => value,
+    }
+}
+
+priv fn read_dir_names(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => return out }
+    for e in entries.clone() {
+        if e.kind == std.sys.FileKind.Dir {
+            out.push(e.name.clone())
+        }
+    }
+    out
+}
+
+pub fn collect_cgroups(root: str) -> Vec<Resource> needs { std.sys.Fs } {
+    let out: Vec<Resource> = []
+    let present: bool = try { std.sys.Fs.exists(root)? } catch { std.sys.IoError { .. } => false }
+    if !present { return out }
+    let top: Vec<str> = read_dir_names(root)
+    for name in top.clone() {
+        let path: str = "${root}/${name}"
+        collect_cgroup_dir(path, name, "", mut out)
+    }
+    out
+}
+
+priv fn collect_cgroup_dir(path: str, leaf: str, slice_name: str, mut out: Vec<Resource>) needs { std.sys.Fs } {
+    let cpu_text: str = read_text_or_empty("${path}/cpu.stat")
+    let mem_cur_text: str = read_text_or_empty("${path}/memory.current")
+    if cpu_text != "" || mem_cur_text != "" {
+        let (cpu_total, cpu_user, cpu_system): (u64, u64, u64) = parse_cpu_stat(cpu_text)
+        let (io_bytes, io_ops): (u64, u64) = parse_io_stat(read_text_or_empty("${path}/io.stat"))
+        let procs_text: str = read_text_or_empty("${path}/cgroup.procs")
+        let unit: str = decode_unit(leaf)
+        out.push(Resource {
+            unit: unit.clone(),
+            slice: slice_name.clone(),
+            cpu_total_ns: cpu_total,
+            cpu_user_ns: cpu_user,
+            cpu_system_ns: cpu_system,
+            memory_current: parse_int_text(mem_cur_text),
+            memory_peak: parse_int_text(read_text_or_empty("${path}/memory.peak")),
+            io_read_bytes: io_bytes,
+            io_read_ops: io_ops,
+            tasks: count_procs(procs_text),
+        })
+    }
+    let child_slice: str = if slice_name != "" { slice_name.clone() } else { leaf.clone() }
+    for child in read_dir_names(path) {
+        collect_cgroup_dir("${path}/${child.clone()}", child, child_slice, mut out)
+    }
+}
+
 pub fn collect() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     collect_with_query(Query {})
 }
@@ -357,6 +466,14 @@ pub fn collect_with_query(q: Query) -> Snapshot needs { std.sys.Process, std.sys
     health.failed_unit_names = failed_names
     if failed > 0 { health.level = "bad"; health.label = "Degraded" }
 
+    let resources: Vec<Resource> = collect_cgroups("/sys/fs/cgroup")
+    statuses.push(SourceStatus {
+        name: "cgroupfs",
+        ok: resources.len() > 0,
+        detail: if resources.len() > 0 { "${resources.len()} cgroup objects" } else { "unavailable" },
+        count: resources.len(),
+    })
+
     sort_units(mut units)
 
     let boot_id: str = ""
@@ -391,6 +508,7 @@ pub fn collect_with_query(q: Query) -> Snapshot needs { std.sys.Process, std.sys
         identity,
         health,
         units,
+        resources,
         logs: raw_logs,
         boot,
         sources: statuses,

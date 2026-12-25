@@ -88,6 +88,60 @@ test "pushdown only for case-sensitive exact" {
     assert pushdown_args(q3).len() == 0
 }
 
+test "format full time renders utc civil date" {
+    assert format_full_time(1700000000000000) == "2023-11-14 22:13:20.000000"
+    assert format_full_time(0) == "-"
+}
+
+test "decode unit unescapes systemd escapes" {
+    assert decode_unit("foo\\x2dbar.service") == "foo-bar.service"
+    assert decode_unit("plain.service") == "plain.service"
+}
+
+test "format bytes and ns use compact units" {
+    assert format_bytes(512) == "512 B"
+    assert format_bytes(2048) == "2.0 KiB"
+    assert format_ns(0) == "0 ms"
+    assert format_ns(1500000000) == "1.5 s"
+}
+
+test "resource top ranks by metric" {
+    let a: Resource = Resource { unit: "a.service", cpu_total_ns: 10, memory_current: 100 }
+    let b: Resource = Resource { unit: "b.service", cpu_total_ns: 50, memory_current: 20 }
+    let c: Resource = Resource { unit: "c.service", cpu_total_ns: 30, memory_current: 300 }
+    let top_cpu: Vec<Resource> = resource_top([a, b, c], 0, 2)
+    assert top_cpu.len() == 2
+    assert top_cpu[0].unit == "b.service"
+    let top_mem: Vec<Resource> = resource_top(top_cpu, 1, 1)
+    assert top_mem[0].unit == "c.service"
+}
+
+test "copy texts carry summary health and entry bodies" {
+    let snap: Snapshot = Snapshot {
+        health: Health { label: "Healthy", system_state: "running", units_total: 12, units_failed: 0, restarts: 0 },
+        identity: Identity { hostname: "testhost" },
+    }
+    assert summary_copy_text(snap.clone()) == "testhost - Healthy: 12 units, 0 failed, 0 restarts"
+    assert health_copy_text(snap.clone()).starts_with("Health: Healthy")
+    let e: LogEntry = LogEntry { t_us: 1700000000000000, unit: "x.service", priority: 3, message: "boom", boot_id: "b1", cursor: "c1", pid: "42" }
+    let text: str = entry_copy_text(e)
+    assert text.contains("Level: ERROR")
+    assert text.contains("boom")
+    assert entry_key(e) == "cursor:c1"
+}
+
+test "unit lookup prefers system scope" {
+    let rows: Vec<UnitRow> = [
+        UnitRow { name: "a.service", scope: "user", active_state: "active" },
+        UnitRow { name: "a.service", scope: "system", active_state: "failed" },
+    ]
+    let found: Option<UnitRow> = find_unit(rows, "a.service")
+    assert found.is_some()
+    assert found.unwrap_or(UnitRow {}).scope == "system"
+    let scoped: Option<UnitRow> = find_unit_scoped(rows, "user", "a.service")
+    assert scoped.unwrap_or(UnitRow {}).active_state == "active"
+}
+
 test "field values prefer captured journal fields" {
     let e: LogEntry = LogEntry { t_us: 1, unit: "kernel", sys_unit: "sshd.service", identifier: "sshd", comm: "sshd", message_id: "abc" }
     assert field_values(e, "unit")[0] == "sshd.service"

@@ -352,6 +352,382 @@ pub struct BootInfo {
     pub user_critical_chain: Vec<ChainRow> = []
 }
 
+pub struct Resource {
+    pub unit: str = ""
+    pub slice: str = ""
+    pub cpu_total_ns: u64 = 0
+    pub cpu_user_ns: u64 = 0
+    pub cpu_system_ns: u64 = 0
+    pub memory_current: u64 = 0
+    pub memory_peak: u64 = 0
+    pub io_read_bytes: u64 = 0
+    pub io_read_ops: u64 = 0
+    pub tasks: u64 = 0
+}
+
+pub fn decode_unit(name: str) -> str {
+    let bytes: Vec<u8> = []
+    let i: u64 = 0
+    while i < name.len() {
+        if i + 4 <= name.len() && name[i..i + 2] == "\\x" {
+            let hi: u64 = hex_digit(name.byte(i + 2))
+            let lo: u64 = hex_digit(name.byte(i + 3))
+            if hi < 16 && lo < 16 {
+                bytes.push((hi * 16 + lo).to_u8())
+                i += 4
+                continue
+            }
+        }
+        bytes.push(name.byte(i))
+        i += 1
+    }
+    std.text.from_utf8_lossy(bytes)
+}
+
+priv fn hex_digit(b: u8) -> u64 {
+    let n: u64 = b.to_u64()
+    if n >= 97 && n <= 102 {
+        n - 87
+    } else if n >= 65 && n <= 70 {
+        n - 55
+    } else if n >= 48 && n <= 57 {
+        n - 48
+    } else {
+        99
+    }
+}
+
+pub fn format_bytes(value: u64) -> str {
+    let units: [str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"]
+    let num: f64 = value.to_f64()
+    let i: u64 = 0
+    for unit in units {
+        if num < 1024.0 || unit == "TiB" {
+            if unit == "B" {
+                return "${num.to_u64()} B"
+            }
+            return "${num} ${unit}"
+        }
+        num = num / 1024.0
+        i += 1
+    }
+    "0 B"
+}
+
+pub fn format_ns(value: u64) -> str {
+    let seconds: f64 = value.to_f64() / 1000000000.0
+    if seconds < 1.0 {
+        return "${(seconds * 1000.0).to_u64()} ms"
+    }
+    if seconds < 60.0 {
+        return "${seconds} s"
+    }
+    if seconds < 3600.0 {
+        let mins: u64 = (seconds / 60.0).to_u64()
+        let rest: u64 = (seconds - mins.to_f64() * 60.0).to_u64()
+        return "${mins}:${rest}"
+    }
+    let hours: u64 = (seconds / 3600.0).to_u64()
+    let mins2: u64 = ((seconds - hours.to_f64() * 3600.0) / 60.0).to_u64()
+    "${hours}h ${mins2}min"
+}
+
+pub fn resource_metric(r: Resource, kind: u64) -> u64 {
+    if kind == 0 {
+        r.cpu_total_ns
+    } else if kind == 1 {
+        r.memory_current
+    } else if kind == 2 {
+        r.io_read_bytes
+    } else {
+        r.tasks
+    }
+}
+
+pub fn resource_metric_label(kind: u64) -> str {
+    if kind == 0 {
+        "CPU since boot"
+    } else if kind == 1 {
+        "Memory"
+    } else if kind == 2 {
+        "IO read"
+    } else {
+        "Tasks"
+    }
+}
+
+pub fn resource_top(rows: Vec<Resource>, kind: u64, cap: u64) -> Vec<Resource> {
+    let sorted: Vec<Resource> = rows.clone()
+    let n: u64 = sorted.len()
+    for idx in 1..n {
+        let i: u64 = idx
+        let key: Resource = sorted[i].clone()
+        let j: u64 = i
+        while j > 0 && resource_metric(sorted[j - 1].clone(), kind) < resource_metric(key, kind) {
+            let prev: Resource = sorted[j - 1].clone()
+            sorted[j] = prev
+            j -= 1
+        }
+        sorted[j] = key.clone()
+    }
+    let out: Vec<Resource> = []
+    let shown: u64 = 0
+    for r in sorted {
+        if shown >= cap { break }
+        out.push(r.clone())
+        shown += 1
+    }
+    out
+}
+
+pub fn summary_copy_text(snap: Snapshot) -> str {
+    let host: str = if snap.identity.hostname != "" { snap.identity.hostname.clone() } else { "Juno" }
+    "${host} - ${snap.health.label}: ${snap.health.units_total} units, ${snap.health.units_failed} failed, ${snap.health.restarts} restarts"
+}
+
+pub fn health_copy_text(snap: Snapshot) -> str {
+    let out: str = "Health: ${snap.health.label}"
+    if snap.health.system_state != "" {
+        out.push("\nSystem state: ${snap.health.system_state}")
+    }
+    for r in health_reasons(snap.health) {
+        out.push("\n${r}")
+    }
+    for name in snap.health.failed_unit_names {
+        out.push("\n${name}: ${failure_detail(name, snap)}")
+    }
+    out
+}
+
+pub fn failure_detail(name: str, snap: Snapshot) -> str {
+    let unit: Option<UnitRow> = find_unit(snap.units, name)
+    let found: UnitRow = match unit {
+        .Some(u) => u,
+        .None => return "No unit record in this snapshot.",
+    }
+    let out: str = ""
+    if found.description != "" {
+        out.push(found.description)
+    }
+    if found.active_state != "" {
+        if out != "" { out.push(" - ") }
+        out.push(found.active_state)
+    }
+    if found.status_errno != 0 {
+        if out != "" { out.push(" - ") }
+        out.push("errno ${found.status_errno}")
+    }
+    let latest: Option<LogEntry> = latest_error_for_unit(snap.logs, name)
+    match latest {
+        .Some(e) => {
+            let msg: str = collapse_ws(e.message)
+            let shown: str = if msg.len() > 120 {
+                "${msg[0..117]}..."
+            } else {
+                msg.clone()
+            }
+            if out != "" { out.push(" - ") }
+            out.push(shown)
+        }
+        .None => {}
+    }
+    if out == "" { "No unit record in this snapshot." } else { out }
+}
+
+pub fn find_unit(units: Vec<UnitRow>, name: str) -> Option<UnitRow> {
+    for u in units {
+        if u.name == name && u.scope == "system" { return .Some(u.clone()) }
+    }
+    for u in units.clone() {
+        if u.name == name { return .Some(u.clone()) }
+    }
+    .None
+}
+
+pub fn find_unit_scoped(units: Vec<UnitRow>, scope: str, name: str) -> Option<UnitRow> {
+    for u in units {
+        if u.name == name && u.scope == scope { return .Some(u.clone()) }
+    }
+    .None
+}
+
+pub fn find_resource(rows: Vec<Resource>, unit: str) -> Option<Resource> {
+    for r in rows {
+        if r.unit == unit { return .Some(r.clone()) }
+    }
+    .None
+}
+
+pub fn latest_error_for_unit(logs: Vec<LogEntry>, name: str) -> Option<LogEntry> {
+    let best: Option<LogEntry> = .None
+    for e in logs {
+        if !entry_is_error(e.priority) { continue }
+        if e.unit != name && e.sys_unit != name { continue }
+        match best {
+            .Some(b) => {
+                if e.t_us >= b.t_us { best = .Some(e.clone()) }
+            }
+            .None => { best = .Some(e.clone()) }
+        }
+    }
+    best
+}
+
+pub fn unit_log_entries(logs: Vec<LogEntry>, name: str) -> Vec<LogEntry> {
+    let needle: str = lower(name)
+    let out: Vec<LogEntry> = []
+    for e in logs {
+        if lower(e.unit).contains(needle) || lower(e.user_unit).contains(needle) || lower(e.identifier).contains(needle) {
+            out.push(e.clone())
+        }
+    }
+    out
+}
+
+pub fn entry_copy_text(e: LogEntry) -> str {
+    let out: str = "Time: ${format_full_time(e.t_us)}\nLevel: ${entry_level(e.priority)}"
+    if e.unit != "" { out.push("\nUnit: ${e.unit}") }
+    if e.user_unit != "" { out.push("\nUser unit: ${e.user_unit}") }
+    if e.identifier != "" { out.push("\nIdentifier: ${e.identifier}") }
+    if e.boot_id != "" { out.push("\nBoot ID: ${e.boot_id}") }
+    if e.cursor != "" { out.push("\nCursor: ${e.cursor}") }
+    if e.pid != "" { out.push("\n_PID: ${e.pid}") }
+    if e.comm != "" { out.push("\n_COMM: ${e.comm}") }
+    if e.message_id != "" { out.push("\nMESSAGE_ID: ${e.message_id}") }
+    out.push("\n\n${e.message}")
+    out
+}
+
+pub fn entry_key(e: LogEntry) -> str {
+    if e.cursor != "" {
+        "cursor:${e.cursor}"
+    } else {
+        "record:${e.boot_id}:${e.t_us}:${e.identifier}:${e.pid}:${e.message}"
+    }
+}
+
+pub fn find_entry_by_key(logs: Vec<LogEntry>, key: str) -> Option<LogEntry> {
+    for e in logs {
+        if entry_key(e) == key { return .Some(e.clone()) }
+    }
+    .None
+}
+
+pub fn entry_detail_facts(e: LogEntry) -> Vec<(str, str)> {
+    let rows: Vec<(str, str)> = []
+    rows.push(("Time", format_full_time(e.t_us)))
+    rows.push(("Level", entry_level(e.priority)))
+    rows.push(("Unit", e.unit.clone()))
+    rows.push(("User unit", e.user_unit.clone()))
+    rows.push(("Identifier", e.identifier.clone()))
+    if e.pid != "" { rows.push(("PID", e.pid.clone())) }
+    rows.push(("Boot ID", e.boot_id.clone()))
+    rows.push(("Cursor", e.cursor.clone()))
+    if e.has_seqnum { rows.push(("Sequence Number", "${e.seqnum}")) }
+    rows
+}
+
+pub fn unit_detail_copy_text(u: UnitRow, r: Option<Resource>) -> str {
+    let out: str = "${u.name}"
+    if u.description != "" { out.push("\n${u.description}") }
+    out.push("\nScope: ${u.scope}")
+    out.push("\nActive state: ${u.active_state}")
+    out.push("\nLoad state: ${u.load_state}")
+    out.push("\nEnablement: ${u.enabled}")
+    out.push("\nRestarts: ${u.n_restarts}")
+    out.push("\nStatus errno: ${u.status_errno}")
+    match r {
+        .Some(res) => {
+            out.push("\nSlice: ${res.slice}")
+            out.push("\nCPU total: ${format_ns(res.cpu_total_ns)}")
+            out.push("\nMemory current: ${format_bytes(res.memory_current)}")
+            out.push("\nMemory peak: ${format_bytes(res.memory_peak)}")
+            out.push("\nIO read: ${format_bytes(res.io_read_bytes)}")
+            out.push("\nTasks: ${res.tasks}")
+        }
+        .None => {}
+    }
+    out
+}
+
+pub fn resource_copy_text(r: Resource) -> str {
+    "Unit: ${r.unit}\nSlice: ${r.slice}\nCPU total: ${format_ns(r.cpu_total_ns)}\nCPU user: ${format_ns(r.cpu_user_ns)}\nCPU system: ${format_ns(r.cpu_system_ns)}\nMemory current: ${format_bytes(r.memory_current)}\nMemory peak: ${format_bytes(r.memory_peak)}\nIO read: ${format_bytes(r.io_read_bytes)}\nIO read ops: ${r.io_read_ops}\nTasks: ${r.tasks}"
+}
+
+priv fn collapse_ws(s: str) -> str {
+    let out: str = ""
+    let pending: bool = false
+    let started: bool = false
+    for ch in s.chars() {
+        let is_ws: bool = ch == 32u32 || ch == 10u32 || ch == 13u32 || ch == 9u32
+        if is_ws {
+            if started { pending = true }
+        } else {
+            if pending {
+                out.push(" ")
+                pending = false
+            }
+            out.push_char(std.text.Char(ch))
+            started = true
+        }
+    }
+    out
+}
+
+pub fn format_full_time(t_us: u64) -> str {
+    if t_us == 0 { return "-" }
+    let secs: u64 = t_us / 1000000
+    let micros: u64 = t_us - secs * 1000000
+    let epoch_year: u64 = 1970
+    let days: u64 = secs / 86400
+    let rem: u64 = secs - days * 86400
+    let hour: u64 = rem / 3600
+    let minute: u64 = (rem - hour * 3600) / 60
+    let second: u64 = rem - hour * 3600 - minute * 60
+    let (year, month, day, _yday): (u64, u64, u64, u64) = civil_from_days(days)
+    let _keep_year: u64 = epoch_year
+    "${year}-${pad2(month)}-${pad2(day)} ${pad2(hour)}:${pad2(minute)}:${pad2(second)}.${pad6(micros)}"
+}
+
+priv fn is_leap(y: u64) -> bool {
+    (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+}
+
+priv fn civil_from_days(days_since_epoch: u64) -> (u64, u64, u64, u64) {
+    let z: i64 = (days_since_epoch + 719468).to_i64()
+    let era: i64 = if z >= 0 { z / 146097 } else { (z - 36524) / 146097 }
+    let doe: u64 = (z - era * 146097).to_u64()
+    let yoe: u64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y: i64 = yoe.to_i64() + era * 400
+    let ys: u64 = y.to_u64()
+    let doy: u64 = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp: u64 = (5 * doy + 2) / 153
+    let day_of_month: u64 = doy - (153 * mp + 2) / 5 + 1
+    let month: u64 = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year: u64 = if month <= 2 { ys + 1 } else { ys }
+    (year, month, day_of_month, doy)
+}
+
+priv fn pad2(v: u64) -> str {
+    if v < 10 { "0${v}" } else { "${v}" }
+}
+
+priv fn pad6(v: u64) -> str {
+    if v < 100000 { "0${pad5(v)}" } else { "${v}" }
+}
+
+priv fn pad5(v: u64) -> str {
+    if v < 10000 { "0${pad4(v)}" } else { "${v}" }
+}
+
+priv fn pad4(v: u64) -> str {
+    if v < 1000 { "0${pad3(v)}" } else { "${v}" }
+}
+
+priv fn pad3(v: u64) -> str {
+    if v < 100 { "0${pad2(v)}" } else { "${v}" }
+}
+
 pub struct SourceStatus {
     pub name: str = ""
     pub ok: bool = false
@@ -368,6 +744,7 @@ pub struct Snapshot {
     pub units: Vec<UnitRow> = []
     pub logs: Vec<LogEntry> = []
     pub boot: BootInfo = BootInfo {}
+    pub resources: Vec<Resource> = []
     pub sources: Vec<SourceStatus> = []
     pub cursor: str = ""
 }

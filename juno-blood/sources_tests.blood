@@ -61,6 +61,30 @@ test "parse critical chain durations and depth" {
     assert rows[4].depth == 4
 }
 
+test "parse cpu stat converts usec to ns" {
+    let (total, user, system): (u64, u64, u64) = parse_cpu_stat("usage_usec 1500\nuser_usec 1000\nsystem_usec 500\nnr_periods 0\n")
+    assert total == 1500000
+    assert user == 1000000
+    assert system == 500000
+}
+
+test "parse io stat sums read tokens" {
+    let (bytes_read, ops): (u64, u64) = parse_io_stat("8:0 rbytes=100 rios=2 wbytes=999\n8:16 rbytes=23 rios=1\n")
+    assert bytes_read == 123
+    assert ops == 3
+}
+
+test "parse int text handles max and blank" {
+    assert parse_int_text("max") == 0
+    assert parse_int_text("") == 0
+    assert parse_int_text("4096\n") == 4096
+}
+
+test "count procs counts non blank lines" {
+    assert count_procs("1\n2\n3\n") == 3
+    assert count_procs("") == 0
+}
+
 test "parse critical chain keeps bare unit without stamps" {
     let rows: Vec<ChainRow> = parse_critical_chain("  \u{2514}\u{2500}sockets.target\n")
     assert rows.len() == 1

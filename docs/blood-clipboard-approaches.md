@@ -1,6 +1,8 @@
 # Clipboard text write in Blood: hypotheses and approaches
 
-Status: draft, no code landed. The Blood port currently has no Copy
+Status: Approach B landed in `juno/main.blood` (`Runner.next` loop,
+pending-copy drain with a `bool`-gated toast). Approach A remains
+the upstream proposal. The Blood port currently has no Copy
 action. The Python app writes the clipboard from three places:
 Copy summary (`juno/window.py` `copy()`), Copy health details
 (`copy_health()`), and Copy details (`copy_details()`, per record via
@@ -199,7 +201,10 @@ and only if Approaches A and B both fail.
 
 - Whether `xclip` under XWayland on this Wayland session writes a
   selection readable by native Wayland clients (Approach D).
-- Whether `host_clipboard_write` on the vendored Linux shell
-  survives in the 0.0.23 build; the native build and GUI smoke pass,
-  but no copy call has been exercised yet.
+- The `wl-paste` round-trip for Approach B from this shell: the
+  compositor lacks `wlr-screencopy` (`grim` refused) and `wl-paste`
+  blocks on read (also for a `wl-copy` sentinel), so the external
+  read-back could not be completed here. The in-process
+  `host_clipboard_write` bool and a clean GUI smoke are the
+  evidence; remeasure with `wl-paste` on a compositor that answers.
 - Upstream appetite for a `Cmds` clipboard effect; no issue filed.
