@@ -23,21 +23,36 @@ permissions:
 env:
   BLOOD_VERSION: "0.0.23"
   WGPU_VERSION: "v29.0.1.1"
-  BLOOD_CC: clang
+  CLANG_VERSION: "19"
+  BLOOD_CC: clang-19
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Install system packages
+      - name: Install Clang ${{ env.CLANG_VERSION }} from apt.llvm.org
         run: |
+          # Pin the compiler: the verified v2 asset was built with
+          # Clang 19 (local and release builds). Ubuntu's default
+          # Clang 21 folds 3 BMI2 instructions (shlx/shrx) into one
+          # float helper even at -march=x86-64-v2; the guard below
+          # catches that, but pinning keeps CI reproducible.
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             ca-certificates curl git pkg-config binutils \
-            clang lld \
+            wget gnupg software-properties-common \
             libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev \
             libfreetype-dev libharfbuzz-dev libfontconfig-dev \
             mesa-vulkan-drivers vulkan-tools unzip
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key \
+            | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          UBUNTU_CODENAME="$(lsb_release -cs)"
+          echo "deb https://apt.llvm.org/${UBUNTU_CODENAME}/ llvm-toolchain-${UBUNTU_CODENAME}-${CLANG_VERSION} main" \
+            | sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-${CLANG_VERSION} lld-${CLANG_VERSION}
+          clang-${CLANG_VERSION} --version | head -1
 
       - name: Check out the repository
         uses: actions/checkout@v4
@@ -64,7 +79,7 @@ jobs:
 
       - name: Verify the build host
         run: |
-          clang --version | head -1
+          clang-${CLANG_VERSION} --version | head -1
           pkg-config --modversion wayland-client xcb xkbcommon freetype2 harfbuzz fontconfig
           vulkaninfo --summary | head -20 || true
 
@@ -86,10 +101,8 @@ jobs:
         run: |
           # BLOOD_CPU sets -march for the .ll shards only. Blood
           # appends "-- <file>" last, so flags appended after "$@" are
-          # read as filenames, and the vendored C objects never see
-          # the baseline: Ubuntu Clang 21 then emitted BMI2 shlx/shrx
-          # into the float-decompose helper (3 instructions, caught by
-          # the guard below). Insert the flags before "--" instead.
+          # read as filenames. Insert the flags before "--" instead
+          # so the vendored C objects also see the v2 baseline.
           # Quoted heredoc marker: no expansion of $@ in this script.
           mkdir -p "$RUNNER_TEMP/bin"
           cat > "$RUNNER_TEMP/bin/clang-v2" <<'WRAP'
@@ -106,7 +119,7 @@ jobs:
           if [ "$inserted" -eq 0 ]; then
             args+=(-march=x86-64-v2 -mno-bmi -mno-bmi2)
           fi
-          exec clang "${args[@]}"
+          exec clang-${CLANG_VERSION} "${args[@]}"
           WRAP
           chmod +x "$RUNNER_TEMP/bin/clang-v2"
           BLOOD_CC="$RUNNER_TEMP/bin/clang-v2" \
