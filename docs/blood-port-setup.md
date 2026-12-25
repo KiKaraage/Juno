@@ -100,6 +100,34 @@ Live data needs a running systemd host: `systemctl` and `journalctl`
 on PATH. `systemd-report` is optional (systemd 260+); fields that need
 it stay empty and are labelled unavailable when it is absent.
 
+## 5. Minimum CPU (x86-64-v2 vs x86-64-v3)
+
+Blood defaults to `-march=x86-64-v3` on x86-64 (AVX2, BMI1/BMI2, FMA,
+LZCNT). That binary faults with SIGILL at startup on pre-Haswell CPUs
+(Ivy Bridge and older, pre-Zen AMD) that lack BMI2/FMA: `mulx` at the
+first hot path. Set `BLOOD_CPU` to pick the baseline:
+
+```sh
+# default release binary: x86-64-v3 (Haswell / Zen 1 or newer)
+blood build juno.main -o ./juno-blood
+
+# slower, wider binary for older laptops: x86-64-v2 (SSE4.2 + POPCNT)
+BLOOD_CPU=x86-64-v2 blood build juno.main -o ./juno-blood-x86_64-v2
+```
+
+`BLOOD_CPU=generic` also works and targets the plain x86-64 baseline.
+Verify a built binary carries no v3 instructions before shipping it as
+the v2 asset:
+
+```sh
+objdump -d ./juno-blood-x86_64-v2 | grep -c -E '\b(mulx|bzhi|shlx|sarx|shrx)\b|vfmadd|%ymm'
+# expect 0 (tzcnt is the REP BSF encoding and runs as BSF on v2 CPUs)
+```
+
+The v29 `libwgpu_native.so` is built with runtime FMA dispatch, so it
+is not the blocker: its `vfmadd*` helpers sit behind CPU-feature gates
+and it contains no unguarded `mulx` or BMI2 shifts.
+
 Debian trixie ships systemd 257, which has no `systemd-report`. Do not
 try to fix that with Homebrew: `brew install systemd` installs a
 keg-only 263 that is never linked into `~/.linuxbrew/bin` precisely so

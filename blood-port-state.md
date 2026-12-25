@@ -113,3 +113,13 @@ Notes: `clang` on trixie is clang 19; `BLOOD_CC=clang-19` is explicit
 insurance. Linux `pkg/ui` also needs wgpu-native v29 (prebuilt release
 in `/usr/local`, or a `BLOOD_CC` wrapper). Headless `blood test` works
 without it; opening a window does not.
+
+Minimum CPU: the default Blood build is `-march=x86-64-v3` and faults
+with SIGILL (`mulx`/BMI2, 123 occurrences) on pre-Haswell CPUs (GitHub
+issue #1). Ship two assets: the v3 binary and a v2 binary built with
+`BLOOD_CPU=x86-64-v2` (verified: 0 BMI2/FMA/AVX instructions, GUI smoke
+alive under `timeout 8`). See `docs/blood-port-setup.md` section 5.
+CI (`.github/workflows/blood-build.yml`, regular Ubuntu runner) builds
+both baselines, guards the v2 binary with an instruction scan, uploads
+artifacts on every run, and attaches both binaries to the release on
+`v*-blood.*` tags.
