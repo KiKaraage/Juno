@@ -84,7 +84,18 @@ jobs:
           BLOOD_CPU: x86-64-v2
           BLOOD_OBJ_CACHE: "0"
         run: |
-          blood build juno.main -o dist/juno-blood-x86_64-v2-linux
+          # BLOOD_CPU sets the baseline for Blood-emitted IR only.
+          # Clang 21 on Ubuntu still emitted BMI2 (shlx/shrx) into the
+          # vendored C/builtin code compiled through BLOOD_CC, so force
+          # the baseline there too (appended last, wins over earlier flags).
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/clang-v2" <<'EOF'
+          #!/bin/sh
+          exec clang "$@" -march=x86-64-v2
+          EOF
+          chmod +x "$RUNNER_TEMP/bin/clang-v2"
+          BLOOD_CC="$RUNNER_TEMP/bin/clang-v2" \
+            blood build juno.main -o dist/juno-blood-x86_64-v2-linux
 
       - name: Guard the v2 binary against v3 instructions
         run: |
