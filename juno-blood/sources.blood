@@ -194,12 +194,12 @@ pub fn collect() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } 
         "list-units", "--all", "--no-pager", "--plain", "--output=json",
     ]))
     if ok_sys || out_sys != "" {
-        for u in parse_units_json(out_sys.clone(), false) { units.push(u.clone()) }
+        for u in parse_units_json(out_sys, false) { units.push(u.clone()) }
     }
     statuses.push(SourceStatus {
         name: "systemctl list-units",
         ok: ok_sys,
-        detail: if ok_sys { "${units.len()} units" } else { first_line(err_sys.clone()) },
+        detail: if ok_sys { "${units.len()} units" } else { first_line(err_sys) },
         count: units.len(),
     })
 
@@ -207,7 +207,7 @@ pub fn collect() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } 
         "list-unit-files", "--all", "--no-pager", "--plain", "--output=json",
     ]))
     if ok_files || out_files != "" {
-        parse_enablement_json(out_files.clone(), mut units)
+        parse_enablement_json(out_files, mut units)
     }
 
     let (ok_user, out_user, err_user): (bool, str, str) = run_out(cmd("systemctl", [
@@ -215,7 +215,7 @@ pub fn collect() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } 
     ]))
     let user_count: u64 = 0
     if ok_user || out_user != "" {
-        for u in parse_units_json(out_user.clone(), true) {
+        for u in parse_units_json(out_user, true) {
             user_count += 1
             units.push(u.clone())
         }
@@ -223,7 +223,7 @@ pub fn collect() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } 
     statuses.push(SourceStatus {
         name: "systemctl --user",
         ok: ok_user,
-        detail: if ok_user { "${user_count} units" } else { first_line(err_user.clone()) },
+        detail: if ok_user { "${user_count} units" } else { first_line(err_user) },
         count: user_count,
     })
 
@@ -232,11 +232,11 @@ pub fn collect() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } 
         "--output-fields=${JOURNAL_FIELDS}",
         "--reverse", "-n", JOURNAL_N,
     ]))
-    let raw_logs: Vec<LogEntry> = parse_journal(out_j.clone())
+    let raw_logs: Vec<LogEntry> = parse_journal(out_j)
     statuses.push(SourceStatus {
         name: "journalctl",
         ok: ok_j && raw_logs.len() > 0,
-        detail: if ok_j && raw_logs.len() == 0 { "no journal entries available" } else if ok_j { "${raw_logs.len()} entries" } else { first_line(err_j.clone()) },
+        detail: if ok_j && raw_logs.len() == 0 { "no journal entries available" } else if ok_j { "${raw_logs.len()} entries" } else { first_line(err_j) },
         count: raw_logs.len(),
     })
     raw_logs = group_tracebacks(move raw_logs)
@@ -249,7 +249,7 @@ pub fn collect() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } 
         "--property=UserspaceTimestampMonotonic",
         "--property=FinishTimestampMonotonic",
     ]))
-    let boot: BootInfo = if ok_b { parse_boot_timestamps(out_b.clone()) } else { BootInfo {} }
+    let boot: BootInfo = if ok_b { parse_boot_timestamps(out_b) } else { BootInfo {} }
     statuses.push(SourceStatus {
         name: "boot timestamps",
         ok: ok_b && boot.finish_us > 0,
@@ -259,7 +259,7 @@ pub fn collect() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } 
 
     let (ok_a, out_a, _e3): (bool, str, str) = run_out(cmd("systemd-analyze", ["blame", "--no-pager"]))
     if ok_a || out_a != "" {
-        boot.blame = parse_blame(out_a.clone())
+        boot.blame = parse_blame(out_a)
     }
     statuses.push(SourceStatus {
         name: "systemd-analyze blame",
@@ -303,7 +303,7 @@ pub fn collect() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } 
     let identity: Identity = Identity {}
     identity.boot_id = boot_id.clone()
     if ok_r && out_r.starts_with("{") {
-        identity = parse_identity(out_r.clone(), boot_id.clone(), move identity)
+        identity = parse_identity(out_r, boot_id, move identity)
     }
     statuses.push(SourceStatus {
         name: "systemd-report",

@@ -20,7 +20,6 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
     let t: ui.Theme = ui.Theme.dark()
     let root: ui.StyleId = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(20.0) })
     let title: ui.StyleId = v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) })
-    let muted: ui.StyleId = v.style(ui.Style { color: .Some(t.muted) })
     let card: ui.StyleId = v.style(ui.Style {
         radius: 12.0, corners: .Squircle, bg: .Some(t.surface)
         border_w: 1.0, border: .Some(t.border), clip_children: true
@@ -85,10 +84,10 @@ priv fn draw_overview(s: State, mut v: ui.View<Msg>, t: ui.Theme) {
     let id: Identity = snap.identity.clone()
     let h: Health = snap.health.clone()
     let host_line: str = ""
-    if id.hostname != "" { host_line.push(id.hostname.clone()) }
+    if id.hostname != "" { host_line.push(id.hostname) }
     if id.os_name != "" {
         if host_line != "" { host_line.push(" - ") }
-        host_line.push(id.os_name.clone())
+        host_line.push(id.os_name)
         if id.os_version != "" { host_line.push(" ${id.os_version}") }
     }
     if host_line == "" { host_line = "Host facts unavailable (systemd-report missing)" }
@@ -161,7 +160,7 @@ priv fn var_shown_units(mut v: ui.View<Msg>, units: Vec<UnitRow>, _start: u64) {
     let shown: u64 = 0
     for u in units {
         if shown >= 120 { break }
-        let tone: str = if unit_failing(u.clone()) { "failed" } else if u.active_state == "active" { "active" } else { u.active_state.clone() }
+        let tone: str = if unit_failing(u) { "failed" } else if u.active_state == "active" { "active" } else { u.active_state.clone() }
         let line: str = "${u.name} - ${tone}"
         if u.enabled != "" { line.push(" - ${u.enabled}") }
         if u.description != "" { line.push(" - ${u.description}") }
@@ -232,7 +231,7 @@ priv fn draw_sources(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
     }
 }
 
-pub fn main() -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.os.Libc, std.sys.Clock } {
+pub fn main() -> u8 needs { std.os.Libc } {
     provide { ui.WindowHost, std.sys.SystemProcess, std.sys.SystemFs, std.sys.SystemEnv, std.os.Libc, std.sys.Clock.Live } {
         let snap: Snapshot = collect()
         let st: State = State { snap: snap.clone(), loaded: snap.sources.len() > 0 }

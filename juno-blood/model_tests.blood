@@ -4,7 +4,7 @@ test "health derive: failed units are degraded" {
     let h: Health = health_derive("running", 10, 2, 1, 0, 0, 0.0, 13)
     assert h.level == "bad"
     assert h.label == "Degraded"
-    assert health_reasons(h.clone()).len() == 1
+    assert health_reasons(h).len() == 1
 }
 
 test "health derive: starting suppresses needs-a-look" {

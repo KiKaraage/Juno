@@ -49,9 +49,9 @@ manual Refresh.
   derive/reasons, journal/unit/enablement/blame/boot-timestamp parsers,
   traceback folding).
 - [x] `blood check juno-blood/` passes.
-- [ ] `blood lint juno-blood/` passes (remaining: needless-clone advice,
-  one unused `muted` local, `entry_is_error` unwired-export warning,
-  `main` unused-`needs` advice).
+- [x] `blood lint juno-blood/` passes (0 findings: needless clones
+  removed, `muted` dropped, `entry_is_error` wired into `entry_level`,
+  `main` keeps only the used `std.os.Libc` need).
 - [x] wgpu-native v29 installed to `/usr/local` (`/usr/local/include/webgpu/webgpu.h`, `/usr/local/lib/libwgpu_native.so`, 228 `wgpu*` symbols). The user-local `~/.local/wgpu-native` prefix is refused by Blood (`headers outside package root`); `/usr/local` is required.
 - [x] Native `blood test juno-blood/` passes (11 passed, 5 cached) and `blood build juno.main -o juno-blood-bin` succeeds (1.9M binary), via a vendored `ui` (see below). Upstream form still blocked: Blood appends `-fno-gnu-inline-asm` to external compiles while `pkg/ui/linux/ui_linux.h` emits `.deplibs` via GNU `__asm__` (anomalyco/blood#229, open; Windows sibling #214).
 - [x] GUI smoke: `./juno-blood-bin` opens its window and stays running until killed by timeout (exit 124 from `timeout 8`), on Wayland (`WAYLAND_DISPLAY=wayland-0`, Vulkan Venus).

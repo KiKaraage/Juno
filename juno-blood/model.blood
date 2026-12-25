@@ -137,7 +137,7 @@ pub struct LogEntry {
 }
 
 pub fn entry_level(priority: u64) -> str {
-    if priority <= 3 { "ERROR" } else if priority == 4 { "WARN" } else { "INFO" }
+    if entry_is_error(priority) { "ERROR" } else if priority == 4 { "WARN" } else { "INFO" }
 }
 
 pub fn entry_is_error(priority: u64) -> bool {
