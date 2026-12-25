@@ -1,0 +1,15 @@
+Package {
+    name: "juno"
+    entry: "juno.main"
+    caps: [.Fs, .Process, .Env, .Stdio, .Clock]
+    ffi: .Some { value: Ffi { symbols: ["blood_ui_*", "blood_mac_*", "blood_linux_*"] } }
+    test_caps: [.Fs, .Process, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "ui", source: .Path { path: "vendor/ui" }, allow_ffi: true }
+        Dep { name: "ui.app", source: .Path { path: "vendor/ui/app" }, allow_ffi: true }
+    ]
+    batches: [
+        Batch { name: "juno", include: ["juno-blood/*.blood"], exclude: ["juno-blood/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["juno-blood/*_tests.blood"] }
+    ]
+}

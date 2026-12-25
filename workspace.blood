@@ -1,0 +1,4 @@
+Workspace {
+    members: [".", "vendor/ui", "vendor/abi", "vendor/ui/authority", "vendor/ui/doc", "vendor/ui/handoff", "vendor/ui/render_plan", "vendor/ui/tokens", "vendor/ui/app"]
+    toolchain: "0.0.22"
+}
