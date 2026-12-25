@@ -97,6 +97,8 @@ jobs:
           # v3 asset must carry them (proves the guard is not vacuous).
           # tzcnt is excluded: it is the REP BSF encoding and decodes
           # as BSF on CPUs without BMI1.
+          objdump -d dist/juno-blood-x86_64-v2-linux \
+            | grep -E '\b(mulx|bzhi|shlx|sarx|shrx|pdep|pext)\b|vfmadd|%ymm' || true
           bad=$(objdump -d dist/juno-blood-x86_64-v2-linux \
             | grep -c -E '\b(mulx|bzhi|shlx|sarx|shrx|pdep|pext)\b|vfmadd|%ymm' || true)
           echo "v2 forbidden-instruction count: $bad"
@@ -107,6 +109,7 @@ jobs:
           test "$good" -gt 0
 
       - name: Upload workflow artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: juno-blood-${{ github.ref_name }}
