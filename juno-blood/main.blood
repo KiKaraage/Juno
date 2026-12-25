@@ -36,10 +36,100 @@ pub struct State {
     pub pending_label: str = ""
     pub toast: str = ""
     pub client_decor: bool = false
+    pub maximized: bool = false
     pub pending_move: bool = false
 }
 
 const PLACES: [str; 5] = ["Overview", "Units", "Logs Timeline", "Events", "Sources"]
+
+@derive(Copy)
+priv enum ChromeGlyph { Minimize, Maximize, Restore, Close }
+
+priv fn chrome_arc(mut c: ui.canvas.Ctx, cx: f32, cy: f32, rad: f32, a0: f32, a1: f32, st: ui.canvas.StrokeStyle) {
+    c.arc(ui.canvas.Pt.new(cx, cy), rad, a0, a1, st)
+}
+
+priv fn chrome_sq(mut c: ui.canvas.Ctx, l: f32, t: f32, r: f32, b: f32, rad: f32, st: ui.canvas.StrokeStyle) {
+    let q: f32 = 1.5707963
+    let pi: f32 = 3.1415927
+    c.line(ui.canvas.Pt.new(l + rad, t), ui.canvas.Pt.new(r - rad, t), st)
+    chrome_arc(mut c, r - rad, t + rad, rad, -q, 0.0, st)
+    c.line(ui.canvas.Pt.new(r, t + rad), ui.canvas.Pt.new(r, b - rad), st)
+    chrome_arc(mut c, r - rad, b - rad, rad, 0.0, q, st)
+    c.line(ui.canvas.Pt.new(r - rad, b), ui.canvas.Pt.new(l + rad, b), st)
+    chrome_arc(mut c, l + rad, b - rad, rad, q, pi, st)
+    c.line(ui.canvas.Pt.new(l, b - rad), ui.canvas.Pt.new(l, t + rad), st)
+    chrome_arc(mut c, l + rad, t + rad, rad, pi, pi + q, st)
+}
+
+priv fn paint_chrome_glyph(glyph: ChromeGlyph, ink: ui.Color, mut c: ui.canvas.Ctx) {
+    let w: f32 = c.bounds.w
+    let h: f32 = c.bounds.h
+    let sw: f32 = w * 0.1
+    let round_st = ui.canvas.StrokeStyle { width: sw, ink, caps: ui.CAP_ROUND }
+    let butt_st = ui.canvas.StrokeStyle { width: sw * 1.05, ink, caps: 0u32 }
+    let half: f32 = sw * 0.5
+    match glyph {
+        ChromeGlyph.Minimize => {
+            let y = (h * 0.5).floor() + half
+            c.line(ui.canvas.Pt.new(half, y), ui.canvas.Pt.new(w - half, y), round_st)
+        }
+        ChromeGlyph.Maximize => {
+            chrome_sq(mut c, half, half, w - half, h - half, w * 0.15, round_st)
+        }
+        ChromeGlyph.Restore => {
+            let rad: f32 = w * 0.15
+            let sep: f32 = w * 0.2
+            let fl: f32 = half
+            let ft: f32 = sep + half
+            let fr: f32 = w - sep - half
+            let fb: f32 = h - half
+            chrome_sq(mut c, fl, ft, fr, fb, rad, round_st)
+            let bl: f32 = fl + sep
+            let bt: f32 = ft - sep
+            let br: f32 = fr + sep
+            let q: f32 = 1.5707963
+            let pi: f32 = 3.1415927
+            chrome_arc(mut c, bl + rad, bt + rad, rad, pi, pi + q, round_st)
+            c.line(ui.canvas.Pt.new(bl + rad, bt), ui.canvas.Pt.new(br - rad, bt), round_st)
+            chrome_arc(mut c, br - rad, bt + rad, rad, -q, 0.0, round_st)
+            c.line(ui.canvas.Pt.new(br, bt + rad), ui.canvas.Pt.new(br, ft - half), round_st)
+        }
+        ChromeGlyph.Close => {
+            c.line(ui.canvas.Pt.new(half, half), ui.canvas.Pt.new(w - half, h - half), butt_st)
+            c.line(ui.canvas.Pt.new(w - half, half), ui.canvas.Pt.new(half, h - half), butt_st)
+        }
+    }
+}
+
+priv fn chrome_button(mut v: ui.View<Msg>, key: str, label: str, glyph: ChromeGlyph, t: ui.Theme, move msg: Msg) {
+    let side = 32.0
+    let glyph_box = 10.0
+    let inset = (side - glyph_box) * 0.5
+    let white = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+    let hover_bg = ui.Color.over_srgb(t.surface, white, 0.07)
+    let pressed_bg = ui.Color.over_srgb(t.surface, white, 0.14)
+    v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
+        let action_id = v.scope_id().child("action")
+        let action_st = v.style(ui.Style {
+            font: ui.Font.sized(0.0, 0u8)
+            bg: .Some(t.surface)
+            hover_bg: .Some(hover_bg)
+            pressed_bg: .Some(pressed_bg)
+            border_w: 1.0
+            border: .Some(t.subtle.with_alpha(0.25))
+            radius: 6.0
+            pad: ui.Insets.zero()
+            focus_for: action_id
+        })
+        v.button_box("action", label, .Fill, .Fill, action_st, move msg)
+        v.col("overlay", ui.Box { style: v.style(ui.Style { pad: ui.Insets.all(inset) }), h: .Fill }) { mut v =>
+            v.decorative()
+            v.canvas_static("icon", ui.Size { w: glyph_box, h: glyph_box }, |mut c| { paint_chrome_glyph(glyph, t.text, mut c) })
+        }
+    }
+}
+
 
 priv fn draw(s: State, mut v: ui.View<Msg>) {
     let t: ui.Theme = ui.Theme.dark()
@@ -62,10 +152,16 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
             v.space()
             ui.kit.button(mut v, "refresh", if s.loading { "Loading..." } else { "Refresh" }, ui.kit.ButtonStyle { kind: .Secondary, size: .Md, radius: 8.0, fill: false, disabled: s.loading }, .Dark, .Refresh)
             if s.client_decor {
-                ui.kit.icon_button(mut v, "minimize", "Minimize", "minus", .Md, .Secondary, .Dark, .Minimize)
-                ui.kit.icon_button(mut v, "maximize", "Maximize", "rectangle", .Md, .Secondary, .Dark, .ToggleMax)
+                chrome_button(mut v, "minimize", "Minimize", ChromeGlyph.Minimize, t, .Minimize)
+                let max_glyph: ChromeGlyph = if s.maximized { ChromeGlyph.Restore } else { ChromeGlyph.Maximize }
+                let max_label: str = if s.maximized { "Restore" } else { "Maximize" }
+                chrome_button(mut v, "maximize", max_label, max_glyph, t, .ToggleMax)
             }
-            ui.kit.icon_button(mut v, "quit", "Quit", "xmark", .Md, .Secondary, .Dark, .Quit)
+            if s.client_decor {
+                chrome_button(mut v, "quit", "Quit", ChromeGlyph.Close, t, .Quit)
+            } else {
+                ui.kit.icon_button(mut v, "quit", "Quit", "xmark", .Md, .Secondary, .Dark, .Quit)
+            }
         }
         if s.toast != "" {
             v.text("toast", s.toast.clone(), ui.StyleId.none())
@@ -163,7 +259,10 @@ priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.
         }
         .Quit => { cmds.quit() }
         .Minimize => { cmds.minimized() }
-        .ToggleMax => { cmds.maximized() }
+        .ToggleMax => {
+            s.maximized = !s.maximized
+            cmds.maximized()
+        }
         .BeginMove => { s.pending_move = true }
         .DecorChecked(mode) => { s.client_decor = mode == DECORATION_CLIENT }
         .SearchText(text) => { s.query = query_with_search_value(s.query, text) }
