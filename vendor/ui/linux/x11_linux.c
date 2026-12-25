@@ -1095,6 +1095,8 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
     s->wm_delete = intern(s->xcb, "WM_DELETE_WINDOW");
     s->net_state = intern(s->xcb, "_NET_WM_STATE");
     s->net_full = intern(s->xcb, "_NET_WM_STATE_FULLSCREEN");
+    s->net_max_horz = intern(s->xcb, "_NET_WM_STATE_MAXIMIZED_HORZ");
+    s->net_max_vert = intern(s->xcb, "_NET_WM_STATE_MAXIMIZED_VERT");
     s->net_above = intern(s->xcb, "_NET_WM_STATE_ABOVE");
     s->net_workarea = intern(s->xcb, "_NET_WORKAREA");
     X11ClipState *cs = x11_clip_acquire(s);
@@ -1219,8 +1221,10 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
             if (!s->ignores_mouse) {
                 const xcb_button_press_event_t *bp = (const xcb_button_press_event_t *)ev;
                 if (bp->detail == 1) {
+                    s->ptr_x = bp->event_x / effective_scale(s);
+                    s->ptr_y = bp->event_y / effective_scale(s);
                     push_point(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, x11_pointer_mods(s, bp->state),
-                               bp->event_x / effective_scale(s), bp->event_y / effective_scale(s));
+                               s->ptr_x, s->ptr_y);
                 } else if (type == XCB_BUTTON_PRESS && (bp->detail == 4 || bp->detail == 5)) {
                     ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = x11_pointer_mods(s, bp->state),
                                                  .b = (bp->detail == 4 ? 24 : -24) * 16, .t_ns = mono_ns() });
@@ -1558,6 +1562,65 @@ UI_LINUX_INTERNAL uint64_t x11_toggle_fullscreen(LinuxShell *s) {
                    (const char *)&cm);
     xcb_flush(s->xcb);
     s->fullscreen = !s->fullscreen;
+    return 1;
+}
+
+UI_LINUX_INTERNAL uint64_t x11_toggle_maximized(LinuxShell *s) {
+    if (!s->xcb || s->is_panel || !s->xwin || s->net_state == XCB_ATOM_NONE
+        || s->net_max_horz == XCB_ATOM_NONE || s->net_max_vert == XCB_ATOM_NONE) return 0;
+    xcb_client_message_event_t cm;
+    memset(&cm, 0, sizeof(cm));
+    cm.response_type = XCB_CLIENT_MESSAGE;
+    cm.format = 32;
+    cm.window = s->xwin;
+    cm.type = s->net_state;
+    cm.data.data32[0] = 2;
+    cm.data.data32[1] = s->net_max_horz;
+    cm.data.data32[2] = s->net_max_vert;
+    cm.data.data32[3] = 1;
+    xcb_send_event(s->xcb, 0, s->xroot,
+                   XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+                   (const char *)&cm);
+    xcb_flush(s->xcb);
+    s->x11_maximized = !s->x11_maximized;
+    return 1;
+}
+
+UI_LINUX_INTERNAL uint64_t x11_minimize(LinuxShell *s) {
+    if (!s->xcb || s->is_panel || !s->xwin) return 0;
+    xcb_client_message_event_t cm;
+    memset(&cm, 0, sizeof(cm));
+    cm.response_type = XCB_CLIENT_MESSAGE;
+    cm.format = 32;
+    cm.window = s->xwin;
+    cm.type = intern(s->xcb, "WM_CHANGE_STATE");
+    cm.data.data32[0] = 3;
+    xcb_send_event(s->xcb, 0, s->xroot,
+                   XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+                   (const char *)&cm);
+    xcb_flush(s->xcb);
+    return 1;
+}
+
+UI_LINUX_INTERNAL uint64_t x11_begin_move(LinuxShell *s) {
+    if (!s->xcb || s->is_panel || !s->xwin) return 0;
+    xcb_atom_t moveresize = intern(s->xcb, "_NET_WM_MOVERESIZE");
+    if (moveresize == XCB_ATOM_NONE) return 0;
+    xcb_client_message_event_t cm;
+    memset(&cm, 0, sizeof(cm));
+    cm.response_type = XCB_CLIENT_MESSAGE;
+    cm.format = 32;
+    cm.window = s->xwin;
+    cm.type = moveresize;
+    cm.data.data32[0] = (uint32_t)lround(s->ptr_x * effective_scale(s));
+    cm.data.data32[1] = (uint32_t)lround(s->ptr_y * effective_scale(s));
+    cm.data.data32[2] = 8;
+    cm.data.data32[3] = 1;
+    cm.data.data32[4] = 1;
+    xcb_send_event(s->xcb, 0, s->xroot,
+                   XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+                   (const char *)&cm);
+    xcb_flush(s->xcb);
     return 1;
 }
 

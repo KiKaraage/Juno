@@ -573,6 +573,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t, 
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) wl_clip_set_serial(s, ser);
     if (button == 0x110u) {
         s->ptr_down = state == WL_POINTER_BUTTON_STATE_PRESSED;
+        if (s->ptr_down) s->ptr_serial = ser;
         push_point(s, s->ptr_down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
     }
 }
@@ -720,9 +721,11 @@ static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h,
     s->pending_w = w;
     s->pending_h = h;
     s->pending_full = false;
+    s->pending_max = false;
     const uint32_t *st;
     wl_array_for_each(st, states) {
         if (*st == XDG_TOPLEVEL_STATE_FULLSCREEN) s->pending_full = true;
+        else if (*st == XDG_TOPLEVEL_STATE_MAXIMIZED) s->pending_max = true;
     }
 }
 static void top_close(void *d, struct xdg_toplevel *t) {
@@ -741,6 +744,7 @@ static void surf_configure(void *d, struct xdg_surface *xs, uint32_t ser) {
     xdg_surface_ack_configure(xs, ser);
     // Only a change is news: a configure sent before a fullscreen request repeats the old state.
     if (s->acked_full != s->pending_full) s->fullscreen = s->acked_full = s->pending_full;
+    if (s->acked_max != s->pending_max) s->acked_max = s->pending_max;
     s->configured = true;
     if (s->pending_w > 0 && s->pending_h > 0) {
         set_size(s, wayland_points(s, s->pending_w), wayland_points(s, s->pending_h));
@@ -837,7 +841,10 @@ static const struct zwp_text_input_v3_listener ti_l = {
 };
 #endif
 
-static void deco_configure(void *d, struct zxdg_toplevel_decoration_v1 *deco, uint32_t mode) { (void)d; (void)deco; (void)mode; }
+static void deco_configure(void *d, struct zxdg_toplevel_decoration_v1 *deco, uint32_t mode) {
+    (void)deco;
+    ((LinuxShell *)d)->deco_mode = mode;
+}
 static const struct zxdg_toplevel_decoration_v1_listener deco_l = { .configure = deco_configure };
 
 static void layer_configure(void *data, struct zwlr_layer_surface_v1 *surface,
@@ -985,6 +992,9 @@ static void destroy_toplevel(LinuxShell *s) {
     s->pending_h = 0;
     s->pending_full = false;
     s->acked_full = false;
+    s->pending_max = false;
+    s->acked_max = false;
+    s->deco_mode = 0u;
 }
 
 // Gives the surface its xdg-shell window; the caller commits. On false, destroy_toplevel cleans up.
@@ -999,6 +1009,8 @@ static bool create_toplevel(LinuxShell *s, const char *app_id) {
     xdg_toplevel_set_app_id(s->xdg_top, app_id);
     toplevel_min_size(s);
     if (s->fullscreen) xdg_toplevel_set_fullscreen(s->xdg_top, NULL);
+    if (s->acked_max) xdg_toplevel_set_maximized(s->xdg_top);
+    s->deco_mode = s->deco_mgr ? 0u : UI_DECORATION_CLIENT;
     if (s->deco_mgr) {
         s->deco = zxdg_decoration_manager_v1_get_toplevel_decoration(s->deco_mgr, s->xdg_top);
         if (s->deco) {
@@ -1297,6 +1309,37 @@ UI_LINUX_INTERNAL uint64_t wayland_toggle_fullscreen(LinuxShell *s) {
     else xdg_toplevel_unset_fullscreen(s->xdg_top);
     wl_display_flush(s->wl_dpy);
     return 1;
+}
+
+UI_LINUX_INTERNAL uint64_t wayland_toggle_maximized(LinuxShell *s) {
+    if (s->dead || !s->xdg_base || s->is_panel) return 0;
+    s->acked_max = s->xdg_top ? !s->acked_max : !s->acked_max;
+    if (!s->xdg_top) return 1;
+    if (s->acked_max) xdg_toplevel_set_maximized(s->xdg_top);
+    else xdg_toplevel_unset_maximized(s->xdg_top);
+    wl_display_flush(s->wl_dpy);
+    return 1;
+}
+
+UI_LINUX_INTERNAL uint64_t wayland_minimize(LinuxShell *s) {
+    if (s->dead || !s->xdg_top || s->is_panel) return 0;
+    xdg_toplevel_set_minimized(s->xdg_top);
+    wl_display_flush(s->wl_dpy);
+    return 1;
+}
+
+UI_LINUX_INTERNAL uint64_t wayland_begin_move(LinuxShell *s) {
+    if (s->dead || !s->xdg_top || !s->wl_seat || s->is_panel) return 0;
+    xdg_toplevel_move(s->xdg_top, s->wl_seat, s->ptr_serial);
+    wl_display_flush(s->wl_dpy);
+    return 1;
+}
+
+UI_LINUX_INTERNAL uint64_t wayland_decoration_mode(LinuxShell *s) {
+    if (!s || s->is_panel || !s->xdg_top) return 0;
+    if (s->deco_mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE) return UI_DECORATION_SERVER;
+    if (s->deco_mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE) return UI_DECORATION_CLIENT;
+    return s->deco_mgr ? 0u : UI_DECORATION_CLIENT;
 }
 
 UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMetrics *out) {

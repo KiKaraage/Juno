@@ -108,6 +108,10 @@ uint64_t blood_linux_present(
 );
 uint64_t blood_linux_close(uint64_t host);
 uint64_t blood_linux_toggle_fullscreen(uint64_t host);
+uint64_t blood_linux_toggle_maximized(uint64_t host);
+uint64_t blood_linux_minimize(uint64_t host);
+uint64_t blood_linux_decoration_mode(uint64_t host);
+uint64_t blood_linux_begin_window_move(uint64_t host);
 uint64_t blood_linux_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t spec_len, uint64_t weight);
 uint64_t blood_linux_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h);
 uint64_t blood_linux_image_release(uint64_t host, uint64_t image);
