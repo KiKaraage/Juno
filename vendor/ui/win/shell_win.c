@@ -1,5 +1,5 @@
 // Native Windows desktop shell for Blood UI (pkg/ui/win/shell_win.c):
-// Implements all 59 blood_ui_* host functions from pkg/ui/ui_host_abi.h backed by:
+// Implements all 63 blood_ui_* host functions from pkg/ui/ui_host_abi.h backed by:
 // - pkg/ui/ui_host_table.h (Win32 SRWLOCK + CONDITION_VARIABLE 16-slot ABA-safe handle table)
 // - pkg/ui/ui_ime.h (RFC-3629 UTF-8 clamping + UiImeCommitQueue FIFO)
 // - pkg/ui/win/d3d12_win.c (owned D3D12 renderer + offline signed DXIL)
@@ -2424,6 +2424,36 @@ uint64_t blood_ui_toggle_fullscreen(uint64_t host) {
     if (tl_win_in_live_cb) return 0uLL;
     BORROW_SHELL(s, host);
     return s ? toggle_fullscreen_shell(s) : 0uLL;
+}
+
+uint64_t blood_ui_toggle_maximized(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || s->headless || !s->hwnd) return 0uLL;
+    ShowWindow(s->hwnd, IsZoomed(s->hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+    return 1uLL;
+}
+
+uint64_t blood_ui_minimize(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || s->headless || !s->hwnd) return 0uLL;
+    ShowWindow(s->hwnd, SW_MINIMIZE);
+    return 1uLL;
+}
+
+uint64_t blood_ui_decoration_mode(uint64_t host) {
+    BORROW_SHELL(s, host);
+    return s ? UI_DECORATION_SERVER : 0uLL;
+}
+
+uint64_t blood_ui_begin_window_move(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || s->headless || !s->hwnd) return 0uLL;
+    POINT pt;
+    if (!GetCursorPos(&pt)) return 0uLL;
+    ReleaseCapture();
+    SendMessageW(s->hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+    (void)pt;
+    return 1uLL;
 }
 
 // 9. blood_ui_post_event

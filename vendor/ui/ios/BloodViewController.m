@@ -90,6 +90,10 @@ uint64_t blood_ui_font_metrics(uint64_t h, float size_pt, uint64_t face, float *
 }
 
 uint64_t blood_ui_toggle_fullscreen(uint64_t h) { (void)h; return 0; }
+uint64_t blood_ui_toggle_maximized(uint64_t h) { (void)h; return 0; }
+uint64_t blood_ui_minimize(uint64_t h) { (void)h; return 0; }
+uint64_t blood_ui_decoration_mode(uint64_t h) { (void)h; return 0; }
+uint64_t blood_ui_begin_window_move(uint64_t h) { (void)h; return 0; }
 
 uint64_t blood_ui_present_frame(uint64_t h, const QuadInst *q, uint64_t nq, const TriInst *tri, uint64_t nt,
     const IconRun *icons, uint64_t ni, const TextRun *runs, uint64_t nr, const uint8_t *bytes, uint64_t nb,

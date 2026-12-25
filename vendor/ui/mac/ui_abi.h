@@ -7,8 +7,8 @@
 extern "C" {
 #endif
 
-// Capability mask returned by macOS blood_ui_capabilities() (all 15 UI_CAP_* bits).
-#define UI_CAP_MAC_ALL           0x7FFFuLL
+// Capability mask returned by macOS blood_ui_capabilities() (all 16 UI_CAP_* bits).
+#define UI_CAP_MAC_ALL           0xFFFFuLL
 
 // blood_mac_set_external_texture's flags: the texels are premultiplied already; an IOSurface or
 // CVPixelBuffer holds linear values rather than sRGB-encoded ones.

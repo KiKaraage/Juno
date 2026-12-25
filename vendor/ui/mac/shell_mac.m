@@ -3501,6 +3501,34 @@ uint64_t blood_ui_toggle_fullscreen(uint64_t host) {
     return 1;
 }
 
+uint64_t blood_ui_toggle_maximized(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || s->headless || !s->window || s->is_panel) return 0;
+    @autoreleasepool {
+        if ([s->window isZoomed]) [s->window zoom:nil];
+        else [s->window performZoom:nil];
+    }
+    return 1;
+}
+
+uint64_t blood_ui_minimize(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || s->headless || !s->window || s->is_panel) return 0;
+    @autoreleasepool { [s->window miniaturize:nil]; }
+    return 1;
+}
+
+uint64_t blood_ui_decoration_mode(uint64_t host) {
+    BORROW_SHELL(s, host);
+    (void)host;
+    return (s && !s->is_panel) ? UI_DECORATION_SERVER : 0u;
+}
+
+uint64_t blood_ui_begin_window_move(uint64_t host) {
+    (void)host;
+    return 0;
+}
+
 static uint64_t unregister_hotkey_shell(MacShell *s, uint32_t id) {
     int i = hotkey_slot(s, id);
     if (i < 0) return 0;
