@@ -21,6 +21,8 @@ pub enum Effect<Msg> {
     Quit,
     /// Take the window into full screen, or back out of it.
     Fullscreen,
+    Maximized,
+    Minimized,
     Authority { change: ui.engine.AuthorityChange },
 }
 
@@ -34,6 +36,8 @@ pub fn Effect.map<Msg, Out>(move e: ui.Effect<Msg>, wrap: |move Msg| -> Out) -> 
         .Animate { key, prop, to, token } => return .Animate { key, prop, to, token }
         .Quit => return .Quit
         .Fullscreen => return .Fullscreen
+        .Maximized => return .Maximized
+        .Minimized => return .Minimized
         .Authority { change } => return .Authority { change }
     }
     let mapped = wrap(move payload)
@@ -123,6 +127,16 @@ pub fn Cmds.fullscreen<Msg>(mut c: ui.Cmds<Msg>) {
     c.items.push(ui.Effect<Msg>.Fullscreen)
 }
 
+/// Toggle the window maximized state.
+pub fn Cmds.maximized<Msg>(mut c: ui.Cmds<Msg>) {
+    c.items.push(ui.Effect<Msg>.Maximized)
+}
+
+/// Minimize the window.
+pub fn Cmds.minimized<Msg>(mut c: ui.Cmds<Msg>) {
+    c.items.push(ui.Effect<Msg>.Minimized)
+}
+
 /// Run `body` with a child command sink and append its effects to `c` in exact FIFO order,
 /// mapping `Send` and `After` payloads through `wrap`. Allocates nothing when `body` emits
 /// no commands. Returns whatever `body` returns (in non-tail positions without an expected type
@@ -146,6 +160,8 @@ pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg,
                 .Animate { key, prop, to, token } => { c.items.push(.Animate { key, prop, to, token }); continue }
                 .Quit => { c.items.push(.Quit); continue }
                 .Fullscreen => { c.items.push(.Fullscreen); continue }
+                .Maximized => { c.items.push(.Maximized); continue }
+                .Minimized => { c.items.push(.Minimized); continue }
                 .Authority { change } => { c.items.push(.Authority { change }); continue }
             }
             let mapped = wrap(move payload)

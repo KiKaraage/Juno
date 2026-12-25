@@ -93,6 +93,8 @@ static const UiIconMap k_ui_icon_map[] = {
     { "house",                      "^" },
     { "house.fill",                 "^" },
     { "square.and.arrow.up",        "^" },
+    { "rectangle",                  "\xE2\x96\xAD" }, // ▭
+    { "square",                     "\xE2\x96\xA1" }, // □
     { "tray",                       "=" },
 };
 

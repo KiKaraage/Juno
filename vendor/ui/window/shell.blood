@@ -180,6 +180,34 @@ pub fn Window.set_visible(mut sh: ui.Window, visible: bool) needs { ui.WindowHos
     if sh.core.host_handle() != 0u64 { let _ = ui.WindowHost.set_visible(sh.core.host_handle(), ui.engine.shell_flag(visible)) }
 }
 
+/// Whether the compositor draws window decorations (`DECORATION_SERVER`), the client
+/// must draw them (`DECORATION_CLIENT`), or the host does not know (`0`).
+@budget(max_heap_allocs: 0)
+pub fn Window.decoration_mode(mut sh: ui.Window) -> u64 needs { ui.WindowHost } {
+    if sh.core.host_handle() == 0u64 { return 0u64 }
+    ui.WindowHost.decoration_mode(sh.core.host_handle())
+}
+
+/// Asks the compositor to start a window move from the current pointer press;
+/// false when the host cannot move the window this way.
+@budget(max_heap_allocs: 0)
+pub fn Window.begin_move(mut sh: ui.Window) -> bool needs { ui.WindowHost } {
+    sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_WINDOW_MOVE)
+        && ui.WindowHost.begin_window_move(sh.core.host_handle()) == 1u64
+}
+
+/// Toggles the window maximized state; false when the host rejects it.
+@budget(max_heap_allocs: 0)
+pub fn Window.toggle_maximized(mut sh: ui.Window) -> bool needs { ui.WindowHost } {
+    sh.core.host_handle() != 0u64 && ui.WindowHost.toggle_maximized(sh.core.host_handle()) == 1u64
+}
+
+/// Minimizes the window; false when the host rejects it.
+@budget(max_heap_allocs: 0)
+pub fn Window.minimize(mut sh: ui.Window) -> bool needs { ui.WindowHost } {
+    sh.core.host_handle() != 0u64 && ui.WindowHost.minimize(sh.core.host_handle()) == 1u64
+}
+
 /// Updates the native window title (clamped to 255 UTF-8 bytes); false when closed or rejected.
 pub fn Window.set_title(sh: ui.Window, title: str) -> bool needs { ui.WindowHost } {
     if sh.core.host_handle() == 0u64 { return false }
@@ -1289,6 +1317,14 @@ priv fn flush_with_flags(mut sh: ui.Window, text_bytes: [u8], kind: ui.engine.Fr
         let _ = ui.WindowHost.toggle_fullscreen(sh.core.host_handle())
         sh.core.fullscreen = false
     }
+    if sh.core.maximized {
+        let _ = ui.WindowHost.toggle_maximized(sh.core.host_handle())
+        sh.core.maximized = false
+    }
+    if sh.core.minimized {
+        let _ = ui.WindowHost.minimize(sh.core.host_handle())
+        sh.core.minimized = false
+    }
     flush_ime(mut sh)
     if sh.a11y_dirty && sh.caps.has(ui.CAP_A11Y) { let _ = sh.flush_a11y() }
     let .Some(fence) = sh.begin_gpu() else { return 0 }
@@ -1408,5 +1444,7 @@ impl ui.engine.Backend for ui.Window {
         }
     }
     fn fullscreen(mut sh: ui.Window) { sh.core.toggle_fullscreen() }
+    fn maximized(mut sh: ui.Window) { sh.core.maximized = true }
+    fn minimized(mut sh: ui.Window) { sh.core.minimized = true }
     fn projects_paint() -> bool { false }
 }

@@ -172,6 +172,8 @@ pub struct ShellCore {
     last_present_flags: u64 = 0u64
     /// A full-screen toggle the window asked for, sent with the next flush.
     fullscreen: bool
+    maximized: bool = false
+    minimized: bool = false
     /// Coalesced onscreen submission awaiting `WindowHost.present_frame`.
     pending_onscreen: PendingSubmit = PendingSubmit {}
     /// Coalesced offscreen submission awaiting `WindowHost.present_frame(..., PRESENT_OFFSCREEN)`.

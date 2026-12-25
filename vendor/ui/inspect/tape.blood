@@ -117,6 +117,8 @@ pub struct FakeShell {
     strokes: u64 = 0
     /// How many times the window asked to enter or leave full screen.
     fullscreens: u64 = 0
+    maximized_count: u64 = 0
+    minimized_count: u64 = 0
     /// Frames that handed the a11y adapter an update, and the nodes and removals they carried.
     a11y_updates: u64 = 0
     a11y_nodes: u64 = 0
@@ -145,6 +147,8 @@ impl ui.engine.Backend for ui.FakeShell {
     /// The counts above are the frame's own projection, so the step builds it.
     fn projects_paint() -> bool { true }
     fn fullscreen(mut sh: ui.FakeShell) { sh.fullscreens = sh.fullscreens + 1 }
+    fn maximized(mut sh: ui.FakeShell) { sh.maximized_count = sh.maximized_count + 1 }
+    fn minimized(mut sh: ui.FakeShell) { sh.minimized_count = sh.minimized_count + 1 }
     fn access(mut sh: ui.FakeShell, a: ui.engine.Access) {
         sh.a11y_updates = sh.a11y_updates + 1
         sh.a11y_nodes = sh.a11y_nodes + a.update.nodes.len()

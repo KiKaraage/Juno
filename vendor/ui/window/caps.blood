@@ -16,25 +16,25 @@ pub enum CapState {
     Reserved
 }
 
-/// Reserved bit 15: external-pump event loop (`poll_events` / `wake` / `yield_after`).
-pub const CAP_EXTERNAL_PUMP: u64 = 32768u64
-/// Reserved bit 16: host reduced-motion preference reporting and live change notification.
-pub const CAP_REDUCE_MOTION: u64 = 65536u64
-/// Reserved bit 17: host OS file-drop event delivery.
-pub const CAP_FILE_DROP: u64 = 131072u64
+/// Reserved bit 16: external-pump event loop (`poll_events` / `wake` / `yield_after`).
+pub const CAP_EXTERNAL_PUMP: u64 = 65536u64
+/// Reserved bit 17: host reduced-motion preference reporting and live change notification.
+pub const CAP_REDUCE_MOTION: u64 = 131072u64
+/// Reserved bit 18: host OS file-drop event delivery.
+pub const CAP_FILE_DROP: u64 = 262144u64
 
-/// Bitmask of all currently active host capabilities (`bits 0..=14`).
-pub const CAP_ACTIVE_MASK: u64 = 0x7FFFu64
-/// Bitmask of reserved capability slots not yet wired into host ABI (`bits 15..=17`).
-pub const CAP_RESERVED_MASK: u64 = 0x38000u64
+/// Bitmask of all currently active host capabilities (`bits 0..=15`).
+pub const CAP_ACTIVE_MASK: u64 = 0xFFFFu64
+/// Bitmask of reserved capability slots not yet wired into host ABI (`bits 16..=18`).
+pub const CAP_RESERVED_MASK: u64 = 0x70000u64
 /// Bitmask of every registered capability bit (`CAP_ACTIVE_MASK | CAP_RESERVED_MASK`).
-pub const CAP_ALL_REGISTERED: u64 = 0x3FFFFu64
+pub const CAP_ALL_REGISTERED: u64 = 0x7FFFFu64
 /// Total number of entries in `ALL_HOST_CAPS`.
-pub const CAP_COUNT: u64 = 18u64
-/// Number of `CapState.Active` capability bits (`0..=14`).
-pub const CAP_ACTIVE_COUNT: u64 = 15u64
+pub const CAP_COUNT: u64 = 19u64
+/// Number of `CapState.Active` capability bits (`0..=15`).
+pub const CAP_ACTIVE_COUNT: u64 = 16u64
 /// Lowest unassigned bit index in `Capabilities.bits` (`0..=63`). Claim new bits here.
-pub const CAP_NEXT_FREE_BIT: u8 = 18u8
+pub const CAP_NEXT_FREE_BIT: u8 = 19u8
 
 /// Exhaustive enumeration of every assigned `ui.Capabilities` bit.
 /// Add new capabilities at `CAP_NEXT_FREE_BIT`; never reuse a retired bit index.
@@ -58,10 +58,11 @@ pub enum HostCap {
     ExternalPump
     ReduceMotion
     FileDrop
+    WindowMove
 }
 
 /// Ordered table of all registered `HostCap` entries, matching their bit indices `0..CAP_COUNT`.
-pub const ALL_HOST_CAPS: [ui.HostCap; 18] = [
+pub const ALL_HOST_CAPS: [ui.HostCap; 19] = [
     ui.HostCap.Tris,
     ui.HostCap.Icons,
     ui.HostCap.Glass,
@@ -77,6 +78,7 @@ pub const ALL_HOST_CAPS: [ui.HostCap; 18] = [
     ui.HostCap.HideToApp,
     ui.HostCap.A11y,
     ui.HostCap.Ime,
+    ui.HostCap.WindowMove,
     ui.HostCap.ExternalPump,
     ui.HostCap.ReduceMotion,
     ui.HostCap.FileDrop,
@@ -101,9 +103,10 @@ pub fn HostCap.bit(cap: ui.HostCap) -> u8 {
         .HideToApp => 12u8
         .A11y => 13u8
         .Ime => 14u8
-        .ExternalPump => 15u8
-        .ReduceMotion => 16u8
-        .FileDrop => 17u8
+        .WindowMove => 15u8
+        .ExternalPump => 16u8
+        .ReduceMotion => 17u8
+        .FileDrop => 18u8
     }
 }
 
@@ -132,6 +135,7 @@ pub fn HostCap.name(cap: ui.HostCap) -> str {
         .HideToApp => "hide_to_app"
         .A11y => "a11y"
         .Ime => "ime"
+        .WindowMove => "window_move"
         .ExternalPump => "external_pump"
         .ReduceMotion => "reduce_motion"
         .FileDrop => "file_drop"
@@ -157,6 +161,7 @@ pub fn HostCap.c_macro(cap: ui.HostCap) -> str {
         .HideToApp => "UI_CAP_HIDE_TO_APP"
         .A11y => "UI_CAP_A11Y"
         .Ime => "UI_CAP_IME"
+        .WindowMove => "UI_CAP_WINDOW_MOVE"
         .ExternalPump => "UI_CAP_EXTERNAL_PUMP"
         .ReduceMotion => "UI_CAP_REDUCE_MOTION"
         .FileDrop => "UI_CAP_FILE_DROP"

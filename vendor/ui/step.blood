@@ -19,6 +19,10 @@ pub trait Backend {
     fn access(mut sh: Self, a: ui.engine.Access)
     /// Takes the window into full screen or back out; a shell with no window ignores it.
     fn fullscreen(mut sh: Self)
+    /// Toggles the window maximized state; a shell with no window ignores it.
+    fn maximized(mut sh: Self) from {}
+    /// Minimizes the window; a shell with no window ignores it.
+    fn minimized(mut sh: Self) from {}
     /// Whether `present` reads `Projected`'s `quads` and `runs`. A shell that encodes `shown` into
     /// its own buffers answers `false`, so a frame builds only the hit targets it needs and no
     /// second projection of the same nodes that `present` would throw away.
@@ -163,6 +167,8 @@ pub struct Scene<Msg> {
     pub key_handled: bool = false
     /// Set when an effect asked to enter or leave full screen; the next step hands it to the shell.
     fullscreen: bool
+    maximized: bool = false
+    minimized: bool = false
     /// Field clipboard last written by Cmd+C/Cmd+X and read by Cmd+V.
     clipboard: str
     /// True after a local copy/cut until the next sync_field_clipboard_out flush attempt (not retried on failure without a host change counter).
@@ -1037,6 +1043,14 @@ fn step_begin<Msg, S: ui.engine.Backend>(mut w: ui.Scene<Msg>, mut shell: S) -> 
         ui.engine.Backend.fullscreen(mut shell)
         w.fullscreen = false
     }
+    if w.maximized {
+        ui.engine.Backend.maximized(mut shell)
+        w.maximized = false
+    }
+    if w.minimized {
+        ui.engine.Backend.minimized(mut shell)
+        w.minimized = false
+    }
     let need_draw = false
     if build {
         if prepare_build_view(mut w) {
@@ -1591,6 +1605,8 @@ priv fn run_effect<Msg>(mut w: ui.Scene<Msg>, move effect: ui.Effect<Msg>) {
         }
         ui.Effect.Quit => { w.quit = true }
         ui.Effect.Fullscreen => { w.fullscreen = !w.fullscreen }
+        ui.Effect.Maximized => { w.maximized = !w.maximized }
+        ui.Effect.Minimized => { w.minimized = !w.minimized }
         ui.Effect.Authority(change) => {
             if ui.engine.authorize(mut w, change) { w.live_routes_hash = std.hash.mix64(w.live_routes_hash ^ 1u64) }
             validate_pending_focus(mut w)
