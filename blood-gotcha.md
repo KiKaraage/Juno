@@ -1,0 +1,49 @@
+# Blood gotchas
+
+- 2026-12-24:
+  - Toolchain is not on `PATH` after `tools/install/install.sh`; export `PATH="$HOME/.blood/bin:$PATH"` in every new shell.
+  - Debian trixie ships `clang-19`, not plain `clang`; set `BLOOD_CC=clang-19` explicitly.
+  - After adding `ui`/`ui.app` deps, run `blood pkg lock` before `blood load`/`test`, or load fails with `external dependency needs blood pkg lock`.
+  - Pin the compiler without the `v`: `toolchain: "0.0.22"` in `package.blood`.
+  - `blood load .` creates a `.blood/` store directory; gitignore it, and do not confuse it with source.
+  - Parse errors hide downstream errors (`unbound_name references hidden`); fix parse errors first, then rerun check.
+  - `let mut` was removed; write `let` (locals are mutable until borrowed).
+  - Mutable parameters are written `mut x: T`, never `x: mut T`; a sed-style replace can easily produce `mut mut x`.
+  - `@derive(Clone)` on a non-linear enum is rejected; remove `Clone` (fields provide it automatically).
+  - `@derive(Eq)` on `Msg` fails when a payload type (`Snapshot`) has no `Eq` impl; drop the derive unless every payload derives it.
+  - `u32.to_char()` does not exist; use `std.text.Char(n)` with `push_char`/`push_scalar`.
+  - Single-use integer suffixes and inferred literals are picky; annotate one side of an untyped literal or omit suffixes (`0`, `1`) where inference works.
+  - One statement per line; semicolons are for omitting, not sequencing.
+  - `std.sys.Process.run_status(cmd)` is the fallible-by-`IoError` call; `Process.run` additionally fails `Nonzero`. Catching `Nonzero` around `run_status` is an unreachable-catch-arm refusal.
+  - `Command` is built with `std.sys.command(program)` plus `std.sys.arg(mut c, a)` per argument; `Output` fields are `status`/`stdout`/`stderr`.
+  - `needs`/`fails` go after the return type: `fn f() -> T needs { std.sys.Process }`.
+  - Every helper that transitively calls a service needs its own `needs` row; `collect()` needs `Process`+`Env`+`Fs` because `std.sys.which` needs `Env`+`Fs`.
+  - `ui.app.run` callbacks cannot write a useful `needs` on the callback type; the `on` handler must declare `needs` itself (or use an inline closure).
+  - A program entry `main` cannot list `ui.WindowHost` in `needs`; wrap the body in `provide { ui.WindowHost, ... }` instead.
+  - Providing `std.os.Libc` (or any C layer) from `main` requires `ffi: .Some { value: Ffi { symbols: [...] } }` in `package.blood`; `caps: [.Ffi]` is refused (`Ffi` is not a capability), and every `Dep` leading to it needs `allow_ffi: true`.
+  - Logs are strings inside JSON: `__REALTIME_TIMESTAMP`, `__SEQNUM`, and `PRIORITY` arrive as JSON strings, so `Value.as_u64()` on them returns `None`; fall back to `std.num.parse_u64` on the string form.
+  - `Value.get_view()`/`at_view()` return `view Value`; assigning `v.clone()` in a typed `Value` binding still yields a view, call `.to_owned()` to own it.
+  - Returning a mutated parameter: a read-borrow parameter cannot be moved into the result (`moved_read_param`); declare it `move base: T`, pass `move base` at call sites, and return `base.clone()` on early-return paths so views do not escape (`view_escapes`).
+  - `Result` from `str.find` is handled with `try { ... } catch { NotFound {} => ... }`, not a `match` with `ok =>`/`err NotFound =>` arms.
+  - `WhichMode.Normal` does not exist; use `.BinaryOnly` (or `.AllowScripts`).
+  - `std.sys.which` already returns `Option<str>`; `?? .None` is a type mismatch (fallback must be `str`, not `Option<str>`), and `try`/`catch` around it is an unreachable-catch refusal.
+  - Ownership conventions are inferred per callee and can flip (`convention_mismatch: takes argument 2 by move`); the reliable fix here was changing the `scope: str` parameter of `parse_units_json` to `is_user: bool` and building the string inside, instead of fighting `move`/`clone`/`to_owned` spellings at each call site.
+  - Loop variables are read borrows; `units.push(u)` and `units.push(u.clone())` can both be refused depending on the callee, flip to whichever the diagnostic names.
+  - `ui.kit.tabs` takes a `[str]` literal directly; `[str; 5].view_of()` does not exist.
+  - `ui.kit.empty_state(..., on_action: Option<Msg>)` infers `.Refresh` as an `Option` variant; bind `let act: Option<Msg> = .Some(.Refresh)` first so the variant resolves against `Msg`.
+  - `blood lint --fix` rewrites files in place and only fixes a subset; review the diff (`git diff`) after running it.
+  - Lint `needless_clone` advice fires on most `.clone()` calls passed to read-borrow parameters, including string literals; most are advice, not blockers, but `unused_local` and `unwired_export` are warnings.
+  - An exported, tested helper that no production code reaches trips `unwired_export`; wire it in or delete it with its tests.
+  - `main` listing `needs` it never directly uses trips `unused_needs` advice (the `provide` layers do the work); drop them or allow in `blood-lint.json`.
+  - Native `blood test`/`build` compiles the whole `ui` dependency's C sources even for pure model tests; there is no per-file opt-out.
+  - On trixie/clang-19 the native lane is blocked upstream: Blood appends `-fno-gnu-inline-asm -fno-asm-blocks -fno-autolink` to every external package compile (`compiler/emit/native/compile.blood`, `native_with_external_no_asm`), while `pkg/ui/linux/ui_linux.h` emits `.deplibs` records with GNU `__asm__`, giving `GNU-style inline assembly is disabled` on `shell_linux.c`. A `BLOOD_CC` wrapper cannot fix it (the appended flags come last and win; the package `-std=c23` also overrides a wrapper `-std=gnu23`, and `-fasm`/`-fgnu89-inline` do not re-enable GNU asm under `-fno-gnu-inline-asm`); `BLOOD_TEST_CC=libllvm` does not bypass the C emit either.
+  - Upstream reproduces the same failure: `blood test pkg/ui/linux_shell_tests.blood` on this host gave 15 passed / 32 failed, so the Juno native refusal is not a Juno regression.
+  - Workaround gate that worked: `blood test --engine vm juno-blood/` (pure tests) plus `blood check juno-blood/`; treat these as the merge gate until upstream exempts `ui` from the no-asm flags.
+  - Headless `blood test` works without wgpu-native; opening a real `pkg/ui` window needs wgpu-native v29, otherwise `ui.run` returns `2`.
+  - wgpu-native must be installed under `/usr/local` (`/usr/local/include/webgpu/webgpu.h`, `/usr/local/lib/libwgpu_native.so`): a user-local prefix (`~/.local/wgpu-native`) is refused with `headers outside package root` when Blood compiles the external `ui` package, and the `BLOOD_CC` wrapper trick from `pkg/ui/README.md` hits the same refusal on this Blood version.
+  - Debian trixie ships systemd 257 (no `systemd-report`, which needs 260+); Homebrew `systemd 263` is keg-only and deliberately not linked, so do not put it first in `PATH` to get `systemd-report` — it would shadow the system `systemctl`/`journalctl` that live reads depend on.
+  - After the apt install (`clang-19`, `lld-19`, Wayland/XCB/xkbcommon/Freetype/HarfBuzz/Fontconfig dev packages, `mesa-vulkan-drivers`), `vulkaninfo --summary` lists Venus and llvmpipe devices and all `pkg-config` modules resolve; the remaining native blocker is the upstream `-std=c23` asm issue above, not missing packages.
+  - `pkg/ui` Linux derives the Wayland `app_id` from the window title (lowercase, spaces to dashes: title `Juno` becomes `juno`), so it never matches a reverse-DNS desktop file id like `io.github.kikaraage.Juno`. Vendored `ui` now honours `BLOOD_UI_APP_ID` when set; launch with `BLOOD_UI_APP_ID=io.github.kikaraage.Juno ./juno-blood-bin` (bake it into the `.desktop` `Exec=` once upstream accepts it).
+  - On Crostini/Sommelier there is no `zxdg_decoration_manager_v1` and no `wlr-screencopy-unstable-v1` (`wayland-info` ends at `xdg_wm_base`; `grim` fails), so windows get no server-side titlebar buttons and no screenshots here. `pkg/ui` requests `SERVER_SIDE` mode when the manager exists; without it the app must provide its own close affordance (Juno now has a Quit button).
+  - `ui.kit.ButtonStyle { fill: true }` sizes the button `.Fill` (full row width); use `fill: false` for hug-width header buttons.
+  - `ui.app.run` does not auto-collect on startup; `main` must `collect()` before `run` (or send a `Refresh` message) or every place shows its empty state.
