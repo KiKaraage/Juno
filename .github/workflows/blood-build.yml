@@ -28,7 +28,10 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # ubuntu-24.04 (noble): has Clang 19 in both the distro archive
+    # and apt.llvm.org. ubuntu-latest is now 26.04 (resolute), which
+    # apt.llvm.org does not carry for older Clang releases.
+    runs-on: ubuntu-24.04
     steps:
       - name: Install Clang ${{ env.CLANG_VERSION }} from apt.llvm.org
         run: |
