@@ -1,0 +1,241 @@
+namespace juno
+
+pub enum Msg {
+    Place(u64),
+    Refresh,
+    Loaded(Snapshot),
+    Quit,
+}
+
+pub struct State {
+    pub place: u64 = 0
+    pub snap: Snapshot = Snapshot {}
+    pub loaded: bool = false
+    pub loading: bool = false
+}
+
+const PLACES: [str; 5] = ["Overview", "Units", "Logs Timeline", "Events", "Sources"]
+
+priv fn draw(s: State, mut v: ui.View<Msg>) {
+    let t: ui.Theme = ui.Theme.dark()
+    let root: ui.StyleId = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(20.0) })
+    let title: ui.StyleId = v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) })
+    let muted: ui.StyleId = v.style(ui.Style { color: .Some(t.muted) })
+    let card: ui.StyleId = v.style(ui.Style {
+        radius: 12.0, corners: .Squircle, bg: .Some(t.surface)
+        border_w: 1.0, border: .Some(t.border), clip_children: true
+    })
+    let _keep_card: ui.StyleId = card
+
+    v.col("root", ui.Box { h: .Fill, gap: 14.0, style: root }) { mut v =>
+        v.row("head", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.text("title", "Juno", title)
+            v.space()
+            ui.kit.button(mut v, "refresh", if s.loading { "Loading..." } else { "Refresh" }, ui.kit.ButtonStyle { kind: .Secondary, size: .Md, radius: 8.0, fill: false, disabled: s.loading }, .Dark, .Refresh)
+            ui.kit.icon_button(mut v, "quit", "Quit", "xmark", .Md, .Secondary, .Dark, .Quit)
+        }
+        ui.kit.tabs(mut v, "places", ["Overview", "Units", "Logs Timeline", "Events", "Sources"], s.place, .Underline, .Dark, |i: u64| -> Msg { .Place(i) })
+
+        if !s.loaded {
+            let msg: str = if s.loading { "Collecting from systemctl and journalctl..." } else { "No data yet. Press Refresh." }
+            let act: Option<Msg> = if s.loading { .None } else { .Some(.Refresh) }
+            ui.kit.empty_state(mut v, "empty", "info", "Juno", msg, if s.loading { "" } else { "Refresh" }, .Dark, act)
+        } else if s.place == 0 {
+            draw_overview(s, mut v, t)
+        } else if s.place == 1 {
+            draw_units(s, mut v, t)
+        } else if s.place == 2 {
+            draw_logs(s, mut v, t)
+        } else if s.place == 3 {
+            draw_events(s, mut v, t)
+        } else {
+            draw_sources(s, mut v, t)
+        }
+    }
+}
+
+priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    match move msg {
+        .Place(i) => { s.place = i }
+        .Refresh => {
+            if !s.loading {
+                s.loading = true
+                cmds.send(.Loaded(collect_live()))
+            }
+        }
+        .Loaded(snap) => {
+            s.snap = move snap
+            s.loaded = true
+            s.loading = false
+        }
+        .Quit => { cmds.quit() }
+    }
+}
+
+priv fn collect_live() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    collect()
+}
+
+priv fn badge_tone(level: str) -> ui.kit.BadgeTone {
+    if level == "bad" { .Danger } else if level == "warn" { .Warn } else if level == "good" { .Ok } else { .Neutral }
+}
+
+priv fn draw_overview(s: State, mut v: ui.View<Msg>, t: ui.Theme) {
+    let snap: Snapshot = s.snap.clone()
+    let id: Identity = snap.identity.clone()
+    let h: Health = snap.health.clone()
+    let host_line: str = ""
+    if id.hostname != "" { host_line.push(id.hostname.clone()) }
+    if id.os_name != "" {
+        if host_line != "" { host_line.push(" - ") }
+        host_line.push(id.os_name.clone())
+        if id.os_version != "" { host_line.push(" ${id.os_version}") }
+    }
+    if host_line == "" { host_line = "Host facts unavailable (systemd-report missing)" }
+
+    ui.kit.card(mut v, "about", 16.0, 8.0, 12.0, .Dark, |mut v| {
+        ui.kit.section_heading(mut v, "about-h", "About the system", .Dark)
+        v.text("host", host_line.clone(), ui.StyleId.none())
+        if id.kernel != "" { v.text("kernel", "Kernel ${id.kernel}", ui.StyleId.none()) }
+        if id.hardware != "" { v.text("hw", id.hardware.clone(), ui.StyleId.none()) }
+        if id.architecture != "" { v.text("arch", "Arch ${id.architecture}", ui.StyleId.none()) }
+        if id.cpus > 0 { v.text("cpus", "${id.cpus} CPUs", ui.StyleId.none()) }
+        if id.memory_bytes > 0 { v.text("mem", "${id.memory_bytes} bytes memory", ui.StyleId.none()) }
+        if id.boot_id != "" { v.text("bootid", "Boot ${id.boot_id}", ui.StyleId.none()) }
+        if id.uptime_seconds > 0 { v.text("uptime", "Uptime ${id.uptime_seconds}s", ui.StyleId.none()) }
+    })
+
+    ui.kit.card(mut v, "health", 16.0, 8.0, 12.0, .Dark, |mut v| {
+        v.row("health-row", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            ui.kit.section_heading(mut v, "health-h", "Health", .Dark)
+            ui.kit.badge(mut v, "health-badge", h.label.clone(), badge_tone(h.level.clone()), .Dark)
+            v.space()
+            v.text("mode", snap.mode.clone(), ui.StyleId.none())
+        }
+        if h.system_state != "" { v.text("state", "System state: ${h.system_state}", ui.StyleId.none()) }
+        v.text("counts", "${h.units_active} active - ${h.units_inactive} inactive - ${h.units_failed} failed (${h.units_total} total)", ui.StyleId.none())
+        for r in health_reasons(h.clone()) {
+            v.text("reason-${r}", r.clone(), ui.StyleId.none())
+        }
+        let i: u64 = 0
+        for name in h.failed_unit_names {
+            if i >= 5 { break }
+            v.text("failed-${i}", name.clone(), ui.StyleId.none())
+            i += 1
+        }
+        if h.failed_unit_names.len() > 5 {
+            v.text("failed-more", "+${h.failed_unit_names.len() - 5} more", ui.StyleId.none())
+        }
+    })
+
+    let b: BootInfo = snap.boot.clone()
+    if b.finish_us > 0 || b.blame.len() > 0 {
+        ui.kit.card(mut v, "boot", 16.0, 6.0, 12.0, .Dark, |mut v| {
+            ui.kit.section_heading(mut v, "boot-h", "Boot performance", .Dark)
+            if b.finish_us > 0 {
+                v.text("finish", "Userspace finish ${(b.finish_us / 1000000)}s (${b.finish_us} us monotonic)", ui.StyleId.none())
+            }
+            let shown: u64 = 0
+            for row in b.blame {
+                if shown >= 6 { break }
+                v.text("blame-${shown}", "${row.0} - ${row.1}s", ui.StyleId.none())
+                shown += 1
+            }
+        })
+    }
+    let _t: ui.Theme = t
+}
+
+priv fn draw_units(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
+    let snap: Snapshot = s.snap.clone()
+    v.scroll("units-scroll", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
+        if snap.units.len() == 0 {
+            ui.kit.empty_state(mut v, "units-empty", "info", "No units", "systemctl returned no units.", "", .Dark, .None)
+        } else {
+            var_shown_units(mut v, snap.units.clone(), 0)
+        }
+    }
+}
+
+priv fn var_shown_units(mut v: ui.View<Msg>, units: Vec<UnitRow>, _start: u64) {
+    let shown: u64 = 0
+    for u in units {
+        if shown >= 120 { break }
+        let tone: str = if unit_failing(u.clone()) { "failed" } else if u.active_state == "active" { "active" } else { u.active_state.clone() }
+        let line: str = "${u.name} - ${tone}"
+        if u.enabled != "" { line.push(" - ${u.enabled}") }
+        if u.description != "" { line.push(" - ${u.description}") }
+        v.row_ix(shown, ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.text("u-${shown}", line.clone(), ui.StyleId.none())
+            if unit_failing(u.clone()) {
+                ui.kit.badge(mut v, "fb-${shown}", "failed", .Danger, .Dark)
+            }
+        }
+        shown += 1
+    }
+    if units.len() > shown {
+        v.text("units-more", "+${units.len() - shown} more (Refresh keeps the first 120; full list lives in systemctl)", ui.StyleId.none())
+    }
+}
+
+priv fn draw_logs(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
+    let snap: Snapshot = s.snap.clone()
+    v.scroll("logs-scroll", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+        if snap.logs.len() == 0 {
+            ui.kit.empty_state(mut v, "logs-empty", "info", "No log entries", "journalctl returned no entries for this boot.", "", .Dark, .None)
+        } else {
+            let shown: u64 = 0
+            for e in snap.logs.clone() {
+                if shown >= 150 { break }
+                let who: str = if e.unit != "" { e.unit.clone() } else { e.identifier.clone() }
+                let line: str = "${entry_level(e.priority)} ${who}: ${e.message}"
+                v.text("log-${shown}", line.clone(), ui.StyleId.none())
+                shown += 1
+            }
+            if snap.logs.len() > shown {
+                v.text("logs-more", "+${snap.logs.len() - shown} more entries", ui.StyleId.none())
+            }
+        }
+    }
+}
+
+priv fn draw_events(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
+    let snap: Snapshot = s.snap.clone()
+    v.scroll("events-scroll", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+        let shown: u64 = 0
+        for e in snap.logs.clone() {
+            if shown >= 150 { break }
+            if e.priority <= 4 {
+                let who: str = if e.unit != "" { e.unit.clone() } else { e.identifier.clone() }
+                let line: str = "${entry_level(e.priority)} ${who}: ${e.message}"
+                v.text("ev-${shown}", line.clone(), ui.StyleId.none())
+                shown += 1
+            }
+        }
+        if shown == 0 {
+            ui.kit.empty_state(mut v, "events-empty", "info", "No events", "No error or warning entries in this boot.", "", .Dark, .None)
+        }
+    }
+}
+
+priv fn draw_sources(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
+    let snap: Snapshot = s.snap.clone()
+    v.scroll("sources-scroll", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
+        ui.kit.section_heading(mut v, "sources-h", "Sources", .Dark)
+        v.text("mode-line", "Mode: ${snap.mode}", ui.StyleId.none())
+        let i: u64 = 0
+        for st in snap.sources.clone() {
+            let mark: str = if st.ok { "ok" } else { "unavailable" }
+            v.text("src-${i}", "${st.name} - ${mark} - ${st.detail}", ui.StyleId.none())
+            i += 1
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.os.Libc, std.sys.Clock } {
+    provide { ui.WindowHost, std.sys.SystemProcess, std.sys.SystemFs, std.sys.SystemEnv, std.os.Libc, std.sys.Clock.Live } {
+        let snap: Snapshot = collect()
+        let st: State = State { snap: snap.clone(), loaded: snap.sources.len() > 0 }
+        ui.app.run("Juno", 920.0, 640.0, st, draw, on)
+    }
+}

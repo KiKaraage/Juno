@@ -1,0 +1,230 @@
+namespace juno
+
+pub struct Identity {
+    pub hostname: str = ""
+    pub os_name: str = ""
+    pub os_version: str = ""
+    pub kernel: str = ""
+    pub architecture: str = ""
+    pub cpus: u64 = 0
+    pub memory_bytes: u64 = 0
+    pub hardware: str = ""
+    pub boot_id: str = ""
+    pub uptime_seconds: u64 = 0
+}
+
+pub struct Health {
+    pub system_state: str = ""
+    pub units_total: u64 = 0
+    pub units_active: u64 = 0
+    pub units_inactive: u64 = 0
+    pub units_failed: u64 = 0
+    pub jobs_queued: u64 = 0
+    pub reloads: u64 = 0
+    pub restarts: u64 = 0
+    pub status_errno_units: u64 = 0
+    pub error_rate_per_min: f64 = 0.0
+    pub failed_unit_names: Vec<str> = []
+    pub level: str = "unknown"
+    pub label: str = "Unknown"
+}
+
+pub fn health_derive(
+    state: str,
+    active: u64,
+    inactive: u64,
+    failed: u64,
+    restarts: u64,
+    errno_units: u64,
+    error_rate: f64,
+    total: u64,
+) -> Health {
+    let concrete: bool = failed > 0 || errno_units > 0 || error_rate > 1.0
+    let starting: bool = lower(state) == "starting"
+    let state_off: bool = !non_alerting(lower(state))
+    let (level, label): (str, str) = if concrete {
+        ("bad", "Degraded")
+    } else if starting {
+        ("good", "Healthy")
+    } else if state_off || restarts > 0 || error_rate > 0.0 {
+        ("warn", "Needs a look")
+    } else {
+        ("good", "Healthy")
+    }
+    Health {
+        system_state: state.clone(),
+        units_total: total,
+        units_active: active,
+        units_inactive: inactive,
+        units_failed: failed,
+        restarts,
+        status_errno_units: errno_units,
+        error_rate_per_min: error_rate,
+        level: level.clone(),
+        label: label.clone(),
+    }
+}
+
+pub fn health_reasons(h: Health) -> Vec<str> {
+    let out: Vec<str> = []
+    if h.units_failed > 0 {
+        out.push("${h.units_failed} failed unit(s)")
+    }
+    if h.status_errno_units > 0 {
+        out.push("${h.status_errno_units} unit(s) with errno")
+    }
+    if h.error_rate_per_min > 0.0 {
+        out.push("error rate ${h.error_rate_per_min}/min")
+    }
+    if !non_alerting(lower(h.system_state)) {
+        let reason: str = "system state ${h.system_state}"
+        if lower(h.system_state) == "degraded" && h.failed_unit_names.len() > 0 {
+            let shown: u64 = std.num.min<u64>(h.failed_unit_names.len(), 3)
+            let names: str = ""
+            for i in 0..shown {
+                if i > 0 { names.push(", ") }
+                names.push(h.failed_unit_names[i].clone())
+            }
+            if h.failed_unit_names.len() > shown {
+                names.push(" +${h.failed_unit_names.len() - shown} more")
+            }
+            reason.push(" by ${names}")
+        }
+        out.push(reason)
+    }
+    if h.restarts > 0 {
+        out.push("${h.restarts} restart(s) since boot")
+    }
+    out
+}
+
+priv fn non_alerting(state: str) -> bool {
+    state == "running" || state == "ok" || state == "" || state == "starting"
+}
+
+pub struct UnitRow {
+    pub name: str = ""
+    pub scope: str = ""
+    pub active_state: str = ""
+    pub load_state: str = ""
+    pub enabled: str = ""
+    pub description: str = ""
+    pub n_restarts: u64 = 0
+    pub status_errno: u64 = 0
+    pub active_ts_us: u64 = 0
+}
+
+pub fn unit_failing(u: UnitRow) -> bool {
+    u.active_state == "failed" || u.status_errno != 0
+}
+
+pub fn unit_restarting(u: UnitRow) -> bool {
+    u.n_restarts > 0
+}
+
+pub struct LogEntry {
+    pub t_us: u64 = 0
+    pub unit: str = ""
+    pub user_unit: str = ""
+    pub priority: u64 = 6
+    pub message: str = ""
+    pub identifier: str = ""
+    pub boot_id: str = ""
+    pub cursor: str = ""
+    pub seqnum: u64 = 0
+    pub has_seqnum: bool = false
+    pub pid: str = ""
+}
+
+pub fn entry_level(priority: u64) -> str {
+    if priority <= 3 { "ERROR" } else if priority == 4 { "WARN" } else { "INFO" }
+}
+
+pub fn entry_is_error(priority: u64) -> bool {
+    priority <= 3
+}
+
+pub struct BootInfo {
+    pub boot_id: str = ""
+    pub firmware_us: u64 = 0
+    pub loader_us: u64 = 0
+    pub initrd_us: u64 = 0
+    pub userspace_us: u64 = 0
+    pub finish_us: u64 = 0
+    pub blame: Vec<(str, f64)> = []
+    pub user_blame: Vec<(str, f64)> = []
+}
+
+pub struct SourceStatus {
+    pub name: str = ""
+    pub ok: bool = false
+    pub detail: str = ""
+    pub count: u64 = 0
+}
+
+pub struct Snapshot {
+    pub taken_us: u64 = 0
+    pub mode: str = "unavailable"
+    pub boot_id: str = ""
+    pub identity: Identity = Identity {}
+    pub health: Health = Health {}
+    pub units: Vec<UnitRow> = []
+    pub logs: Vec<LogEntry> = []
+    pub boot: BootInfo = BootInfo {}
+    pub sources: Vec<SourceStatus> = []
+    pub cursor: str = ""
+}
+
+priv fn lower(s: str) -> str {
+    let out: str = ""
+    for ch in s.chars() {
+        if ch >= 65u32 && ch <= 90u32 {
+            out.push_char(std.text.Char(ch + 32u32))
+        } else {
+            out.push_char(std.text.Char(ch))
+        }
+    }
+    out
+}
+
+pub fn group_tracebacks(move entries: Vec<LogEntry>) -> Vec<LogEntry> {
+    if entries.len() == 0 { return move entries }
+    let out: Vec<LogEntry> = []
+    let i: u64 = 0
+    while i < entries.len() {
+        let e: LogEntry = entries[i].clone()
+        if e.message.starts_with("Traceback (most recent call last):") {
+            let j: u64 = i + 1
+            while j < entries.len() {
+                let n: LogEntry = entries[j].clone()
+                if n.has_seqnum && e.has_seqnum && n.seqnum == e.seqnum + (j - i) && same_stream(e, n) {
+                    j += 1
+                } else {
+                    break
+                }
+            }
+            if j > i + 1 {
+                let merged: str = e.message.clone()
+                let k: u64 = i + 1
+                while k < j {
+                    merged.push("\n")
+                    merged.push(entries[k].message.clone())
+                    k += 1
+                }
+                let joined: LogEntry = e.clone()
+                joined.message = merged.clone()
+                joined.cursor = entries[j - 1].cursor.clone()
+                out.push(joined)
+                i = j
+                continue
+            }
+        }
+        out.push(e)
+        i += 1
+    }
+    out
+}
+
+priv fn same_stream(a: LogEntry, b: LogEntry) -> bool {
+    a.unit == b.unit && a.user_unit == b.user_unit && a.identifier == b.identifier && a.pid == b.pid
+}

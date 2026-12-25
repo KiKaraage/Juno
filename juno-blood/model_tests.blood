@@ -1,0 +1,37 @@
+namespace juno
+
+test "health derive: failed units are degraded" {
+    let h: Health = health_derive("running", 10, 2, 1, 0, 0, 0.0, 13)
+    assert h.level == "bad"
+    assert h.label == "Degraded"
+    assert health_reasons(h.clone()).len() == 1
+}
+
+test "health derive: starting suppresses needs-a-look" {
+    let h: Health = health_derive("starting", 5, 1, 0, 4, 0, 0.0, 6)
+    assert h.level == "good"
+    assert h.label == "Healthy"
+}
+
+test "health derive: restarts alone warn" {
+    let h: Health = health_derive("running", 5, 1, 0, 2, 0, 0.0, 6)
+    assert h.level == "warn"
+}
+
+test "entry level follows priority" {
+    assert entry_level(3) == "ERROR"
+    assert entry_level(4) == "WARN"
+    assert entry_level(6) == "INFO"
+    assert entry_is_error(2)
+    assert !entry_is_error(5)
+}
+
+test "traceback lines fold into one entry" {
+    let a: LogEntry = LogEntry { t_us: 100, unit: "app.service", priority: 3, message: "Traceback (most recent call last):", identifier: "app", pid: "42", seqnum: 10, has_seqnum: true }
+    let b: LogEntry = LogEntry { t_us: 200, unit: "app.service", priority: 3, message: "ValueError: boom", identifier: "app", pid: "42", seqnum: 11, has_seqnum: true, cursor: "c2" }
+    let c: LogEntry = LogEntry { t_us: 300, unit: "other.service", priority: 6, message: "ok", identifier: "other", pid: "7", seqnum: 12, has_seqnum: true }
+    let grouped: Vec<LogEntry> = group_tracebacks(move [a, b, c])
+    assert grouped.len() == 2
+    assert grouped[0].message.contains("ValueError: boom")
+    assert grouped[0].cursor == "c2"
+}

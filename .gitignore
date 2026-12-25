@@ -14,3 +14,7 @@ PLAN.md
 
 # Flatpak build artifacts.
 .flatpak-builder/
+
+# Blood store and native build output.
+.blood/
+juno-blood-bin

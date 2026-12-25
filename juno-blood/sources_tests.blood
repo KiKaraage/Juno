@@ -1,0 +1,49 @@
+namespace juno
+
+test "parse systemctl units json" {
+    let text: str = "[{\"unit\":\"sshd.service\",\"load\":\"loaded\",\"active\":\"failed\",\"sub\":\"failed\",\"description\":\"OpenSSH\"},{\"unit\":\"cron.service\",\"load\":\"loaded\",\"active\":\"active\",\"sub\":\"running\",\"description\":\"Cron\"}]"
+    let rows: Vec<UnitRow> = parse_units_json(text, false)
+    assert rows.len() == 2
+    assert rows[0].name == "sshd.service"
+    assert rows[0].active_state == "failed"
+    assert unit_failing(rows[0].clone())
+    assert !unit_failing(rows[1].clone())
+}
+
+test "parse enablement fills enabled state" {
+    let rows: Vec<UnitRow> = parse_units_json("[{\"unit\":\"a.service\",\"load\":\"loaded\",\"active\":\"active\",\"sub\":\"running\",\"description\":\"A\"}]", false)
+    parse_enablement_json("[{\"unit_file\":\"a.service\",\"state\":\"enabled\"}]", mut rows)
+    assert rows[0].enabled == "enabled"
+}
+
+test "parse journal line" {
+    let line: str = "{\"__REALTIME_TIMESTAMP\":\"1700000000000000\",\"PRIORITY\":\"3\",\"MESSAGE\":\"failed to start\",\"_SYSTEMD_UNIT\":\"x.service\",\"SYSLOG_IDENTIFIER\":\"x\",\"_BOOT_ID\":\"boot1\",\"__CURSOR\":\"c1\",\"__SEQNUM\":\"42\",\"_PID\":\"99\"}"
+    let e: Option<LogEntry> = parse_journal_line(line)
+    assert e.is_some()
+    let got: LogEntry = e.unwrap_or(LogEntry {})
+    assert got.priority == 3
+    assert got.unit == "x.service"
+    assert got.boot_id == "boot1"
+    assert got.seqnum == 42
+    assert got.t_us == 1700000000000000
+}
+
+test "parse journal skips blank and bad lines" {
+    let text: str = "\nnot json\n{\"PRIORITY\":\"6\",\"MESSAGE\":\"hi\"}\n"
+    let rows: Vec<LogEntry> = parse_journal(text)
+    assert rows.len() == 1
+    assert rows[0].message == "hi"
+}
+
+test "parse blame durations" {
+    let rows: Vec<(str, f64)> = parse_blame(" 1min 2.5s foo.service\n 300ms bar.service\n")
+    assert rows.len() == 2
+    assert rows[0].0 == "foo.service"
+    assert rows[1].0 == "bar.service"
+}
+
+test "parse boot timestamps" {
+    let b: BootInfo = parse_boot_timestamps("FirmwareTimestampMonotonic=1000\nFinishTimestampMonotonic=9000000\n")
+    assert b.firmware_us == 1000
+    assert b.finish_us == 9000000
+}
