@@ -34,13 +34,13 @@ vulkaninfo --summary   # must list a physical device
 curl -fsSL -o /tmp/install-blood.sh https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh
 sh /tmp/install-blood.sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood --version        # expect blood 0.0.22 or newer
+blood --version        # expect blood 0.0.23 or newer
 ```
 
 Optional pin, recommended for reproducible builds:
 
 ```sh
-blood toolchain default 0.0.22
+blood toolchain default 0.0.23
 ```
 
 ## 3. wgpu-native v29 (window rendering only)

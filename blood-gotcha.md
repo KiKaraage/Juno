@@ -4,7 +4,7 @@
   - Toolchain is not on `PATH` after `tools/install/install.sh`; export `PATH="$HOME/.blood/bin:$PATH"` in every new shell.
   - Debian trixie ships `clang-19`, not plain `clang`; set `BLOOD_CC=clang-19` explicitly.
   - After adding `ui`/`ui.app` deps, run `blood pkg lock` before `blood load`/`test`, or load fails with `external dependency needs blood pkg lock`.
-  - Pin the compiler without the `v`: `toolchain: "0.0.22"` in `package.blood`.
+  - Pin the compiler without the `v`: `toolchain: "0.0.23"` in `workspace.blood` (package.blood has no pin in this repo).
   - `blood load .` creates a `.blood/` store directory; gitignore it, and do not confuse it with source.
   - Parse errors hide downstream errors (`unbound_name references hidden`); fix parse errors first, then rerun check.
   - `let mut` was removed; write `let` (locals are mutable until borrowed).
