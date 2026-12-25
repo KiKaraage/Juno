@@ -108,6 +108,10 @@ pub fn parse_journal_line(line: str) -> Option<LogEntry> {
         seqnum: seq_raw,
         has_seqnum: seq_raw != 0,
         pid: opt_str(v, "_PID"),
+        comm: opt_str(v, "_COMM"),
+        sys_unit: opt_str(v, "_SYSTEMD_UNIT"),
+        message_id: opt_str(v, "MESSAGE_ID"),
+        audit_context: opt_str(v, "SELINUX_CONTEXT"),
     })
 }
 
@@ -187,6 +191,10 @@ pub fn parse_boot_timestamps(text: str) -> BootInfo {
 }
 
 pub fn collect() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    collect_with_query(Query {})
+}
+
+pub fn collect_with_query(q: Query) -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     let statuses: Vec<SourceStatus> = []
     let units: Vec<UnitRow> = []
 
@@ -227,11 +235,12 @@ pub fn collect() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } 
         count: user_count,
     })
 
-    let (ok_j, out_j, err_j): (bool, str, str) = run_out(cmd("journalctl", [
-        "-b", "0", "-o", "json", "--no-pager",
-        "--output-fields=${JOURNAL_FIELDS}",
-        "--reverse", "-n", JOURNAL_N,
-    ]))
+    let journal_args: Vec<str> = ["-b", "0", "-o", "json", "--no-pager", "--output-fields=${JOURNAL_FIELDS}"]
+    for a in pushdown_args(q) { journal_args.push(a.clone()) }
+    journal_args.push("--reverse")
+    journal_args.push("-n")
+    journal_args.push(JOURNAL_N.clone())
+    let (ok_j, out_j, err_j): (bool, str, str) = run_out(cmd("journalctl", journal_args))
     let raw_logs: Vec<LogEntry> = parse_journal(out_j)
     statuses.push(SourceStatus {
         name: "journalctl",

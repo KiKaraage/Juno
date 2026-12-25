@@ -45,9 +45,9 @@ manual Refresh.
 
 ## Build and verify
 
-- [x] `blood test --engine vm juno-blood/` passes (11 tests: health
+- [x] `blood test --engine vm juno-blood/` passes (18 tests: health
   derive/reasons, journal/unit/enablement/blame/boot-timestamp parsers,
-  traceback folding).
+  traceback folding, field predicates, free text, pushdown).
 - [x] `blood check juno-blood/` passes.
 - [x] `blood lint juno-blood/` passes (0 findings: needless clones
   removed, `muted` dropped, `entry_is_error` wired into `entry_level`,
@@ -59,7 +59,10 @@ manual Refresh.
 
 ## Deferred
 
-- [ ] Search with field predicates and pushdown (Python `Query`).
+- [x] Search with field predicates and pushdown (Python `Query`): free
+  text, field picker, Contains/Exact match, Clear; case-insensitive
+  unless the value carries uppercase; pushdown emits
+  `FIELD=value` only for case-sensitive exact predicates.
 - [ ] Clipboard text write (Blood Linux clipboard text-out unverified).
 - [ ] App icons from the freedesktop icon theme.
 - [ ] Flatpak packaging and the D-Bus host helper.

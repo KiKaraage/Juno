@@ -35,3 +35,63 @@ test "traceback lines fold into one entry" {
     assert grouped[0].message.contains("ValueError: boom")
     assert grouped[0].cursor == "c2"
 }
+
+test "field predicate exact case-insensitive matches unit" {
+    let e: LogEntry = LogEntry { t_us: 100, unit: "sshd.service", sys_unit: "sshd.service", priority: 3, message: "Failed password", identifier: "sshd", pid: "42", comm: "sshd", message_id: "mid-1" }
+    let q: Query = Query { text: "", predicates: [FieldPredicate { field: "unit", value: "sshd.service", r#match: "exact" }] }
+    assert query_matches_entry(q, e)
+    let q2: Query = Query { text: "", predicates: [FieldPredicate { field: "unit", value: "cron.service", r#match: "exact" }] }
+    assert !query_matches_entry(q2, e)
+}
+
+test "field predicate contains is case-sensitive with uppercase" {
+    let e: LogEntry = LogEntry { t_us: 100, unit: "sshd.service", priority: 3, message: "Failed Password for root", identifier: "sshd" }
+    let q: Query = Query { text: "", predicates: [FieldPredicate { field: "message", value: "Password", r#match: "contains" }] }
+    assert query_matches_entry(q, e)
+    let q2: Query = Query { text: "", predicates: [FieldPredicate { field: "message", value: "PASSWORD", r#match: "contains" }] }
+    assert !query_matches_entry(q2, e)
+    let q3: Query = Query { text: "", predicates: [FieldPredicate { field: "message", value: "password", r#match: "contains" }] }
+    assert query_matches_entry(q3, e)
+}
+
+test "free text matches message unit and identifier" {
+    let e: LogEntry = LogEntry { t_us: 100, unit: "sshd.service", priority: 3, message: "Accepted publickey", identifier: "sshd" }
+    let q: Query = Query { text: "publickey", predicates: [] }
+    assert query_matches_entry(q, e)
+    let q2: Query = Query { text: "cron", predicates: [] }
+    assert !query_matches_entry(q2, e)
+}
+
+test "query search value updates active predicate" {
+    let q: Query = Query { text: "old", predicates: [FieldPredicate { field: "unit", value: "old", r#match: "contains" }] }
+    let q2: Query = query_with_search_value(q, "sshd")
+    assert q2.predicates[0].value == "sshd"
+    assert query_active_text(q2) == "sshd"
+}
+
+test "query field switch keeps typed value" {
+    let q: Query = Query { text: "sshd", predicates: [] }
+    let q2: Query = query_with_active_field(q, "unit")
+    assert q2.predicates.len() == 1
+    assert q2.predicates[0].field == "unit"
+    assert q2.predicates[0].value == "sshd"
+}
+
+test "pushdown only for case-sensitive exact" {
+    let q: Query = Query { text: "", predicates: [FieldPredicate { field: "unit", value: "Sshd.service", r#match: "exact" }] }
+    let args: Vec<str> = pushdown_args(q)
+    assert args.len() == 1
+    assert args[0] == "_SYSTEMD_UNIT=Sshd.service"
+    let q2: Query = Query { text: "", predicates: [FieldPredicate { field: "unit", value: "sshd", r#match: "contains" }] }
+    assert pushdown_args(q2).len() == 0
+    let q3: Query = Query { text: "", predicates: [FieldPredicate { field: "message", value: "Error", r#match: "contains" }] }
+    assert pushdown_args(q3).len() == 0
+}
+
+test "field values prefer captured journal fields" {
+    let e: LogEntry = LogEntry { t_us: 1, unit: "kernel", sys_unit: "sshd.service", identifier: "sshd", comm: "sshd", message_id: "abc" }
+    assert field_values(e, "unit")[0] == "sshd.service"
+    assert field_values(e, "executable")[0] == "sshd"
+    assert field_values(e, "message_id")[0] == "abc"
+    assert field_values(e, "systemd_unit")[0] == "sshd.service"
+}

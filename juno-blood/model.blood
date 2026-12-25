@@ -134,6 +134,194 @@ pub struct LogEntry {
     pub seqnum: u64 = 0
     pub has_seqnum: bool = false
     pub pid: str = ""
+    pub comm: str = ""
+    pub sys_unit: str = ""
+    pub message_id: str = ""
+    pub audit_context: str = ""
+}
+
+pub struct FieldPredicate {
+    pub field: str = ""
+    pub value: str = ""
+    pub r#match: str = "exact"
+}
+
+pub struct Query {
+    pub text: str = ""
+    pub predicates: Vec<FieldPredicate> = []
+}
+
+pub fn normalize_field(field: str) -> str {
+    let out: str = ""
+    let started: bool = false
+    let pending: u64 = 0
+    for ch in field.chars() {
+        let is_word: bool = (ch >= 97u32 && ch <= 122u32) || (ch >= 48u32 && ch <= 57u32)
+        let is_upper: bool = ch >= 65u32 && ch <= 90u32
+        if is_word || is_upper {
+            if started {
+                let k: u64 = 0
+                while k < pending {
+                    out.push("_")
+                    k += 1
+                }
+            }
+            pending = 0
+            started = true
+            if is_upper {
+                out.push_char(std.text.Char(ch + 32u32))
+            } else {
+                out.push_char(std.text.Char(ch))
+            }
+        } else if started {
+            pending += 1
+        }
+    }
+    out
+}
+
+pub fn canon_field(field: str) -> str {
+    let key: str = normalize_field(field)
+    if key == "process" || key == "syslog_identifier" { return "identifier" }
+    if key == "systemd_unit" { return "unit" }
+    if key == "systemd_user_unit" { return "user_unit" }
+    if key == "selinux_context" { return "audit_context" }
+    if key == "boot_id" { return "boot" }
+    key
+}
+
+pub fn predicate_journal_field(p: FieldPredicate) -> str {
+    let key: str = canon_field(p.field)
+    if key == "message" { return "MESSAGE" }
+    if key == "unit" { return "_SYSTEMD_UNIT" }
+    if key == "user_unit" { return "_SYSTEMD_USER_UNIT" }
+    if key == "identifier" { return "SYSLOG_IDENTIFIER" }
+    if key == "executable" { return "_COMM" }
+    if key == "boot" { return "_BOOT_ID" }
+    if key == "audit_context" { return "SELINUX_CONTEXT" }
+    if key == "pid" { return "_PID" }
+    if key == "message_id" { return "MESSAGE_ID" }
+    ""
+}
+
+pub fn predicate_case_sensitive(p: FieldPredicate) -> bool {
+    for ch in p.value.chars() {
+        if ch >= 65u32 && ch <= 90u32 { return true }
+    }
+    false
+}
+
+pub fn field_values(e: LogEntry, field: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let key: str = canon_field(field)
+    if key == "message" {
+        out.push(e.message.clone())
+    } else if key == "unit" {
+        if e.sys_unit != "" || e.identifier != "" {
+            if e.sys_unit != "" { out.push(e.sys_unit.clone()) }
+        } else if e.unit != "" {
+            out.push(e.unit.clone())
+        }
+    } else if key == "user_unit" {
+        if e.user_unit != "" { out.push(e.user_unit.clone()) }
+    } else if key == "identifier" {
+        if e.identifier != "" { out.push(e.identifier.clone()) }
+    } else if key == "executable" {
+        if e.comm != "" { out.push(e.comm.clone()) }
+    } else if key == "boot" {
+        if e.boot_id != "" { out.push(e.boot_id.clone()) }
+    } else if key == "audit_context" {
+        if e.audit_context != "" { out.push(e.audit_context.clone()) }
+    } else if key == "pid" || key == "process_id" {
+        if e.pid != "" { out.push(e.pid.clone()) }
+    } else if key == "message_id" {
+        if e.message_id != "" { out.push(e.message_id.clone()) }
+    }
+    out
+}
+
+pub fn query_active_text(q: Query) -> str {
+    if q.predicates.len() > 0 { q.predicates[0].value.clone() } else { q.text.clone() }
+}
+
+pub fn query_matches_entry(q: Query, e: LogEntry) -> bool {
+    for p in q.predicates {
+        let vals: Vec<str> = field_values(e, p.field)
+        if vals.len() == 0 { return false }
+        if p.value == "" { continue }
+        let sensitive: bool = predicate_case_sensitive(p)
+        let idx: u64 = 0
+        for v in vals {
+            let hit: bool = if p.r#match == "exact" {
+                if sensitive { v == p.value } else { lower(v) == lower(p.value) }
+            } else if sensitive {
+                v.contains(p.value)
+            } else {
+                lower(v).contains(lower(p.value))
+            }
+            if hit { break }
+            if idx == vals.len() - 1 { return false }
+            idx += 1
+        }
+    }
+    if q.predicates.len() > 0 { return true }
+    let needle: str = lower(q.text.trim())
+    if needle == "" { return true }
+    lower(e.message).contains(needle) || lower(e.unit).contains(needle) || lower(e.identifier).contains(needle)
+}
+
+pub fn query_with_search_value(q: Query, value: str) -> Query {
+    let out: Query = q.clone()
+    out.text = value.clone()
+    if out.predicates.len() > 0 {
+        out.predicates[0].value = value.clone()
+    }
+    out
+}
+
+pub fn query_with_active_field(q: Query, field: str) -> Query {
+    let out: Query = q.clone()
+    let canon: str = canon_field(field)
+    if canon == "" {
+        out.predicates = []
+        out.text = query_active_text(q)
+        return out
+    }
+    if out.predicates.len() == 0 {
+        out.predicates.push(FieldPredicate { field: canon, value: out.text.clone(), r#match: "contains" })
+    } else {
+        out.predicates[0].field = canon
+        out.text = out.predicates[0].value.clone()
+    }
+    out
+}
+
+pub fn query_with_active_match(q: Query, match_kind: str) -> Query {
+    let out: Query = q.clone()
+    if out.predicates.len() > 0 {
+        out.predicates[0].r#match = match_kind.clone()
+    }
+    out
+}
+
+pub fn query_clear(q: Query) -> Query {
+    let _keep: Query = q
+    Query {}
+}
+
+pub fn pushdown_args(q: Query) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in q.predicates {
+        let jf: str = predicate_journal_field(p)
+        if jf == "" || p.r#match != "exact" || !predicate_case_sensitive(p) { continue }
+        let arg: str = "${jf}=${p.value}"
+        let seen: bool = false
+        for prev in out {
+            if prev == arg { seen = true }
+        }
+        if !seen { out.push(arg) }
+    }
+    out
 }
 
 pub fn entry_level(priority: u64) -> str {

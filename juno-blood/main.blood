@@ -5,6 +5,10 @@ pub enum Msg {
     Refresh,
     Loaded(Snapshot),
     Quit,
+    SearchText(str),
+    SearchField(u64),
+    SearchMatch(u64),
+    ClearSearch,
 }
 
 pub struct State {
@@ -12,6 +16,7 @@ pub struct State {
     pub snap: Snapshot = Snapshot {}
     pub loaded: bool = false
     pub loading: bool = false
+    pub query: Query = Query {}
 }
 
 const PLACES: [str; 5] = ["Overview", "Units", "Logs Timeline", "Events", "Sources"]
@@ -34,6 +39,14 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
             ui.kit.icon_button(mut v, "quit", "Quit", "xmark", .Md, .Secondary, .Dark, .Quit)
         }
         ui.kit.tabs(mut v, "places", ["Overview", "Units", "Logs Timeline", "Events", "Sources"], s.place, .Underline, .Dark, |i: u64| -> Msg { .Place(i) })
+        if s.place == 2 || s.place == 3 {
+            draw_search(s, mut v, t)
+        } else if search_active(s.query.clone()) {
+            v.row("search-note", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                v.text("search-note-t", "Search: ${search_caption(s.query.clone())}", ui.StyleId.none())
+                ui.kit.button(mut v, "search-clear-note", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false }, .Dark, .ClearSearch)
+            }
+        }
 
         if !s.loaded {
             let msg: str = if s.loading { "Collecting from systemctl and journalctl..." } else { "No data yet. Press Refresh." }
@@ -59,7 +72,7 @@ priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.
         .Refresh => {
             if !s.loading {
                 s.loading = true
-                cmds.send(.Loaded(collect_live()))
+                cmds.send(.Loaded(collect_with_query(s.query)))
             }
         }
         .Loaded(snap) => {
@@ -68,12 +81,76 @@ priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.
             s.loading = false
         }
         .Quit => { cmds.quit() }
+        .SearchText(text) => { s.query = query_with_search_value(s.query, text) }
+        .SearchField(i) => { s.query = query_with_active_field(s.query, SEARCH_FIELDS[i].clone()) }
+        .SearchMatch(i) => { s.query = query_with_active_match(s.query, SEARCH_MATCHES[i].clone()) }
+        .ClearSearch => { s.query = query_clear(s.query) }
     }
 }
 
-priv fn collect_live() -> Snapshot needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
-    collect()
+const SEARCH_FIELDS: [str; 10] = ["all", "message", "unit", "user_unit", "identifier", "executable", "boot", "audit_context", "pid", "message_id"]
+const SEARCH_FIELD_LABELS: [str; 10] = ["All", "Message", "Unit", "User unit", "Process", "Executable", "Boot", "Audit context", "Process ID", "Message ID"]
+const SEARCH_MATCHES: [str; 2] = ["contains", "exact"]
+
+priv fn search_active(q: Query) -> bool {
+    q.predicates.len() > 0 || q.text.trim() != ""
 }
+
+priv fn search_caption(q: Query) -> str {
+    if q.predicates.len() == 0 {
+        return if q.text.trim() == "" { "none" } else { "text: ${q.text}" }
+    }
+    let p: FieldPredicate = q.predicates[0].clone()
+    let label: str = search_field_label(p.field)
+    if p.value == "" { "${label}: any" } else { "${label} ${p.r#match}: ${p.value}" }
+}
+
+priv fn search_field_label(field: str) -> str {
+    let key: str = canon_field(field)
+    let i: u64 = 0
+    for name in SEARCH_FIELDS {
+        if name == key || name == field { return SEARCH_FIELD_LABELS[i].clone() }
+        i += 1
+    }
+    field.clone()
+}
+
+priv fn search_field_idx(q: Query) -> u64 {
+    if q.predicates.len() == 0 { return 0 }
+    let key: str = canon_field(q.predicates[0].field)
+    let i: u64 = 0
+    for name in SEARCH_FIELDS {
+        if name == key { return i }
+        i += 1
+    }
+    0
+}
+
+priv fn search_match_idx(q: Query) -> u64 {
+    if q.predicates.len() == 0 { return 0 }
+    if q.predicates[0].r#match == "exact" { 1 } else { 0 }
+}
+
+priv fn draw_search(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
+    v.col("search", ui.Box { gap: 6.0 }) { mut v =>
+        v.row("search-row", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            let active: str = query_active_text(s.query.clone())
+            v.field("search-text", "Search logs", active.clone(), ui.FieldSpec {}, |move text: str| -> Msg { .SearchText(text) })
+            if search_active(s.query.clone()) {
+                ui.kit.button(mut v, "search-clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false }, .Dark, .ClearSearch)
+            }
+        }
+        v.row("search-filters", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            ui.kit.segments(mut v, "search-field-segs", SEARCH_FIELD_LABELS, search_field_idx(s.query.clone()), 520.0, .Dark, |i: u64| -> Msg { .SearchField(i) })
+            ui.kit.segments(mut v, "search-match-segs", ["Contains", "Exact"], search_match_idx(s.query.clone()), 170.0, .Dark, |i: u64| -> Msg { .SearchMatch(i) })
+        }
+        if search_active(s.query.clone()) {
+            v.text("search-caption", "${search_caption(s.query.clone())} - matches: ${query_active_text(s.query.clone()) == ""}", ui.StyleId.none())
+        }
+    }
+}
+
+
 
 priv fn badge_tone(level: str) -> ui.kit.BadgeTone {
     if level == "bad" { .Danger } else if level == "warn" { .Warn } else if level == "good" { .Ok } else { .Neutral }
@@ -180,11 +257,13 @@ priv fn var_shown_units(mut v: ui.View<Msg>, units: Vec<UnitRow>, _start: u64) {
 priv fn draw_logs(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
     let snap: Snapshot = s.snap.clone()
     v.scroll("logs-scroll", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
-        if snap.logs.len() == 0 {
-            ui.kit.empty_state(mut v, "logs-empty", "info", "No log entries", "journalctl returned no entries for this boot.", "", .Dark, .None)
+        let matched: Vec<LogEntry> = filter_logs(snap.logs.clone(), s.query.clone())
+        if matched.len() == 0 {
+            let msg: str = if search_active(s.query.clone()) { "No entries match ${search_caption(s.query.clone())}." } else { "journalctl returned no entries for this boot." }
+            ui.kit.empty_state(mut v, "logs-empty", "info", "No log entries", msg, if search_active(s.query.clone()) { "Clear" } else { "" }, .Dark, if search_active(s.query.clone()) { .Some(.ClearSearch) } else { .None })
         } else {
             let shown: u64 = 0
-            for e in snap.logs.clone() {
+            for e in matched {
                 if shown >= 150 { break }
                 let who: str = if e.unit != "" { e.unit.clone() } else { e.identifier.clone() }
                 let line: str = "${entry_level(e.priority)} ${who}: ${e.message}"
@@ -198,11 +277,20 @@ priv fn draw_logs(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
     }
 }
 
+priv fn filter_logs(logs: Vec<LogEntry>, q: Query) -> Vec<LogEntry> {
+    let out: Vec<LogEntry> = []
+    for e in logs {
+        if query_matches_entry(q, e) { out.push(e.clone()) }
+    }
+    out
+}
+
 priv fn draw_events(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
     let snap: Snapshot = s.snap.clone()
     v.scroll("events-scroll", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
+        let matched: Vec<LogEntry> = filter_logs(snap.logs.clone(), s.query.clone())
         let shown: u64 = 0
-        for e in snap.logs.clone() {
+        for e in matched.clone() {
             if shown >= 150 { break }
             if e.priority <= 4 {
                 let who: str = if e.unit != "" { e.unit.clone() } else { e.identifier.clone() }
@@ -212,7 +300,8 @@ priv fn draw_events(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {
             }
         }
         if shown == 0 {
-            ui.kit.empty_state(mut v, "events-empty", "info", "No events", "No error or warning entries in this boot.", "", .Dark, .None)
+            let msg: str = if search_active(s.query.clone()) { "No error or warning entries match ${search_caption(s.query.clone())}." } else { "No error or warning entries in this boot." }
+            ui.kit.empty_state(mut v, "events-empty", "info", "No events", msg, if search_active(s.query.clone()) { "Clear" } else { "" }, .Dark, if search_active(s.query.clone()) { .Some(.ClearSearch) } else { .None })
         }
     }
 }
