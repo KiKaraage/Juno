@@ -84,15 +84,30 @@ jobs:
           BLOOD_CPU: x86-64-v2
           BLOOD_OBJ_CACHE: "0"
         run: |
-          # BLOOD_CPU sets the baseline for Blood-emitted IR only.
-          # Clang 21 on Ubuntu still emitted BMI2 (shlx/shrx) into the
-          # vendored C/builtin code compiled through BLOOD_CC, so force
-          # the baseline there too (appended last, wins over earlier flags).
+          # BLOOD_CPU sets -march for the .ll shards only. Blood
+          # appends "-- <file>" last, so flags appended after "$@" are
+          # read as filenames, and the vendored C objects never see
+          # the baseline: Ubuntu Clang 21 then emitted BMI2 shlx/shrx
+          # into the float-decompose helper (3 instructions, caught by
+          # the guard below). Insert the flags before "--" instead.
+          # Quoted heredoc marker: no expansion of $@ in this script.
           mkdir -p "$RUNNER_TEMP/bin"
-          cat > "$RUNNER_TEMP/bin/clang-v2" <<'EOF'
-          #!/bin/sh
-          exec clang "$@" -march=x86-64-v2
-          EOF
+          cat > "$RUNNER_TEMP/bin/clang-v2" <<'WRAP'
+          #!/bin/bash
+          args=()
+          inserted=0
+          for a in "$@"; do
+            if [ "$a" = "--" ] && [ "$inserted" -eq 0 ]; then
+              args+=(-march=x86-64-v2 -mno-bmi -mno-bmi2)
+              inserted=1
+            fi
+            args+=("$a")
+          done
+          if [ "$inserted" -eq 0 ]; then
+            args+=(-march=x86-64-v2 -mno-bmi -mno-bmi2)
+          fi
+          exec clang "${args[@]}"
+          WRAP
           chmod +x "$RUNNER_TEMP/bin/clang-v2"
           BLOOD_CC="$RUNNER_TEMP/bin/clang-v2" \
             blood build juno.main -o dist/juno-blood-x86_64-v2-linux
