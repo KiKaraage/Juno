@@ -14,7 +14,7 @@ Sources, Help). A **snapshot** is the single object the UI reads.
 
 ## Scope for this pass
 
-- [x] Native Blood package at the repo root (`package.blood`, `entry: "juno.main"`, toolchain pin 0.0.22, `ffi` symbols for `ui`).
+- [x] Native Blood package at the repo root (`package.blood`, `entry: "juno.main"`, toolchain pin 0.0.23 in `workspace.blood`, `ffi` symbols for `ui`).
 - [x] Live data without `systemd-report` (absent on Debian trixie, systemd 257):
   `systemctl list-units/list-unit-files --output=json`, `journalctl -o json`.
 - [x] `systemd-report generate --json=short` optional: probed once per
@@ -45,9 +45,10 @@ manual Refresh.
 
 ## Build and verify
 
-- [x] `blood test --engine vm juno-blood/` passes (18 tests: health
-  derive/reasons, journal/unit/enablement/blame/boot-timestamp parsers,
-  traceback folding, field predicates, free text, pushdown).
+- [x] `blood test --engine vm juno-blood/` passes (20 tests: health
+  derive/reasons, journal/unit/enablement/blame/boot-timestamp
+  parsers, traceback folding, field predicates, free text, pushdown,
+  critical-chain parsing).
 - [x] `blood check juno-blood/` passes.
 - [x] `blood lint juno-blood/` passes (0 findings: needless clones
   removed, `muted` dropped, `entry_is_error` wired into `entry_level`,
@@ -63,10 +64,20 @@ manual Refresh.
   text, field picker, Contains/Exact match, Clear; case-insensitive
   unless the value carries uppercase; pushdown emits
   `FIELD=value` only for case-sensitive exact predicates.
-- [ ] Clipboard text write (Blood Linux clipboard text-out unverified).
-- [ ] App icons from the freedesktop icon theme.
+- [ ] Clipboard text write: host write exists in vendored `ui`
+  (`host_clipboard_write`, Wayland/X11 backends) but `ui.app.run`
+  exposes no `Cmds` effect or host handle to app code. Hypotheses
+  and approaches drafted in `docs/blood-clipboard-approaches.md`;
+  `wl-clipboard` (`wl-copy`) is now installed on this host, no copy
+  measured yet.
+- [ ] App icons from the freedesktop icon theme: blocked upstream,
+  Linux `UI_CAP_ICONS` stays unset and `blood_ui_evict_icon` is a
+  stub in vendored `ui` (`vendor/ui/linux/shell_linux.c`), so theme
+  icons cannot render yet.
 - [ ] Flatpak packaging and the D-Bus host helper.
-- [ ] `systemd-analyze blame` / critical-chain boot analysis.
+- [x] `systemd-analyze blame` / critical-chain boot analysis: system
+  and user blame plus critical chains parsed and shown in Overview
+  Boot performance; Sources reports the combined analyze status.
 - [ ] cgroup resource leaderboards.
 - [ ] Detail pages and cross-place drill-down.
 
