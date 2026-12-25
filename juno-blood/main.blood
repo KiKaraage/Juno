@@ -205,21 +205,58 @@ priv fn draw_overview(s: State, mut v: ui.View<Msg>, t: ui.Theme) {
     })
 
     let b: BootInfo = snap.boot.clone()
-    if b.finish_us > 0 || b.blame.len() > 0 {
+    if b.finish_us > 0 || b.blame.len() > 0 || b.critical_chain.len() > 0 || b.user_blame.len() > 0 || b.user_critical_chain.len() > 0 {
         ui.kit.card(mut v, "boot", 16.0, 6.0, 12.0, .Dark, |mut v| {
             ui.kit.section_heading(mut v, "boot-h", "Boot performance", .Dark)
             if b.finish_us > 0 {
                 v.text("finish", "Userspace finish ${(b.finish_us / 1000000)}s (${b.finish_us} us monotonic)", ui.StyleId.none())
             }
-            let shown: u64 = 0
-            for row in b.blame {
-                if shown >= 6 { break }
-                v.text("blame-${shown}", "${row.0} - ${row.1}s", ui.StyleId.none())
-                shown += 1
+            if b.blame.len() > 0 {
+                v.text("blame-h", "Longest to init", ui.StyleId.none())
+                let shown: u64 = 0
+                for row in b.blame {
+                    if shown >= 6 { break }
+                    v.text("blame-${shown}", "${row.0} - ${row.1}s", ui.StyleId.none())
+                    shown += 1
+                }
+            }
+            if b.critical_chain.len() > 0 {
+                v.text("chain-h", "Critical path", ui.StyleId.none())
+                draw_chain(mut v, b.critical_chain.clone(), "chain", 8)
+            }
+            if b.user_blame.len() > 0 {
+                v.text("user-blame-h", "User session blame", ui.StyleId.none())
+                let shown: u64 = 0
+                for row in b.user_blame {
+                    if shown >= 6 { break }
+                    v.text("user-blame-${shown}", "${row.0} - ${row.1}s", ui.StyleId.none())
+                    shown += 1
+                }
+            }
+            if b.user_critical_chain.len() > 0 {
+                v.text("user-chain-h", "User critical path", ui.StyleId.none())
+                draw_chain(mut v, b.user_critical_chain.clone(), "user-chain", 8)
             }
         })
     }
     let _t: ui.Theme = t
+}
+
+priv fn draw_chain(mut v: ui.View<Msg>, rows: Vec<ChainRow>, prefix: str, cap: u64) {
+    let shown: u64 = 0
+    for r in rows {
+        if shown >= cap { break }
+        let indent: str = ""
+        let k: u64 = 0
+        while k < r.depth {
+            indent.push("  ")
+            k += 1
+        }
+        let suffix: str = if r.plus >= 0.0 { " +${r.plus}s" } else { "" }
+        let at_text: str = if r.at >= 0.0 { " @${r.at}s" } else { "" }
+        v.text("${prefix}-${shown}", "${indent}${r.unit}${at_text}${suffix}", ui.StyleId.none())
+        shown += 1
+    }
 }
 
 priv fn draw_units(s: State, mut v: ui.View<Msg>, _t: ui.Theme) {

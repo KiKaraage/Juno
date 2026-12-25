@@ -332,6 +332,13 @@ pub fn entry_is_error(priority: u64) -> bool {
     priority <= 3
 }
 
+pub struct ChainRow {
+    pub unit: str = ""
+    pub at: f64 = -1.0
+    pub plus: f64 = -1.0
+    pub depth: u64 = 0
+}
+
 pub struct BootInfo {
     pub boot_id: str = ""
     pub firmware_us: u64 = 0
@@ -340,7 +347,9 @@ pub struct BootInfo {
     pub userspace_us: u64 = 0
     pub finish_us: u64 = 0
     pub blame: Vec<(str, f64)> = []
+    pub critical_chain: Vec<ChainRow> = []
     pub user_blame: Vec<(str, f64)> = []
+    pub user_critical_chain: Vec<ChainRow> = []
 }
 
 pub struct SourceStatus {

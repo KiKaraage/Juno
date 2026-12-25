@@ -152,6 +152,56 @@ pub fn parse_blame(text: str) -> Vec<(str, f64)> {
     out
 }
 
+pub fn parse_critical_chain(text: str) -> Vec<ChainRow> {
+    let out: Vec<ChainRow> = []
+    for raw in text.lines() {
+        let trimmed_all: str = raw.trim()
+        if trimmed_all == "" { continue }
+        if trimmed_all.starts_with("The time") { continue }
+        let stripped: str = ""
+        let indent: u64 = 0
+        let seen: bool = false
+        for ch in raw.chars() {
+            let is_tree: bool = ch == 32u32 || ch == 9474u32 || ch == 9492u32 || ch == 9472u32 || ch == 9490u32
+            if !seen && is_tree {
+                indent += 1
+            } else {
+                seen = true
+                stripped.push_char(std.text.Char(ch))
+            }
+        }
+        let unit_text: str = stripped.trim()
+        if unit_text == "" { continue }
+        let depth: u64 = indent / 2
+        if !unit_text.contains("@") {
+            out.push(ChainRow { unit: unit_text.clone(), at: -1.0, plus: -1.0, depth })
+            continue
+        }
+        let at_pos: u64 = try { unit_text.find("@")? } catch { NotFound {} => continue }
+        let unit: str = unit_text[0..at_pos].trim().clone()
+        if unit == "" { continue }
+        let rest: str = unit_text[at_pos + 1..unit_text.len].trim().clone()
+        let parts: Vec<str> = rest.split(" ")
+        let at_val: f64 = -1.0
+        let plus_val: f64 = -1.0
+        if parts.len() > 0 {
+            let (n, scale): (f64, f64) = parse_duration_token(parts[0].clone())
+            if scale != 0.0 { at_val = n * scale }
+        }
+        let pi: u64 = 1
+        while pi < parts.len() {
+            let tok: str = parts[pi].clone()
+            if tok.starts_with("+") && tok.len() > 1 {
+                let (n, scale): (f64, f64) = parse_duration_token(tok[1..tok.len].clone())
+                if scale != 0.0 { plus_val = n * scale }
+            }
+            pi += 1
+        }
+        out.push(ChainRow { unit, at: at_val, plus: plus_val, depth })
+    }
+    out
+}
+
 priv fn parse_duration_token(tok: str) -> (f64, f64) {
     let lower_tok: str = tok.clone()
     if lower_tok.ends_with("ms") {
@@ -270,11 +320,24 @@ pub fn collect_with_query(q: Query) -> Snapshot needs { std.sys.Process, std.sys
     if ok_a || out_a != "" {
         boot.blame = parse_blame(out_a)
     }
+    let (ok_c, out_c, _e5): (bool, str, str) = run_out(cmd("systemd-analyze", ["critical-chain", "--no-pager", "graphical.target"]))
+    if ok_c || out_c != "" {
+        boot.critical_chain = parse_critical_chain(out_c)
+    }
+    let (ok_ua, out_ua, _e6): (bool, str, str) = run_out(cmd("systemd-analyze", ["--user", "blame", "--no-pager"]))
+    if ok_ua || out_ua != "" {
+        boot.user_blame = parse_blame(out_ua)
+    }
+    let (ok_uc, out_uc, _e7): (bool, str, str) = run_out(cmd("systemd-analyze", ["--user", "critical-chain", "--no-pager", "default.target"]))
+    if ok_uc || out_uc != "" {
+        boot.user_critical_chain = parse_critical_chain(out_uc)
+    }
+    let analyze_ok: bool = ok_a && boot.blame.len() > 0 || ok_c && boot.critical_chain.len() > 0 || ok_ua && boot.user_blame.len() > 0 || ok_uc && boot.user_critical_chain.len() > 0
     statuses.push(SourceStatus {
-        name: "systemd-analyze blame",
-        ok: ok_a && boot.blame.len() > 0,
-        detail: if boot.blame.len() > 0 { "${boot.blame.len()} rows" } else { "unavailable" },
-        count: boot.blame.len(),
+        name: "systemd-analyze",
+        ok: analyze_ok,
+        detail: if analyze_ok { "${boot.blame.len()} blame, ${boot.critical_chain.len()} chain, ${boot.user_blame.len()} user blame, ${boot.user_critical_chain.len()} user chain" } else { "unavailable" },
+        count: boot.blame.len() + boot.critical_chain.len() + boot.user_blame.len() + boot.user_critical_chain.len(),
     })
 
     let active: u64 = 0

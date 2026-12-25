@@ -47,3 +47,24 @@ test "parse boot timestamps" {
     assert b.firmware_us == 1000
     assert b.finish_us == 9000000
 }
+
+test "parse critical chain durations and depth" {
+    let text: str = "The time when unit became active or started is printed after the \"@\" character.\nThe time the unit took to start is printed after the \"+\" character.\n\ngraphical.target @3.025s\n\u{2514}\u{2500}multi-user.target @3.024s\n  \u{2514}\u{2500}ModemManager.service @2.720s +161ms\n    \u{2514}\u{2500}polkit.service @2.045s +670ms\n      \u{2514}\u{2500}basic.target @1.997s\n"
+    let rows: Vec<ChainRow> = parse_critical_chain(text)
+    assert rows.len() == 5
+    assert rows[0].unit == "graphical.target"
+    assert rows[0].depth == 0
+    assert rows[2].unit == "ModemManager.service"
+    assert rows[2].depth == 2
+    assert rows[2].plus > 0.16 && rows[2].plus < 0.17
+    assert rows[4].unit == "basic.target"
+    assert rows[4].depth == 4
+}
+
+test "parse critical chain keeps bare unit without stamps" {
+    let rows: Vec<ChainRow> = parse_critical_chain("  \u{2514}\u{2500}sockets.target\n")
+    assert rows.len() == 1
+    assert rows[0].unit == "sockets.target"
+    assert rows[0].at < 0.0
+    assert rows[0].plus < 0.0
+}
