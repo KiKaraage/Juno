@@ -16,6 +16,10 @@ pub enum Msg {
     CopySummary,
     CopyHealth,
     CopyDetails,
+    Minimize,
+    ToggleMax,
+    BeginMove,
+    DecorChecked(u64),
 }
 
 pub struct State {
@@ -31,6 +35,8 @@ pub struct State {
     pub pending_copy: str = ""
     pub pending_label: str = ""
     pub toast: str = ""
+    pub client_decor: bool = false
+    pub pending_move: bool = false
 }
 
 const PLACES: [str; 5] = ["Overview", "Units", "Logs Timeline", "Events", "Sources"]
@@ -47,9 +53,18 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
 
     v.col("root", ui.Box { h: .Fill, gap: 14.0, style: root }) { mut v =>
         v.row("head", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            if s.client_decor {
+                v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                    if ev.kind is .Start { .Some(.BeginMove) } else { .None }
+                })
+            }
             v.text("title", "Juno", title)
             v.space()
             ui.kit.button(mut v, "refresh", if s.loading { "Loading..." } else { "Refresh" }, ui.kit.ButtonStyle { kind: .Secondary, size: .Md, radius: 8.0, fill: false, disabled: s.loading }, .Dark, .Refresh)
+            if s.client_decor {
+                ui.kit.icon_button(mut v, "minimize", "Minimize", "minus", .Md, .Secondary, .Dark, .Minimize)
+                ui.kit.icon_button(mut v, "maximize", "Maximize", "rectangle", .Md, .Secondary, .Dark, .ToggleMax)
+            }
             ui.kit.icon_button(mut v, "quit", "Quit", "xmark", .Md, .Secondary, .Dark, .Quit)
         }
         if s.toast != "" {
@@ -147,6 +162,10 @@ priv fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.
             s.loading = false
         }
         .Quit => { cmds.quit() }
+        .Minimize => { cmds.minimized() }
+        .ToggleMax => { cmds.maximized() }
+        .BeginMove => { s.pending_move = true }
+        .DecorChecked(mode) => { s.client_decor = mode == DECORATION_CLIENT }
         .SearchText(text) => { s.query = query_with_search_value(s.query, text) }
         .SearchField(i) => { s.query = query_with_active_field(s.query, SEARCH_FIELDS[i].clone()) }
         .SearchMatch(i) => { s.query = query_with_active_match(s.query, SEARCH_MATCHES[i].clone()) }
@@ -679,6 +698,14 @@ pub fn main() -> u8 needs { std.os.Libc } {
             if !opened {
                 if !ui.app.Runner.is_open(r, ui.app.MAIN) { return 2u8 }
                 opened = true
+                let dh: u64 = ui.app.Runner.window_handle(r, ui.app.MAIN)
+                let mode: u64 = ui.WindowHost.decoration_mode(dh)
+                let _sent: bool = ui.app.Runner.send(mut r, mut st, ui.app.MAIN, .DecorChecked(mode), on)
+            }
+            if st.pending_move {
+                st.pending_move = false
+                let mh: u64 = ui.app.Runner.window_handle(r, ui.app.MAIN)
+                let _moved: u64 = ui.WindowHost.begin_window_move(mh)
             }
             if st.pending_copy != "" {
                 let text: str = st.pending_copy.clone()
